@@ -301,5 +301,5 @@ heap.down();
 console.log(heap.items, [["-o"], ["-o", "x"], ["-x"], ["a", "-x", "b"]].map(options));
 console.log(one(tooFar), one(cutTowardsZero), one(withoutASign), [[1, 2], [3]].map((xs) => crossed(xs, xs.length - 1)), one(behind), one(shorter), one(shorterThen), one(called), one((xs) => half(xs, 0.5)), one(ofNone).length, one(oneMore).length);
 console.log(one((xs) => left(xs, 3)), one(inOrder), [1, 2, 3, 4].map((k) => falls([1, 2], k)), one(thrown), one(goesOn), one(elsewhere), one((xs) => another(xs, [])), rows([[1], [2, 3], [4]]), new Row().last(), one((xs) => given(xs, 1)), one((xs) => given(xs, "2" as unknown as number)));
-console.log(one((xs) => largerOf(xs, [1, 2])), madeOf(2), one((xs) => notThere(xs, 3)), one((xs) => either(xs, 5)), one(unlike), one(growing));
+console.log(one((xs) => largerOf(xs, [1, 2])), madeOf(2), madeOf(2.5), one((xs) => notThere(xs, 3)), one((xs) => either(xs, 5)), one(unlike), one(growing));
 export {};

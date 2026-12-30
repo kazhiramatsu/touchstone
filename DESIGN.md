@@ -2291,8 +2291,10 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         a real one whose methods are the library's, and that nothing makes the list shorter from there on in any round (`Bound.region`, `rounds`).
         `xs.length = n` is no more than a cut where n is known not to be larger, and tells how long the list is from then on (`cut`).
         That no list has 2^30 elements none of which is missing is taken for granted (V8 has no room for so many): so `low + high` is what it says, and `>> 1` of it is not below 0.
-        Nothing is said of a function with more than 40 variables that count, of a very long one, of variables that another function assigns, of `var` in another function, of
-        parameters (only a caller knows that `low` is not below 0: a sort that calls itself), nor of fields (`this.at`).
+        Nothing is said of a function with more than 40 variables that count, of a very long one, of variables that another function assigns, of `var` in another function, nor of
+        fields (`this.at`). A parameter is an index from the beginning (2026-12-31, `isIndex`) where the function is only ever called by its name, each of these calls gives it a whole number that
+        is not below 0, and nothing else is ever put into it: `f(tokens, 0)`, and in `f` itself `f(tokens, i)`. That may rest on itself and on other such variables, for before the first
+        that is none there would have to be another. Of the parameters of a function that is exported, or named without being called, only a caller knows it.
         All of tsc-ts takes 0.2 s. `ofRanges` in `tests/narrowed.ts` holds it to random functions: the first ones found that a `case` further down was taken to have been asked.
         What makes a list says how long it is (2026-12-30, `madeAsLong`, `filledForEach`): as long as the one that it is made of (`xs.map(f)`, `toSorted`,
         `toReversed`, `slice()`, `[...xs]`, `Array.from(xs, f)`: an index of the one is one of the other, both ways), as long at least (`[a, ...xs]`,

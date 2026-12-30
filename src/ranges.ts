@@ -18,6 +18,8 @@ export interface Host {
   /** Those of them that hold numbers, by their types. (That they do is asked of whoever asks: `why`.) */
   counts(e: ts.Identifier): boolean;
   list(e: ts.Expression): List | undefined;
+  /** Is it a whole number that is not below 0 whenever the function is called? */
+  startsAsIndex(p: ts.ParameterDeclaration): boolean;
   /** `Math.floor` */
   library(e: ts.Expression): string | undefined;
   /** What it always is: `const LAST = 5`. */
@@ -200,6 +202,10 @@ class Ranges {
     };
     ts.forEachChild(of, walk);
     if (seen.size > MANY) throw GIVEN_UP;
+    if (isFunction(of)) for (const p of (of as ts.SignatureDeclaration).parameters) {
+      const v = ts.isIdentifier(p.name) && this.host.startsAsIndex(p) ? this.host.variable(p.name) : undefined;
+      if (v !== undefined) { this.s!.kinds.set(v, { is: "whole", why: NOTHING }); this.below(this.number(0), this.standing(v), 0); }
+    }
     const body = ts.isSourceFile(of) ? of : (of as ts.FunctionLikeDeclaration).body ?? (ts.isPropertyDeclaration(of) ? of.initializer : undefined);
     if (!body) return;
     if (ts.isSourceFile(body)) this.all(body.statements);

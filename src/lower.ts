@@ -8769,6 +8769,51 @@ class Lowering {
   /** Greatest fixed point over local `let`/`const` declarations in `scope` proved to hold only non-negative integers (or `+Infinity`),
    *  including real array/string/TypedArray `.length` and interprocedural calls proved by `fnNonNegReturn`. (Each is taken to be one until
    *  something else is put into it: what is read of a variable has been put there before, so `let j = i; ... i = j` rest on each other.) */
+  /** Does it stand in a script, and in none of its functions? Then other scripts have it too. (A function in a block of one stands on the outside as well.) */
+  private isOnTheOutside(n: ts.Node): boolean { return !ts.isExternalModule(this.file) && !ts.findAncestor(n.parent, isFunction); }
+  private readonly indexes = new Map<ts.Declaration, boolean>();
+  /** Is the variable or the parameter a whole number that is not below 0 all the time, whoever looks at it? So it is where all that is ever assigned to it is one; and what a parameter
+   *  is given at first is what the function is called with, if that is only ever called by its name (`callsOfNamed`). They may rest on each other, and on themselves: before the first
+   *  that is none there would have to be another. */
+  private isIndex(d: ts.Declaration): boolean {
+    const was = this.indexes.get(d);
+    if (was !== undefined) return was;
+    const met = new Set([d]), whole = (e: ts.Expression): boolean => this.parseConstNonNegInt(e) !== undefined;
+    const counts = (e: ts.Expression | undefined): boolean => {
+      if (!e) return false;
+      e = bare(e);
+      if (whole(e)) return true;
+      if (ts.isConditionalExpression(e)) return counts(e.whenTrue) && counts(e.whenFalse);
+      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken) return whole(e.right) ? counts(e.left) : whole(e.left) && counts(e.right);
+      const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, of = s && this.inProgram(s) ? key(s) : undefined;
+      if (of) met.add(of);
+      return of !== undefined;
+    };
+    const isPut = (a: ts.Node): boolean => {
+      const p = a.parent;
+      if (ts.isPostfixUnaryExpression(p) || ts.isPrefixUnaryExpression(p)) return p.operator === K.PlusPlusToken;
+      return ts.isBinaryExpression(p) && p.left === a && (p.operatorToken.kind === K.EqualsToken ? counts(p.right) : p.operatorToken.kind === K.PlusEqualsToken && whole(p.right));
+    };
+    const all = (d: ts.Declaration): boolean => {
+      if (!(ts.isVariableDeclaration(d) || ts.isParameter(d)) || !ts.isIdentifier(d.name) || d.getSourceFile() !== this.file || this.symbol(d.name)?.declarations?.length !== 1 || this.isOnTheOutside(d)) return false;
+      if (ts.isParameter(d)) { if (d.dotDotDotToken || !this.callsOfNamed(d.parent)?.every((c) => counts(c.arguments[d.parent.parameters.indexOf(d)]))) return false; }
+      else if (!ts.isVariableDeclarationList(d.parent) || ![ts.NodeFlags.Const, ts.NodeFlags.Let].includes(d.parent.flags & ts.NodeFlags.BlockScoped) || !counts(d.initializer)) return false;
+      return (this.assigned.get(d) ?? []).every(isPut);
+    };
+    // (what is met on the way is looked at as well)
+    for (const x of met) if (this.indexes.get(x) === false || !all(x)) { this.indexes.set(d, false); return false; }
+    for (const x of met) this.indexes.set(x, true);
+    return true;
+  }
+  /** All calls of the function, where it is only ever called, by its name and with arguments that stand there one by one. Undefined: somebody else may call it, or nobody can tell. */
+  private callsOfNamed(f: ts.SignatureDeclaration): readonly ts.CallExpression[] | undefined {
+    const by = ts.isFunctionDeclaration(f) ? f : (ts.isArrowFunction(f) || ts.isFunctionExpression(f) && !f.name) && ts.isVariableDeclaration(f.parent) && ts.isVariableDeclarationList(f.parent.parent) ? f.parent.parent.parent : undefined;
+    const name = by === f ? (f as ts.FunctionDeclaration).name : by && (f.parent as ts.VariableDeclaration).name, join = joinOf(this.file);
+    if (!by || !name || !ts.isIdentifier(name) || !(ts.isFunctionDeclaration(by) || ts.isVariableStatement(by)) || f.parameters.some((p) => ts.isIdentifier(p.name) && p.name.text === "this")) return undefined;
+    if (modified(by, K.ExportKeyword) || this.isOnTheOutside(by) || ts.isSourceFile(by.parent) && (join?.spaces.size || join?.open.size || join?.exported.has(name.text))) return undefined;
+    const calls = this.finding.usesOf(name).filter((x) => x !== name).map((x) => x.parent);
+    return calls.every((c, i): c is ts.CallExpression => ts.isCallExpression(c) && ts.isIdentifier(c.expression) && c.expression.text === name.text && !c.arguments.some(ts.isSpreadElement) && calls.indexOf(c) === i) ? calls : undefined;
+  }
   private computeNonNegInts(scope: ts.Node): ReadonlyMap<ts.Declaration, Natural> {
     const canGuard = scope === this.flowRoot;
     const cacheKey = `${canGuard ? this.fn : -1}:${scope.pos}:${scope.end}`;
@@ -8804,6 +8849,7 @@ class Lowering {
         if (info && !info.guards.length && !info.needsProtoSafe) known.set(d, from0(info.min));
       }
     }
+    if (isFunction(scope)) for (const p of (scope as ts.SignatureDeclaration).parameters) if (this.isIndex(p)) known.set(p, from0());
     const mergeInfo = (a: Info, b: Info, min = Math.min(a.min, b.min)): Info => ({
       min: Math.min(min, COUNTED),
       guards: [...a.guards, ...b.guards.filter((g) => !a.guards.includes(g))],
@@ -8850,7 +8896,7 @@ class Lowering {
         const s = this.symbol(e), d = s && this.inProgram(s) ? key(s) : undefined;
         if (d === undefined) return undefined;
         const hit = known.get(d);
-        return hit ? { ...hit, guards: [...hit.guards] } : undefined;
+        return hit ? { ...hit, guards: [...hit.guards] } : candidates.includes(d as ts.VariableDeclaration) || !this.isIndex(d) ? undefined : from0();
       }
       if (ts.isBinaryExpression(e)) {
         if (e.operatorToken.kind === K.PlusToken) {
@@ -9690,7 +9736,7 @@ class Lowering {
       const by = i && ts.isIdentifier(i) && counts(i) ? variable(i) : undefined;
       return by === undefined ? undefined : { key: `${of.key}[${by}]`, on: [...of.on, by] };
     };
-    return { variable, counts, list, library: (e) => this.libraryPath(e), kept: (name) => !this.everywhere.has(name), constant: (e) => { const c = this.constantOf(e); return typeof c === "number" ? c : undefined; } };
+    return { variable, counts, list, startsAsIndex: (p) => this.isIndex(p), library: (e) => this.libraryPath(e), kept: (name) => !this.everywhere.has(name), constant: (e) => { const c = this.constantOf(e); return typeof c === "number" ? c : undefined; } };
   }
   /** Finds a live bound proving `idx <= arr.length` (so `arr[idx] = ...` never creates holes), or `"zero"` for constant `0`. */
   private matchWriteBound(t: ts.ElementAccessExpression, storeAt: ts.Node | undefined): "zero" | Bound | undefined {

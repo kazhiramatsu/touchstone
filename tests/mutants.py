@@ -4632,6 +4632,16 @@ MUTANTS = [
     ('no number tells the types of a union apart where one is written out', L, ': typeof v === "string" || typeof v === "number" ? ["same", this.constantAt(v, e)]', ': typeof v === "string" ? ["same", this.constantAt(v, e)]'),
     ('nor does undefined', L, 'const test: Test | undefined = u.flags & ts.TypeFlags.Undefined ? ["typeof", "undefined"] :', 'const test: Test | undefined ='),
     ('what a test has made of a value has come from where that was', P, '    return from === 0 || this.holds(from, v) ? by : this.originAt(this.atOf(by), 0);', '    return by;'),
+    ('a parameter is an index whoever else calls the function', L, '!this.callsOfNamed(d.parent)?.every((c) => counts(c.arguments[d.parent.parameters.indexOf(d)]))', 'this.callsOfNamed(d.parent)?.every((c) => counts(c.arguments[d.parent.parameters.indexOf(d)])) === false'),
+    ('a parameter is an index whatever it is given', L, 'every((c) => counts(c.arguments[d.parent.parameters.indexOf(d)]))', 'every(() => true)'),
+    ('an index stays one whatever is put into it', L, '      return (this.assigned.get(d) ?? []).every(isPut);', '      return true;'),
+    ('an index that is counted down is one', L, 'return p.operator === K.PlusPlusToken;\n      return ts.isBinaryExpression(p) && p.left === a && (p.operatorToken', 'return true;\n      return ts.isBinaryExpression(p) && p.left === a && (p.operatorToken'),
+    ('an index to which anything is added is one', L, 'p.operatorToken.kind === K.PlusEqualsToken && whole(p.right));\n    };\n    const all', 'p.operatorToken.kind === K.PlusEqualsToken || p.operatorToken.kind === K.MinusEqualsToken);\n    };\n    const all'),
+    ('a function that is named without being called is called where it is named', L, 'return calls.every((c, i): c is ts.CallExpression => ts.isCallExpression(c) && ts.isIdentifier(c.expression) && c.expression.text === name.text && !c.arguments.some(ts.isSpreadElement) && calls.indexOf(c) === i) ? calls : undefined;', 'return calls.filter((c): c is ts.CallExpression => ts.isCallExpression(c) && ts.isIdentifier(c.expression) && c.expression.text === name.text && !c.arguments.some(ts.isSpreadElement));'),
+    ('a function that calls itself by a name of its own does not', L, '(ts.isArrowFunction(f) || ts.isFunctionExpression(f) && !f.name) && ts.isVariableDeclaration(f.parent) && ts.isVariableDeclarationList', '(ts.isArrowFunction(f) || ts.isFunctionExpression(f)) && ts.isVariableDeclaration(f.parent) && ts.isVariableDeclarationList'),
+    ('nobody calls a function of the module that is exported', L, 'if (modified(by, K.ExportKeyword) || this.isOnTheOutside(by)', 'if (this.isOnTheOutside(by)'),
+    ('nothing is known of a parameter when the function begins', 'src/ranges.ts', 'this.host.startsAsIndex(p) ? this.host.variable(p.name)', 'false ? this.host.variable(p.name)'),
+    ('a parameter is not known to be an index', L, '    if (isFunction(scope)) for (const p of (scope as ts.SignatureDeclaration).parameters) if (this.isIndex(p))', '    if (false) for (const p of (scope as ts.SignatureDeclaration).parameters) if (this.isIndex(p))'),
 ]
 
 
