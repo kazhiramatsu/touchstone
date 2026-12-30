@@ -4742,6 +4742,7 @@
  "where there is a getter callers read what every object has under a name as well": "rules/what_stands_under_a_number.ts",
  "where there is no answer no function is ever called": "touchstone calls --json refused/forms.ts",
  "whether a text is an address runs nothing": "rules/addresses_and_what_they_run.ts",
+ "whether a value stays behind a condition is told by kindOf instead of the search": "touchstone check --library commands/provided/maker_class_and_function.ts",
  "whether prototypes change is asked of what stands in front": "rules/a_prototype_changes_further_down.ts",
  "which class written elsewhere it is nobody says": "rules/things_of_theirs_under_another_type.ts",
  "which function it is, is not asked": "rules/what_a_function_that_is_handed_over_does.ts",

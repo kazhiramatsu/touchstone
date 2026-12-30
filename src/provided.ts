@@ -58,10 +58,11 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
   for (const { f, n, operand, numbered, gapped, tests } of wants.values()) {
     const i = fns[f]!.code[n]!, node = at[f]![n]!, first = i[operand as 1] as number;
     // (something from outside that comes from where one of them does may be that one, and is no other)
-    const here = proof.at(first), ruled = ({ value }: Held): boolean => { const is = JSON.stringify(kindOf(p, value)); return [...tests].every(([k, { truth }]) => (k === is) !== truth); };
-    if (!numbered && here.some((h) => !gapped.has(h.id) && !ruled(h))) return undefined;
-    const without = new Set(here.filter((h) => !ruled(h)).map((h) => beginning(proof, h)));
-    if (!here.some((h) => ruled(h) && !(h.value[0] === "outside" && without.has(beginning(proof, h))))) return undefined;
+    const here = proof.at(first), stays = (h: Held): boolean => [...tests.values()].every(({ test, truth }) => proof.passes(h.id, test, !truth));
+    if (!numbered && here.some((h) => !gapped.has(h.id) && !stays(h))) return undefined;
+    if (numbered && here.some((h) => stays(h) && h.value[0] === "outside")) return undefined;
+    const without = new Set(here.filter((h) => !stays(h)).map((h) => beginning(proof, h)));
+    if (!here.some((h) => stays(h) && !(h.value[0] === "outside" && without.has(beginning(proof, h))))) return undefined;
     const place = (): number => { home.push(f); return places.push({ name: "", kind: "value", node, goal: undefined, home: f }) - 1; };
     let from = first;
     for (const { test, truth, why } of tests.values()) {

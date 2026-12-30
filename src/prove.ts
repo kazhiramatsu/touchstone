@@ -84,6 +84,8 @@ export interface Proof {
   against(id: number, tid: number): Against | undefined;
   /** May `instanceof` say so of it, whether or not it is one? */
   seems(v: AVal, classes: readonly number[]): boolean;
+  /** May a test of the value alone come out so, as the search itself decides it? */
+  passes(id: number, test: Test, truth: boolean): boolean;
   /** Where a thing with this name is made. */
   madeAt(name: number): { f: number; n: number };
 }
@@ -931,7 +933,7 @@ class Prover {
     // (which types are below which the kernel is told for what is asked of it)
     const certFor = (goals: readonly (readonly [place: number, ty: number])[]): Cert => { for (const [q, tid] of goals) for (const { id } of at(q)) satisfies(id, tid); return { ...cert, ...this.t.compared() }; };
     return { cert, certFor, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), back: (h, v) => this.back(h, v),
-      runs: (f) => called.has(f), isOne, satisfies, against, seems, madeAt: (s) => this.things[s]! };
+      runs: (f) => called.has(f), isOne, satisfies, against, seems, passes: (id, test, truth) => this.passes(id, test, truth), madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
   private placesIn(c: Context, x: number): Holder[] {
