@@ -1879,6 +1879,18 @@ function of theirs gives, is taken for the one that is made for its type (`remad
 that says something else is not believed. By two types there are two of them for one thing. That is of no consequence until the program puts something
 of its own on one, under a name: the certificate says so, and then the module is lowered once more without this (`Meant.marked`).
 
+**What the module has given comes back by its own type** (2026-12-30). `t.get(t)` hands `get(o: T)` the very thing that `this` is there. What a caller hands over as a T is known by its
+type, and where callers can store what they like under a name that is all there is to say: they may have done so. Under a `private` or `readonly` name they do not, but the module does:
+after `o.x = 1` for a `private x: string | number` it was wrongly "proved" that `this.x` is a string still, since nobody but `this` had put anything there. A `private` method that is
+called on `o` alone was wrongly said never to run. Now what is `private` is read, stored and called on the instances that the module has given away as well, where the thing is one of
+the class by its type (`privateBy`), as it was for a `#name` before. What the module puts or deletes under a name that callers do not write is put or deleted on its own things of
+that type too (`alike` in `emitLibraryEntry`), and so is what it does to a list, a pair or a dictionary that is `readonly` for them, once a cast or a parameter of another type has made it
+one that can be written to: TypeScript lets `{ readonly x: A }` pass for `{ x: A }`. What they hand over by one type they hand over by no other, as the report says (`losing`).
+
+**Callers delete too** (2026-12-30). `delete names["a"]` on an exported `Record<string, string>` and `delete parts.a` for an `a?: string` are in the type, and nobody had thought of them: `names["a"]!`
+was wrongly "proved" to be there, as was an `a?: string` under `exactOptionalPropertyTypes`. What `Object.create(null)` has made keeps the mark by which nothing stands above it: a
+deletion under a name that was worked out had taken that off, and `toString` was found there.
+
 **An object is no function where its type tells of none** (2026-12-29) is one more promise of whoever calls, for TypeScript takes a function for
 a `{ name: string }`. Without it `JSON.stringify(o)` may give undefined for every object that is handed over, and after `o.count = 1`, for an
 `o: { count: number }`, every function of the library's was in question, as `o` may be `String`: `xs.map(String)` was open then, and `xs.push(x)`

@@ -683,6 +683,9 @@ const assignEndOf = (target: ts.Node): ts.Node => {
 /** `x ??= v` and the like, which assign only what they have asked for. */
 const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.QuestionQuestionEqualsToken, K.BarBarEqualsToken, K.AmpersandAmpersandEqualsToken].includes(n.operatorToken.kind);
 /** The name under which the effects tell that a variable has been assigned: no property has one like it. */
+/** Where the program puts something into a list, leaves a hole in one, and makes one shorter (`takings`), and
+ *  where it puts something anywhere under any name, or deletes something. */
+const FILLED = "\ue001filled", HOLED = "\ue001holed", CUT = "\ue001cut", PUT = "\ue001put", LOST = "\ue001lost";
 const keptName = (q: number): string => `\ue001${q}`;
 /** The name of a part of an `ArrRef` that is the element of a list which a variable says: by the place of the variable. */
 const STEP = "\ue001step ", isStep = (name: string): boolean => name.startsWith(STEP), stepOf = (name: string): number => +name.slice(STEP.length);
@@ -1577,6 +1580,12 @@ class Lowering {
     if (!this.libraryMode) return;
     for (const [f, { code }] of this.fns.entries()) if (!this.library.has(f)) for (const i of code) {
       if (i[0] === "set" || i[0] === "define" || i[0] === "getter") push(this.puttings, i[2], [f, i[1]] as const);
+      else if (i[0] === "delete") push(this.takings, i[2], [f, i[1]] as const);
+      if (i[0] === "putElem" || i[0] === "spread" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || i[0] === "assign" || (i[0] === "set" || i[0] === "define") && namesElement(i[2])) push(this.takings, FILLED, [f, i[1]] as const);
+      if (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || i[0] === "assign") push(this.takings, PUT, [f, i[1]] as const);
+      if (i[0] === "delete") push(this.takings, LOST, [f, i[1]] as const);
+      if (i[0] === "shrink" || i[0] === "set" && i[2] === "length") push(this.takings, CUT, [f, i[1]] as const);
+      if (i[0] === "delete" && (i[2] === null || namesElement(i[2]))) push(this.takings, HOLED, [f, i[1]] as const);
       else if (i[0] === "assign" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex") this.putsElse = true;
     }
     this.entering = true;
@@ -1878,6 +1887,12 @@ class Lowering {
         const s = this.checker.resolveName("CallableFunction", undefined, ts.SymbolFlags.Type, false);
         if (s) placed({ its: ours, kept: has }, "Function", this.checker.getDeclaredTypeOfSymbol(s), /^(call|apply|bind)$/);
       }
+      /** What they do not store into a list or a dictionary of theirs the program may, where it makes it one that can be written to. It may be one that it has given them. */
+      const alikeIn = (each: (from: number, to: number) => void): void => {
+        for (const from of this.losing(has, t, node, [FILLED])) each(from, only(stores, ["there", from]));
+        for (const from of this.losing(has, t, node, [HOLED])) this.emit(["putElem", only(stores, ["there", from]), this.undef(node)], node);
+        for (const from of this.losing(has, t, node, [CUT])) this.emit(["shrink", only(stores, ["there", from])], node);
+      };
       // (a store leaves no hole in front of it where there is something already)
       const put = (k: string, v: number): void => {
         const none: Test = ["prop", k, ["typeof", "undefined"]], i = this.constant("num", k, node);
@@ -1890,6 +1905,10 @@ class Lowering {
         lists();
         const { fixedLength, readonly: fixed } = (t as ts.TupleTypeReference).target;
         args.slice(0, fixedLength).forEach((u, i) => { taken(u, (v, o) => this.emit(["get", v, o, String(i)], node), String(i)); if (!fixed) put(String(i), theirs(u, node)); });
+        if (fixed) alikeIn((from, to) => {
+          for (let i = 0; i < fixedLength; i++) { const v = d(); this.emit(["get", v, from, String(i)], node); this.emit(["setIndex", to, this.constant("num", String(i), node), v, true], node); }
+          if (args.length > fixedLength) { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); }
+        });
         // (of those behind them nobody knows which is which)
         for (const u of args.slice(fixedLength)) {
           taken(u, (v, o) => {
@@ -1912,6 +1931,7 @@ class Lowering {
         taken(args[0]!, (v, o) => this.emit(["elem", v, o], node));
         // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they leave no hole is taken for granted: `KEPT`)
         if (name === "Array") { this.emit(["putElem", ours, theirs(args[0]!, node)], node); this.emit(["shrink", ours], node); }
+        else alikeIn((from, to) => { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); });
         return;
       }
       if (this.isDefaultLibOnly(t.getSymbol())) {
@@ -1972,6 +1992,12 @@ class Lowering {
           this.emit(["values", v, o], node);
         });
         if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);
+        else {
+          for (const from of this.losing(has, t, node, [PUT])) { const v = d(); this.emit(["values", v, from], node); this.emit(["setIndex", only(stores, ["there", from]), k, v], node); }
+          for (const from of this.losing(has, t, node, [LOST])) this.emit(["delete", only(stores, ["there", from]), null], node);
+        }
+        // (they may delete whatever is there under such a name)
+        if (!isReadonly) this.emit(["delete", stores, null], node);
         if (!isReadonly && optional) this.emit(["setIndex", stores, k, this.undef(node)], node);
       }
       // (a field of a class is asked for where an instance is made. Of one that they have made it is asked here what the program puts there)
@@ -1984,7 +2010,16 @@ class Lowering {
       }
       for (const p of this.checker.getPropertiesOfType(t)) {
         const k = this.lowerPropName(p), by = p.valueDeclaration;
-        if (k === "prototype" || p.name.startsWith("#") || isPrivate(by)) continue;
+        if (k === "prototype" || p.name.startsWith("#")) continue;
+        // (what they do not store there the program may still put on what they hand over, and that may be one that it has given them)
+        if (k !== undefined) for (const lost of this.losing(has, t, node, [k, null])) this.emit(["delete", only(stores, ["there", lost]), k], node);
+        const alike = (): void => {
+          if (k === undefined || !this.putsElse && !this.puttings.has(k)) return;
+          const there = d();
+          this.emit(["own", there, has, k], node);
+          this.emit(["set", stores, k, there], node);
+        };
+        if (isPrivate(by)) { alike(); continue; }
         // (what is made of texts alone, as `Record<"a", T>` is, has no declaration)
         if (k === undefined || p.declarations?.some((d) => d.getSourceFile() === this.file) === false) {
           // (what is there by a type of the library's is with somebody of whom nothing is known)
@@ -1997,6 +2032,7 @@ class Lowering {
         this.emit(["own", put, has, k], node);
         for (const sig of sigs) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
         if (p.flags & ts.SymbolFlags.Method) {
+          alike();
           hand(put, pt, node);
           for (const sig of sigs) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
           // (one that says what its `this` is may be taken out, and called on whatever is of that type)
@@ -2016,7 +2052,9 @@ class Lowering {
         // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
         const constant = this.isConstant(p, by);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
-        if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node);
+        if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node); else alike();
+        // (and delete what need not be there)
+        if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(this.checker.getUndefinedType(), pt) && !this.program.getCompilerOptions().exactOptionalPropertyTypes)) this.emit(["delete", stores, k], node);
       }
     };
     // (a name can have several declarations, and stand for a type besides: an interface is nothing that anyone could get hold of. What an
@@ -2186,6 +2224,26 @@ class Lowering {
     this.emit(["assume", others, d, ["inst", promises], false], node);
     return others;
   }
+  /** Those of what stands there, by the type, from which the program deletes what is under one of the names (null: one that it has worked out), or to which it does what these stand for. */
+  private losing(q: number, t: ts.Type, node: ts.Node, names: readonly (string | null)[]): number[] {
+    return names.flatMap((k) => {
+      const by = this.takings.get(k);
+      if (!by) return [];
+      let all = this.takenAt.get(k);
+      if (all === undefined) {
+        const to = all = this.place("", "value", this.file, undefined, 0);
+        this.takenAt.set(k, to);
+        for (const [f, o] of by) this.writing(f, () => this.emit(["copy", to, o], this.places[o]!.node));
+      }
+      // (what they hand over by one type they hand over by no other)
+      const d = this.temp(node), its = this.temp(node), id = this.lowerType(t);
+      for (const by of new Set([id, this.contract(id)])) this.emit(["assume", its, all, ["isa", by], true], node);
+      this.emit(["assume", d, q, ["same", its], true], node);
+      return [d];
+    });
+  }
+  private readonly takings = new Map<string | null, (readonly [fn: number, on: number])[]>();
+  private readonly takenAt = new Map<string | null, number>();
   private readonly givenAt = new Map<string, { all: number | undefined; classes: readonly number[] }>();
   /** Where the program puts something under each name, and whether it may do so under one that is worked out, or that whoever calls it has chosen. */
   private readonly puttings = new Map<string, (readonly [fn: number, on: number])[]>();
@@ -3426,6 +3484,22 @@ class Lowering {
     return d;
   }
   private readonly onesOf = new Map<number, number>();
+  private privatesOf: Map<string, { by: number[]; statics: boolean }> | undefined;
+  /** Which classes of the program's have something `private` by a name, and has one of them that itself, as a static? */
+  private get privateBy(): ReadonlyMap<string, { by: number[]; statics: boolean }> {
+    if (this.privatesOf) return this.privatesOf;
+    const all = this.privatesOf = new Map<string, { by: number[]; statics: boolean }>();
+    this.decls.forEach((c, n) => {
+      for (const m of c.members.flatMap((m): readonly (ts.ClassElement | ts.ParameterDeclaration)[] => (ts.isConstructorDeclaration(m) ? m.parameters : [m]))) {
+        const k = m.name && modified(m, K.PrivateKeyword) && !ts.isObjectBindingPattern(m.name) && !ts.isArrayBindingPattern(m.name) ? this.nameOf(m.name) : undefined;
+        if (k === undefined) continue;
+        let its = all.get(k);
+        if (!its) all.set(k, its = { by: [], statics: false });
+        if (modified(m, K.StaticKeyword)) its.statics = true; else if (!its.by.includes(n)) its.by.push(n);
+      }
+    });
+    return all;
+  }
   /** What the program puts somewhere under a number, or under what it has worked out. */
   private readonly lefts: Left[] = [];
   private readonly putIn: { fn: number; node: ts.Node; o: number; k: number | string; v: number }[] = [];
@@ -3768,6 +3842,20 @@ class Lowering {
       this.emit(["assume", unsaid, from, ["unsaid", k], true], node);
       this.emit(["assume", own, this.theirThings, ["has", k], true], node);
       this.emit(["assume", of, own, ["there", unsaid], true], node);
+      // (what is `private` they reach by nothing, so here it is told that one by the class's type may be an instance that the module has given them, or the class itself)
+      const its = this.privateBy.get(k);
+      for (const c of its?.by ?? []) {
+        const typed = this.temp(node);
+        this.emit(["assume", typed, from, ["isa", this.internTy(["cls", [...this.copiesOf(c)]])], true], node);
+        this.emit(["assume", of, this.theirOnes(c), ["there", typed], true], node);
+      }
+      if (its?.statics) {
+        const typed = this.temp(node), made = this.temp(node), code = this.temp(node);
+        this.emit(["assume", typed, from, ["made", "typed"], true], node);
+        this.emit(["assume", made, typed, ["typeof", "function"], true], node);
+        this.emit(["assume", code, own, ["typeof", "function"], true], node);
+        this.emit(["assume", of, code, ["there", made], true], node);
+      }
       i = (i as Instr[number][]).with(asked, of) as unknown as Instr;
     }
     if (i[0] === "set" && /^\ue001\d/.test(i[2])) {
@@ -3819,6 +3907,8 @@ class Lowering {
     }
   }
   private write(i: Instr, node: ts.Node): void {
+    // (what `Object.create(null)` has made may lack anything as it is, and that nothing stands above it nobody deletes)
+    if (this.bares && i[0] === "delete" && i[2] === null) { const of = this.temp(node); this.emit(["assume", of, i[1], ["prop", BARE, ["truthy"]], false], node); i = ["delete", of, null]; }
     const s = spelled(i);
     this.fns[this.fn]!.code.push(s);
     this.at[this.fn]!.push(node);
