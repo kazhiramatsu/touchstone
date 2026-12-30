@@ -370,7 +370,7 @@ type Guard = () => number;
 interface LookedAt { q: number; read: boolean; by?: readonly string[]; but?: Test }
 /** A call of what stands at a place, which may be any function: the places from which that comes, or the name under which it is read, and what stands there
  *  if it `is` that function, or is callable and none of these. (`but`: the guards of all the rest, where the place is a property of something.) */
-interface Runs { but?: readonly Guard[]; from: { q: number } | { name: string }; args: readonly number[]; hasMore: boolean; is: (fn: number) => Guard; others: (fns: readonly number[]) => Guard }
+interface Runs { but?: readonly Guard[]; from: { q: number } | { name: string } | { back: readonly string[] }; args: readonly number[]; hasMore: boolean; is: (fn: number) => Guard; others: (fns: readonly number[]) => Guard }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
@@ -872,7 +872,7 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`retold`: for these names of what does not stand in objects out of JSON it puts that there.) */
 /** (`mayThrow`: `x!.k` throws where x is undefined or null, which is what JavaScript does. With `tested` that is so as well.) */
 export interface Meant { mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
-/** (`marked`: the program puts something under a name on a promise, memory or an array of numbers that a caller has handed over.) */
+/** (`marked`: the program puts something under a name on a promise, a pattern, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
 export type Told = "read" | "stored";
@@ -1708,6 +1708,8 @@ class Lowering {
         if (kinds.length && !buffer) {
           this.emit(["new", d, this.out(node).classOf(kinds[0] === "Promise" ? PROMISE : kinds[0]!), []], node);
           if (kinds[0] === "Promise") { const of = this.typeArgumentsOf(t)[0]!; this.emit(["set", d, VALUES, theirs(this.checker.getAwaitedType(of) ?? of, node)], node); }
+          // (or one of the program's that they have got hold of, with a method of the program's)
+          for (const [names] of classDef(kinds[0]!)!.methods) for (const k of names) for (const q of this.likeThose(t, k)) this.emit(["assume", d, q, ["there", this.notTheirs(q, k, node)], true], node);
           hand(d, t, node);
           return;
         }
@@ -3673,6 +3675,65 @@ class Lowering {
   /** What the program puts somewhere under a number, or under what it has worked out. */
   private readonly lefts: Left[] = [];
   private readonly putIn: { fn: number; node: ts.Node; o: number; k: number | string; v: number }[] = [];
+  /** What the program has made and they have got hold of that has something under the name and can have a type of the library's: a list, an instance of the class, or what has the type's names. (Without a type: anything.) */
+  private likeThose(by: ts.Type | "a list" | undefined, k: string): number[] {
+    const n = this.file, test = (q: number, t: Test, truth = true): number => { const d = this.temp(n); this.emit(["assume", d, q, t, truth], n); return d; };
+    // (what is there by a type alone they have made themselves)
+    let rest = test(test(this.theirThings, ["made", "outside"], false), ["prop", k, ["typeof", "function"]]);
+    if (by === undefined) return [rest];
+    if (by === "a list") return [test(rest, ["arr"])];
+    const own = this.checker.getNonNullableType(by), all: number[] = [];
+    const parts = (own.isUnion() ? own.types : [own]).map((u) => (u.flags & ts.TypeFlags.TypeParameter && this.checker.getBaseConstraintOfType(u)) || u);
+    if (parts.some((u) => this.checker.isArrayType(u) || this.checker.isTupleType(u))) { all.push(test(rest, ["arr"])); rest = test(rest, ["arr"], false); }
+    for (const u of parts) {
+      const c = this.libraryIds.get(u.getSymbol()?.name.replace(/^Readonly/, "") ?? "");
+      if (c !== undefined) { const is: Test = ["inst", this.classPlace(c, n)]; all.push(test(rest, is)); rest = test(rest, is, false); }
+    }
+    // (what is none of these has all that the type tells of: the program names each of its symbols then, and some of its methods say enough)
+    for (const u of parts) {
+      const its = this.checker.getPropertiesOfType(u), tags = its.flatMap((p) => /^__@(\w+)@/.exec(p.name)?.[1] ?? []);
+      if (!tags.every((t) => this.symbols.has(`\ue001${t}`))) continue;
+      const methods = its.filter((p) => !p.name.startsWith("__@") && this.checker.getTypeOfSymbol(p).getCallSignatures().length > 0).map((p) => p.name);
+      all.push(methods.sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).slice(0, 4).reduce((q, p) => test(q, ["prop", p, ["typeof", "function"]]), rest));
+    }
+    // (and where nothing can be that, nothing is)
+    return all.length ? all : [test(test(rest, ["arr"]), ["arr"], false)];
+  }
+  /** What the program has put under one of the names on what they have got hold of, or what the class of that has there: on what they may hand over by such a type, or on anything. */
+  private putOnThose(ks: readonly string[], by?: ts.Type | "a list"): number {
+    const key = `${ks.join()} ${by === undefined || by === "a list" ? by : this.lowerType(this.checker.getNonNullableType(by))}`;
+    let at = this.puttingOn.get(key);
+    if (at === undefined) {
+      const n = this.file, all = at = this.place("", "value", n, undefined, 0);
+      this.puttingOn.set(key, all);
+      this.writing(0, () => {
+        for (const k of ks) {
+          for (const q of this.likeThose(by, k)) this.emit(["copy", all, this.notTheirs(q, k, n)], n);
+        }
+      });
+    }
+    return at;
+  }
+  private readonly puttingOn = new Map<string, number>();
+  /** What stands there under the name and is none of the library's own functions. (They put nothing in place of a method. The module may have put there what they have given it.) */
+  private notTheirs(q: number, k: string, n: ts.Node): number {
+    const v = this.temp(n), some = this.temp(n), d = this.temp(n);
+    this.emit(["get", v, q, k], n);
+    this.emit(["assume", some, v, ["made", "library"], false], n);
+    this.emit(["assume", d, some, ["made", "outside"], false], n);
+    this.emit(["assume", d, some, ["made", "typed"], true], n);
+    const puts = (this.comings ??= this.comingAnywhere()).stored.get(k) ?? [];
+    let given = this.givenUnder.get(k);
+    if (given === undefined && puts.length) {
+      const all = given = this.place("", "value", this.file, undefined, 0);
+      this.givenUnder.set(k, all);
+      for (const put of puts) this.writing(this.places[put]!.home, () => this.emit(["assume", all, put, ["made", "outside"], true], this.file));
+    }
+    if (given !== undefined) this.emit(["assume", d, given, ["there", q], true], n);
+    return d;
+  }
+  /** What the module has put anywhere under the name of what comes from outside. */
+  private readonly givenUnder = new Map<string, number>();
   /** All that the program has made of what they have got hold of. */
   private get theirThings(): number {
     if (this.thingsAt === undefined) {
@@ -10249,8 +10310,9 @@ class Lowering {
         if (this.onlyAsks.has(i) || (this.postponed.has(i) && !this.strangers)) return;
         // (what is handed to code that nobody knows may be a function, which `replace` calls)
         if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;
-        const node = at[n]!, e = this.effect(i, node, f), to = instrTarget(i);
+        const texts = new Set<number>(), node = at[n]!, e = this.effect(i, node, f, texts), to = instrTarget(i);
         if (e) all!.push(e);
+        if (this.libraryMode && !this.strangers) if (texts.size) all!.push(this.textAgain(f, node, texts));
         // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
         if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
         if (e?.any && !e.runs) return;
@@ -10273,7 +10335,8 @@ class Lowering {
         if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.set(node, []);
         // (a method of the library's may call what it keeps, too: `c.abort()`)
         if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) {
-          const by = this.asksNobody(e, c);
+          const by = this.asksNobody(e, c), on = this.valueOf.get(c.expression);
+          if (by !== undefined && on !== undefined && !this.strangers) all.push(this.backAgain(f, node, on, by.length ? by : [(c as ts.PropertyAccessExpression).name.text], this.typeOf(c.expression)));
           ask(node, this.valueOf.get(c.expression), by !== undefined, by, ts.isPropertyAccessExpression(c) && !this.strangers ? this.privately(c) ?? this.byItself(c) : undefined);
         }
         if (this.strangers) for (const a of argumentsOf(e)) ask(node, this.valueOf.get(a), this.libraryMode && lib !== undefined && LISTING.has(lib));
@@ -10400,34 +10463,63 @@ class Lowering {
       return g!;
     };
   }
-  private effect(i: Instr, node: ts.Node, f: number): Effect | undefined {
+  private guardAt(f: number, node: ts.Node, q: number | (() => number), ...tests: readonly [Test | (() => Test), boolean][]): Guard {
+    let g: number | undefined;
+    return () => {
+      if (g === undefined) this.writing(f, () => { let s = typeof q === "function" ? q() : q; for (const [test, truth] of tests) { const d = this.temp(node); this.emit(["assume", d, s, typeof test === "function" ? test() : test, truth], node); s = d; } g = s; });
+      return g!;
+    };
+  }
+  private comesAt(f: number, node: ts.Node, from: Runs["from"], at: Guard, args: readonly number[], hasMore: boolean, but?: readonly Guard[]): Runs {
+    const each = new Map<string, Guard>(), one = (key: string, tests: readonly [Test, boolean][]): Guard => {
+      let g = each.get(key), q: number | undefined;
+      if (!g) each.set(key, g = () => { if (q === undefined) { const from = at(); q = this.guardAt(f, node, from, ...tests)(); } return q; });
+      return g;
+    };
+    return { from, args, hasMore, ...(but ? { but } : {}), is: (fn) => one(`${fn}`, [[["body", fn], true]]), others: (fns) => one(`but ${fns.join()}`, [...fns.map((fn): [Test, boolean] => [["body", fn], false]), [["typeof", "function"], true]]) };
+  }
+  /** What callers hand over by a type of the library's calls nobody when it is asked by one of these names, and nothing of theirs does when a text is made of it. It may be a thing of
+   *  the program's all the same, which they have got hold of: then that runs which the program has put there, or which its class has. */
+  private backAgain(f: number, node: ts.Node, q: number, ks: readonly string[], by: ts.Type): Effect {
+    const at = this.ranBy(f, node, () => q, ks, by);
+    return { node, any: false, names: [], guards: [at], calls: [], runs: this.comesAt(f, node, { back: ks }, at, [], true, []) };
+  }
+  /** What the program has put under the names on what may be the thing of theirs that stands there. */
+  private ranBy(f: number, node: ts.Node, of: Guard, ks: readonly string[], by?: ts.Type | "a list"): Guard {
+    return this.guardAt(f, node, () => this.putOnThose(ks, by), [() => { const t = this.temp(node); this.emit(["assume", t, of(), ["made", "typed"], true], node); return ["there", t]; }, true]);
+  }
+  /** The same where a text is made of what stands at these places: of that, or of the elements of a list. */
+  private textAgain(f: number, node: ts.Node, texts: ReadonlySet<number>): Effect {
+    const each = [...texts].flatMap((q) => {
+      const is = (truth: boolean): Guard => this.guardAt(f, node, q, [["arr"], truth]);
+      const elements: Guard = () => { const d = this.temp(node), own = this.temp(node); for (const m of ["typed", "outside"] as const) this.emit(["assume", own, is(true)(), ["made", m], m === "typed"], node); this.emit(["elem", d, own], node); return d; };
+      return [this.ranBy(f, node, is(false), coercers), this.ranBy(f, node, is(true), arrayCoercers, "a list"), this.ranBy(f, node, elements, coercers)];
+    });
+    let all: number | undefined;
+    const at: Guard = () => { if (all === undefined) this.writing(f, () => { const d = all = this.temp(node); for (const g of each) this.emit(["copy", d, g()], node); }); return all!; };
+    return { node, any: false, names: [], guards: [at], calls: [], runs: this.comesAt(f, node, { back: arrayCoercers }, at, [], true, []) };
+  }
+  /** (`texts` gets what a text is made of where that is an object) */
+  private effect(i: Instr, node: ts.Node, f: number, texts = new Set<number>()): Effect | undefined {
     const state = this.initSettleState();
     // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
     const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
     const is = (e: Partial<Effect>): Effect => ({ node: by, any: false, names: [], guards: [], calls: [], ...e });
     /** A place for what something stands at `q` of, if the test lets it through. */
     const guard = (q: number, ...tests: [Test | (() => Test), boolean][]): Guard => {
-      let g: number | undefined;
-      return () => {
-        if (g === undefined) this.writing(f, () => { let s = q; for (const [test, truth] of tests) { const d = this.temp(node); this.emit(["assume", d, s, typeof test === "function" ? test() : test, truth], node); s = d; } g = s; });
-        return g!;
-      };
+      // (whether it is an object that is made a text)
+      if (tests[0] === object[0]) texts.add(q);
+      return this.guardAt(f, node, q, ...tests);
     };
     /** What calls the value at a place does whatever one of the program's functions does, if nothing else stands there. */
-    const comes = (from: Runs["from"], at: Guard, args: readonly number[], hasMore: boolean, but?: readonly Guard[]): Runs => {
-      const each = new Map<string, Guard>(), one = (key: string, tests: readonly [Test, boolean][]): Guard => {
-        let g = each.get(key), q: number | undefined;
-        if (!g) each.set(key, g = () => { if (q === undefined) { const from = at(); q = guard(from, ...tests)(); } return q; });
-        return g;
-      };
-      return { from, args, hasMore, ...(but ? { but } : {}), is: (fn) => one(`${fn}`, [[["body", fn], true]]), others: (fns) => one(`but ${fns.join()}`, [...fns.map((fn): [Test, boolean] => [["body", fn], false]), [["typeof", "function"], true]]) };
-    };
+    const comes = (from: Runs["from"], at: Guard, args: readonly number[], hasMore: boolean, but?: readonly Guard[]): Runs => this.comesAt(f, node, from, at, args, hasMore, but);
     const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.besideAll(() => this.emit(["own", g = this.temp(node), q, k], node))); return g!; }; };
     const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
     const numbered = this.numbered ??= this.accessors.some(isNumberKey);
     /** Coercion guard: for an array of primitives (with no numbered getters, own methods, proxies, relinks, strangers, or
      *  patched coercers), coercing the array only runs user code if a direct or nested element is a non-array object. */
     const coerces = (q: number): Guard => {
+      texts.add(q);
       if (numbered || this.replaces || this.relinks || this.strangers || arrayCoercers.some((k) => this.everywhere.has(k))) return guard(q, ...object);
       let g: number | undefined;
       return () => {
@@ -10752,7 +10844,7 @@ class Lowering {
         const sure = named && !ts.isOptionalChain(node) ? this.methodUnder(named, f, i[2]) : undefined, known = sure && this.fnOf.get(sure);
         if (known !== undefined) return is({ calls: [{ fn: known, args: i[4], hasMore: i[5] !== undefined }] });
         // (it runs only where something has a method by that name)
-        const quiet = !this.everywhere.has(i[3]) && !this.looseAccessors.has(i[3]), plainly = quiet && this.protoSafe(), found: [Test, boolean][] = [...object, ...(quiet && this.linksKeep() ? [[["has", i[3]], true] as [Test, boolean]] : [])];
+        const quiet = !this.everywhere.has(i[3]) && !this.looseAccessors.has(i[3]), plainly = quiet && this.protoSafe(), found: [Test, boolean][] = [[object[0]![0], true], object[1]!, ...(quiet && this.linksKeep() ? [[["has", i[3]], true] as [Test, boolean]] : [])];
         /** What is called of something that has it itself is what stands there. (What a class has lost is looked for in the one above it.) */
         const byItself = (but: readonly Guard[]): Runs => comes({ name: i[3] }, own(i[2], i[3]), i[4], i[5] !== undefined,
           [...but, ...(this.classes.some((c) => !c.library && c.parent !== null) ? [guard(i[2], [["born", i[3]], true], [["typeof", "function"], true])] : [])]);
@@ -10769,7 +10861,8 @@ class Lowering {
         // (what these do by their own methods is written out. Who listens to a signal is called by what stops it. And where nobody knows which methods of the
         //  program's these are, a class below may have one)
         const ofProgram = this.methodDispatchFor(i[3], node, kept.length > 0);
-        const its = !plainly ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), ...WRITTEN_OUT].flatMap((k) => {
+        // (and what callers hand over by such a type is the library's own as well)
+        const its = !plainly && !(quiet && this.libraryMode && this.linksKeep()) ? [] : [...(PATTERNS_OWN.has(i[3]) ? ["RegExp"] : []), ...WRITTEN_OUT].flatMap((k) => {
           const cls = this.strangers && k === "Promise" ? undefined : id(k);
           return cls === undefined || ofProgram === undefined && this.classes.some((x, c) => !x.library && x.members.some(([m]) => m === i[3]) && this.isUnder(c, cls)) ? [] : this.classes[cls]!.members.flatMap((m) => (m[0] === i[3] && m[1] === "method" ? [{ cls, fn: m[2] }] : []));
         });
@@ -10963,7 +11056,8 @@ class Lowering {
     const fns = new Set<number>(), seen = new Set<number>(), tables = new Set<number>(), work: number[] = [];
     let table = false;
     const follow = (qs: readonly number[] | undefined, whole = table): void => { for (const q of qs ?? []) { if (!seen.has(q) || whole && !tables.has(q)) work.push(q); seen.add(q); if (whole) tables.add(q); } };
-    follow("q" in from ? [from.q] : stored.get(from.name));
+    follow("q" in from ? [from.q] : "name" in from ? stored.get(from.name) : from.back.flatMap((k) => stored.get(k) ?? []));
+    if ("back" in from) for (const k of from.back) for (const m of this.methodsNamed(k)) fns.add(m);
     for (const q of work) {
       if (fns.size > MOST_CALLED || work.length > 400) return undefined;
       // (of a table all that is put into it counts)
@@ -13412,6 +13506,8 @@ class Lowering {
           return this.inName(path, () => method(this.out(e), each, d, this.saidOf(e), rest)) ? d : this.asUnwritten(path, each, d, e, `this use of ${path}`);
         }
       }
+      // (what it does is asked for before what callers hand over is written)
+      if (this.libraryMode && k !== undefined && PATTERNS_OWN.has(k) && this.remadeAs(this.checker.getNonNullableType(this.typeOf(of.expression))).includes("RegExp")) this.libraryClass("RegExp");
       // (a pattern made here has never been in the hands of the program)
       const pattern = k === undefined ? undefined : patternCalls.get(k), baseInfo = this.freshPatternInfo(of.expression), its = k === "exec" ? this.patternOf(of.expression) : undefined;
       if (its !== undefined && more === undefined) {
@@ -13558,10 +13654,10 @@ class Lowering {
     return d;
   }
   /** The things of the library's that are made here in place of what a caller hands over by this type, for the type alone does not say how the parts of
-   *  one go together: a promise, memory, or the kinds of array of numbers in it. (One of Node's `Buffer` is a `Uint8Array` too.) */
+   *  one go together: a promise, a pattern (by what of it a match is found), memory, or the kinds of array of numbers in it. (One of Node's `Buffer` is a `Uint8Array` too.) */
   private remadeAs(t: ts.Type): string[] {
     const name = t.flags & ts.TypeFlags.Object && this.isDefaultLibOnly(t.getSymbol()) ? t.getSymbol()!.name : "";
-    return name === "ArrayBufferView" ? [...NUMBERS, "Buffer"] : name === "Uint8Array" ? [name, "Buffer"] : /^((Shared)?ArrayBuffer|Buffer|Promise)$/.test(name) || NUMBERS.includes(name) ? [name] : [];
+    return name === "ArrayBufferView" ? [...NUMBERS, "Buffer"] : name === "Uint8Array" ? [name, "Buffer"] : /^((Shared)?ArrayBuffer|Buffer|Promise|RegExp)$/.test(name) || NUMBERS.includes(name) ? [name] : [];
   }
   private isRemade(t: ts.Type): boolean { return t.isUnion() ? t.types.some((u) => this.isRemade(u)) : this.remadeAs(t).length > 0; }
   private readonly handedOver: { all: number; slot: number; type: ts.Type; node: ts.Node }[] = [];

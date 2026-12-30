@@ -1,4 +1,4 @@
-// open: 5:1, 5:1, 5:1, 8:1, 11:1
+// open: 5:1, 5:1, 6:1, 8:1, 11:1
 // in part: 5:1, 8:1, 8:24, 11:1, 11:22, 11:49, 11:68, 11:81
 // as a library
 // The module makes no date, pattern or address itself, and puts something in place of a method on those of whoever calls. They read it there.

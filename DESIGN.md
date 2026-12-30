@@ -1824,6 +1824,16 @@ literal, a static method for the class; a class that nobody makes is made; and w
 - What takes a `never` nobody can call, and `assertNever` is not asked for.
 - It finds what is wrong *in* such a function. That it may run between a test and a read elsewhere is not known from it, for nobody knows where the way that was not seen would lead through.
 - A *branch* that never runs is still said to be "never reached".
+
+**A thing of the module's under a type of the library's** (2026-12-30, `backAgain` in `src/lower.ts`). Callers hand over none but the library's own dates, maps, sets, lists, patterns and
+promises, which call nobody of theirs. But the module may have made the thing, with a method of its own, and have given it away: `const e = new Date(0); e.getTime = change; return e`, or an
+instance of a `class D extends Map` with a `get`. When a caller handed that back, `d.getTime()` between a test and a read was wrongly taken to run nothing, and so was the text or the number that is
+made of an object of the module's with a `toString`, a `valueOf` or a `[Symbol.toPrimitive]`; what the test had said was wrongly "proved" still. Now, where something of theirs is asked by such a
+name, what the module itself has put there on what they have got hold of runs as well (`putOnThose`): on lists, on instances of the library's class, and on what has all that the type tells of
+(`likeThose`; for that the program has to name every symbol that the type has). A thing that comes back as the library made it runs nothing.
+- This takes nothing from what was known: a module that puts no method on what it gives away is read as before.
+- What callers hand over as a `RegExp` is now made here, as a promise is. Known by its type alone, `s.search(r)`, `s.matchAll(r)` and `r instanceof RegExp` were open. `s.match(r)![0]` still is:
+  nobody can say yet that the first of the groups is always there.
 **Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
 takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
 "proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names
@@ -1918,7 +1928,7 @@ come from, and that says what is in them and what each method takes and gives (`
 it is with callers who do with it what each of them says, and no more with any code.
 
 What a type cannot say is how the parts of one thing go together: what `then` gives for the function it was handed, that `subarray` gives a view
-of the same memory. So promises, memory and arrays of numbers are made here still, and one that comes out of something else of theirs, or that a
+of the same memory, by which part of a pattern a match is found. So promises, patterns, memory and arrays of numbers are made here still, and one that comes out of something else of theirs, or that a
 function of theirs gives, is taken for the one that is made for its type (`remade`), if it has come by that type (the test `isa`): a type guard
 that says something else is not believed. By two types there are two of them for one thing. That is of no consequence until the program puts something
 of its own on one, under a name: the certificate says so, and then the module is lowered once more without this (`Meant.marked`).

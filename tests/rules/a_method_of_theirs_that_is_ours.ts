@@ -1,4 +1,5 @@
-// open: 8:1, 8:1, 9:1, 9:1
+// open: 9:1, 9:1, 10:1, 10:1
+// in part: 8:1
 // as a library
 // The program has put functions of its own in place of methods of what callers hand over: those run then, by another name too.
 let last: { a: string | number } | undefined;
