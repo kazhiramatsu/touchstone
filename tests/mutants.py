@@ -4624,6 +4624,8 @@ MUTANTS = [
     ('a type that says that it can be called tells of no function', L, 'return t[0] === "fn" ? !libs.includes("Function") : (t[0]', 'return t[0] === "fn" ? true : (t[0]'),
     ('a function that the module has given out as an object does not come back', L, 'l === "Function" ? [["typeof", "function"]] : isNumbers(l)', 'l === "Function" ? [] : isNumbers(l)'),
     ('what is no function of theirs is not there where `typeof` asks for one', L, 'for (const q of [own, typed]) this.write(["assume", d, q, [...test] as Test, truth], node);', 'this.write(["assume", d, typed, [...test] as Test, truth], node);'),
+    ('callers may hand over anything where the module makes something by a function of its own', L, 'if (t[0] === "obj" && !this.relinksTheirs) return', 'if (t[0] === "obj" && !this.relinks) return'),
+    ('an object of theirs keeps its prototype', L, 'if (ts.isPropertyAccessExpression(n) && n.name.text !== "create") this.relinksTheirs = true; }', '}'),
 ]
 
 

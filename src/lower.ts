@@ -1078,6 +1078,8 @@ class Lowering {
   private throws = false;
   /** Does it make anything the prototype of something, and by `x.__proto__ = y`? */
   private relinks = false;
+  /** And may one that there is already get another, so that this may be one of theirs? (What `new F()` and `Object.create(p)` give is new.) */
+  private relinksTheirs = false;
   /** May something with a class get the prototype of all objects? */
   private tops = false;
   private storesProto = false;
@@ -3371,7 +3373,7 @@ class Lowering {
       if (ts.isElementAccessExpression(target)) this.targets.add(target);
       if (ts.isPropertyAccessExpression(target) || ts.isElementAccessExpression(target)) this.overwritten.add(target);
       if (ts.isPropertyAccessExpression(target) && unmadeNames.has(target.name.text)) this.unmade.add(target.name.text);
-      if (ts.isPropertyAccessExpression(target) ? target.name.text === "__proto__" : ts.isElementAccessExpression(target) && this.named(target.argumentExpression) === "__proto__") this.relinks = this.storesProto = true;
+      if (ts.isPropertyAccessExpression(target) ? target.name.text === "__proto__" : ts.isElementAccessExpression(target) && this.named(target.argumentExpression) === "__proto__") this.relinks = this.relinksTheirs = this.storesProto = true;
       else if (isAround(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) assign(target.expression);
       else if (ts.isArrayLiteralExpression(target)) target.elements.forEach(assign);
       else if (ts.isObjectLiteralExpression(target)) target.properties.forEach(assign);
@@ -3398,7 +3400,7 @@ class Lowering {
         else if (ts.isObjectLiteralElement(p) || ts.isObjectBindingPattern(p.parent) || ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression) && this.libraryName(p.expression.expression) !== undefined) makers.push(undefined);
       }
       if (this.atTop(n)) this.tops = true;
-      if (ts.isPropertyAssignment(n) ? isPrototype(n.name) : ts.isPropertyAccessExpression(n) && this.relinking(n)) this.relinks = true;
+      if (ts.isPropertyAssignment(n) ? isPrototype(n.name) : ts.isPropertyAccessExpression(n) && this.relinking(n)) { this.relinks = true; if (ts.isPropertyAccessExpression(n) && n.name.text !== "create") this.relinksTheirs = true; }
       // (a function of the library's that is named but not called where it stands)
       if (ts.isPropertyAccessExpression(n) && !isCallee(n)) values.push(n);
       if (ts.isVariableDeclaration(n) && n.initializer && ts.isPropertyAccessExpression(n.initializer) && n.initializer.name.text === "prototype") this.methodsOnly(n, n.initializer);
@@ -4082,7 +4084,7 @@ class Lowering {
       if (library !== true) return !this.relinks && this.upFrom(c).every((d) => this.classes[d]!.library !== true && (this.extended.has(d) || !extendedBy(this.decls[d]!)));
       return other(name);
     });
-    if (t[0] === "obj" && !this.relinks) return t[2] !== null && t[2] !== 0 || libs.every((l) => {
+    if (t[0] === "obj" && !this.relinksTheirs) return t[2] !== null && t[2] !== 0 || libs.every((l) => {
       const its = this.hasMembers(l), of = t[1].filter(([k]) => !objectMembers.has(k));
       const both = of.filter(([k, , u]) => { const kind = its.get(k); return l === "Array" && isIndex(k) || its.has(k) && (kind === undefined || this.mayGive(u, kind)); });
       return its.size > 0 && both.length < of.length && both.every(([k]) => k === "name" || k === "length");
