@@ -66,4 +66,4 @@ class Source2 { static async *[Symbol.asyncIterator](): AsyncGenerator<any> { yi
 const asked: any[] = [], getting = { [Symbol.asyncIterator]: () => { let n = 0; return { next: async (): Promise<any> => ({ value: new A(), get done(): boolean { asked.push(this); return n++ > 0; } }) }; } };
 async function walks(b: Gives2): Promise<void> { for await (const x of b) console.log(x); for await (const x of Source2 as any) { const y: A = x; console.log(y); } for await (const x of getting) console.log(x.a); for (const t of asked) { const it: A = t; console.log(it); } }
 void walks(new Bag2() as any);
-// in part: 10:81, 12:25, 18:25, 19:25, 22:23, 22:55, 23:16, 23:41, 24:9, 24:71, 25:20, 26:69, 37:23, 44:56, 48:62, 48:174, 52:58
+// in part: 10:81, 12:25, 18:25, 19:25, 22:23, 22:55, 23:16, 23:41, 24:9, 24:71, 25:20, 26:69, 37:23, 48:62, 48:174

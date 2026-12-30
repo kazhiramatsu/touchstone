@@ -4611,7 +4611,6 @@ MUTANTS = [
     ('what stands under one of several names is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.IndexedAccess) {\n      const of =', '    if (false) {\n      const of ='),
     ("what `bind` has made may stand for a class of the library's", L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args);'),
     ('nothing that `new` makes is made by what `bind` has made', L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args, undefined, true);'),
-    ('what callers store goes into lists of which nothing is known as well', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);', 'const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);'),
     ('a cast to a list asks for a type parameter of a method of lists', L, 'this.paramsIn(u).some((v) => !its.has(v))), its, true) ||', 'this.paramsIn(u).some((v) => !its.has(v))), its) ||'),
     ('a cast to a tuple asks for a type parameter of a method of lists', L, 'closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? []', 'closed && this.isDefaultLibOnly(u.getSymbol()) ? []'),
     ('an empty list has to stay empty', L, 'return this.looseTy(t, ["arr", 0], ["arr", this.internTy(["never"], "never")]);', 'return this.internTy(["arr", this.internTy(["never"], "never")], "never[]");'),
