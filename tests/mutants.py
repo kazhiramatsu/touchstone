@@ -2067,7 +2067,7 @@ MUTANTS = [
     ("whoever imports it asks nothing of what is behind a tuple's named parts", L, '            this.emit(["elem", v, others], node);\n', ''),
     ('`-0` is the text `0`', L, 'if (typeof is === "number" && is !== 0) return this.constant', 'if (typeof is === "number") return this.constant'),
     ('`-2n` is `2n`', L, 'String(-BigInt(bigOf(e.operand)))', 'String(BigInt(bigOf(e.operand)))'),
-    ('whoever imports it asks nothing of what stands under any name', L, '          this.emit(["index", own, o, k], node);\n          this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);\n          this.emit(["values", v, o], node);\n', '          this.emit(["index", own, o, k], node);\n'),
+    ('whoever imports it asks nothing of what stands under any name', L, '          this.emit(["index", own, noNumbers(), k], node);\n          this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);\n          this.emit(["values", v, o], node);\n', '          this.emit(["index", own, noNumbers(), k], node);\n'),
     ('whoever imports it stores nothing under any name', L, 'if (!isReadonly) { const v = theirs(u, node); this.emit(', 'if (false) { const v = theirs(u, node); this.emit('),
     ('a while loop that is left by a break has asked its question', L, 'if (![...this.ways(s.statement).keys()].some((k) => k.startsWith("break"))) {', 'if (true) {'),
     ('an index less another one is their sum', L, 'if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken) {\n      const lv = asVar(e.left)', 'if (ts.isBinaryExpression(e)) {\n      const lv = asVar(e.left)'),
@@ -2621,7 +2621,7 @@ MUTANTS = [
     ('of a function of several signatures it is never known what it gives', T, '      if (t[0] === "inter") return t[1].flatMap((u) => go(fuel - 1, u));\n      // (where it', '      if (t[0] === "inter") return [undefined];\n      // (where it'),
     ('each function of several signatures gives this or that', L, 'sigs.some((g) => g.getReturnType() !== sigs[0]!.getReturnType())', 'sigs.length > 1'),
     ("callers' own functions are asked for what they give them", L, 'const notTheirs = (f: number): number => only(f, ["made", "typed"], false);', 'const notTheirs = (f: number): number => f;'),
-    ('callers do not call what they find of several signatures', L, '          if (its !== undefined) this.emit(["get", its, ours, k], node);\n', ''),
+    ('callers do not call what they find of several signatures', L, '          if (one !== undefined) this.emit(["get", one, its, k], node);\n', ''),
     ("what is made of names alone is of a type of the library's", L, 'p.declarations?.some((d) => !this.ofLibrary(d)) === false', '!p.declarations?.some((d) => !this.ofLibrary(d))'),
     ('what a type takes from another one it cannot be stored to', L, 'return (by !== undefined && ((ts.getCombinedModifierFlags(by)', 'return by === undefined || (by !== undefined && ((ts.getCombinedModifierFlags(by)'),
     ('where the checker stops `premises` says nothing of functions', M, 'none: { functions: [] }', 'none: { causes: 0, goals: [] }'),
@@ -4735,6 +4735,10 @@ MUTANTS = [
     ('a tuple that is no array has all that its type asks for', L, '    this.emit(["copy", short, other], x);\n', ''),
     ('an undefined element of a tuple is one that it lacks', L, 'this.emit(["assume", without, list, ["has", String(k)], false], x);', 'this.emit(["copy", without, list], x);'),
     ('an optional element of a tuple is one that its copy has to have', L, '      if (k >= least) {', '      if (false) {'),
+    ('callers find anything in an array of numbers under any name', L, 'its = this.numbersHave(k) ? ours : noNumbers();', 'its = ours;'),
+    ('callers find anything in an array of numbers under a text', L, 'this.emit(["index", own, noNumbers(), k], node);', 'this.emit(["index", own, o, k], node);'),
+    ('callers find nothing in an array of numbers under any name', L, 'its = this.numbersHave(k) ? ours : noNumbers();', 'its = noNumbers();'),
+    ('an array of numbers has no name of its own but `parent`', L, 'objectMembers.has(k) || its.has(k);', 'objectMembers.has(k);'),
 ]
 
 

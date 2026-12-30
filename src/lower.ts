@@ -1965,7 +1965,9 @@ class Lowering {
       // (nor do they store into an array of numbers what one does not hold, by whatever type they have it: `KEPT`)
       const everywhere = only(only(ours, ["made", "library"], false), ["made", "outside"], false), stores = only(everywhere, ["made", "numbers"], false);
       const inNumbers = (): void => { if (!numbered) this.numbersHeld.push(only(everywhere, ["made", "numbers"])); numbered = true; };
-      let numbered = false;
+      let numbered = false, unnumbered: number | undefined;
+      /** Those of them that are no arrays of numbers. Such a one has nothing under a name that none has (`numbersHave`): what the program puts there is a text or the like, or theirs. */
+      const noNumbers = (): number => unnumbered ??= only(ours, ["made", "numbers"], false);
       // (whatever is there under a text they may delete. For the prototype of a class that extends nothing there is no rule but by name: it then has what every
       //  object has. What has been put on one may be missing at every read)
       const cut = (o: number): void => {
@@ -2164,7 +2166,7 @@ class Lowering {
           if (o === has && kind) { this.emit(["copy", v, putBy(kind, node)], node); return; }
           if (o !== ours || !(keyType.flags & ts.TypeFlags.String)) { const own = d(); this.emit(["index", own, each ? o : ofIt(o), k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }
           const own = d();
-          this.emit(["index", own, o, k], node);
+          this.emit(["index", own, noNumbers(), k], node);
           this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);
           this.emit(["values", v, o], node);
         });
@@ -2214,26 +2216,26 @@ class Lowering {
         }
         const pt = this.checker.getTypeOfSymbolAtLocation(p, node), sigs = this.checker.getNonNullableType(pt).getCallSignatures();
         // (what the program has put into a thing of theirs is called as a method of that)
-        const put = d();
+        const put = d(), its = this.numbersHave(k) ? ours : noNumbers();
         this.emit(["own", put, has, k], node);
         for (const sig of sigs) if (!unsaid(sig)) called(sig, node, (r, args, more) => ["call", r, notTheirs(put), has, args, ...with_(more)]);
         if (p.flags & ts.SymbolFlags.Method) {
           alike();
           hand(put, pt, node);
-          for (const sig of sigs) if (!unsaid(sig)) called(sig, node, (r, args, more) => ["callm", r, ours, k, args, ...with_(more)]);
+          for (const sig of sigs) if (!unsaid(sig)) called(sig, node, (r, args, more) => ["callm", r, its, k, args, ...with_(more)]);
           // (one that says what its `this` is may be taken out, and called on whatever is of that type)
           const free = sigs.filter(thisOf), code = d();
-          if (free.length) this.emit(["get", code, ours, k], node);
+          if (free.length) this.emit(["get", code, its, k], node);
           for (const sig of free) called(sig, node, (r, args, more, self) => ["call", r, notTheirs(code), self, args, ...with_(more)]);
           continue;
         }
         const setter = p.declarations?.find(ts.isSetAccessorDeclaration);
         if (!setter || p.declarations?.some(ts.isGetAccessorDeclaration)) {
-          taken(pt, (v, o) => this.emit(["get", v, o, k], node), k);
+          taken(pt, (v, o) => this.emit(["get", v, o === ours ? its : o, k], node), k);
           // (one that gives this or that may be theirs, and it is not known here which: `theirs`. So it is not looked at for each thing which one that has)
-          const its = severally(sigs) ? d() : undefined, code = its === undefined ? undefined : notTheirs(its);
-          if (its !== undefined) this.emit(["get", its, ours, k], node);
-          for (const sig of sigs) called(sig, node, (r, args, more) => (code === undefined ? ["callm", r, ours, k, args, ...with_(more)] : ["call", r, code, ours, args, ...with_(more)]));
+          const one = severally(sigs) ? d() : undefined, code = one === undefined ? undefined : notTheirs(one);
+          if (one !== undefined) this.emit(["get", one, its, k], node);
+          for (const sig of sigs) called(sig, node, (r, args, more) => (code === undefined ? ["callm", r, its, k, args, ...with_(more)] : ["call", r, code, its, args, ...with_(more)]));
         }
         // (of what `{ [K in keyof T]: ... }` has no declaration says whether it is `readonly` there: they may store it)
         const constant = this.isConstant(p, by);
@@ -5218,6 +5220,13 @@ class Lowering {
   private sign(id: number, sig: ts.Signature): void {
     if (!sig.declaration) this.unsigned.add(id); else this.signed.set(id, (this.signed.get(id) ?? new Set()).add(sig));
   }
+  /** Is there an array of numbers that has something under the name? */
+  private numbersHave(k: string): boolean {
+    const C = this.checker, its = this.ofNumbers ??= new Set(["Uint8Array", "Buffer"].flatMap((n) => C.resolveName(n, undefined, ts.SymbolFlags.Interface, false) ?? [])
+      .flatMap((s) => C.getPropertiesOfType(C.getDeclaredTypeOfSymbol(s)).map((p) => this.lowerPropName(p))));
+    return k === "parent" || isIndex(k) || objectMembers.has(k) || its.has(k);
+  }
+  private ofNumbers: Set<string | undefined> | undefined;
   private lowerPropName(p: ts.Symbol): string | undefined {
     const raw = String(p.escapedName);
     if (raw.startsWith("__@")) {
