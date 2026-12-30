@@ -2142,7 +2142,10 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         What an effect does to an array says something of a bound only if that array is one of the bound's (`touched`, `sameArray`): the summary of a
         call says where the arrays stand that it puts something into, takes something out of or cuts, and the bound holds unless one of its own may be
         among them, which the prover answers. An array that is made has one name, so two with different names are never the same (`maySame` in the
-        kernel). Without that `log.push(s)` in a call took away what was known of every other array. Fresh unescaped
+        kernel). Without that `log.push(s)` in a call took away what was known of every other array. The arrays that a call may make shorter are kept
+        apart from those that it only puts something into (since 2026-12-30: `Summary.cuts`; until then a call that filled one list and popped
+        another had cut both), and so are the things that it stores into under a name that a text spells (`Summary.spelt`), each with the place where
+        that text would stand (`ofElsewhere` in `tests/narrowed.ts`). Fresh unescaped
         local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
         `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
         For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding

@@ -359,9 +359,11 @@ interface WriteSite { name: string; target: number; fn: number; node: ts.Node; f
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
 interface FreshInfo { fresh: boolean; allocs: ReadonlySet<Instr | "SELF">; guards: readonly Guard[] }
 interface Effect { node: ts.Node; any: boolean; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
-/** The arrays that something is put into, taken out of, or cut: the functions where that is done, and the places that they stand at. */
-type Touched = readonly { fn: number; q: number }[];
-interface Summary { any: boolean; elems?: Touched | undefined; names: string[]; guardedNames: { name: string; guard: Guard }[]; writes: WriteSite[]; guards: Guard[]; texts: Guard[] }
+/** The arrays that something is put into, taken out of, or cut: the functions where that is done, and the places that they stand at (where
+ *  something stands `by`, if that is said). */
+type Touched = readonly { fn: number; q: number; by?: Guard }[];
+/** (`cuts`: those of `elems` alone that may get shorter; `spelt`: those into which something is stored under a name that a text spells) */
+interface Summary { any: boolean; elems?: Touched | undefined; cuts?: Touched | undefined; spelt?: Touched | undefined; names: string[]; guardedNames: { name: string; guard: Guard }[]; writes: WriteSite[]; guards: Guard[]; texts: Guard[] }
 /** What the library runs of the program's though there is no code that nobody knows: where it makes a text of what is `stored` into
  *  one of its things (`url.hash = x`), and where that is `asked` for something and asks itself for something else, which has got an
  *  accessor (`re.flags` for `re.global`). There is hardly ever such a thing: one place has all of each, whoever it is that does it. */
@@ -9363,9 +9365,9 @@ class Lowering {
         for (const k of found) if (theirs(k)) { guards.add(tells(readOf(k)!)); break; }
         same([...new Set(found.filter(its).flatMap((k) => readOf(k)!))]);
         // (a text spells no private name. What each of the others is read of may be what is stored in)
-        if (all.texts.length && all.elems?.length !== 0 && names.some(isSpelled)) {
+        if (all.texts.length && all.spelt?.length !== 0 && names.some(isSpelled)) {
           const those = mixed ? undefined : names.length === 1 ? [of ?? base] : names.length === 2 && of !== undefined ? [base, of] : undefined;
-          const one = those && all.elems && this.linksStay() ? [this.sameArray(fn, at, all.elems, those.filter((_, n) => isSpelled(names[n]!)).map((base) => ({ base }))), ...(this.unmade.has("prototype") ? [this.protoGuardFn] : [])] : undefined;
+          const one = those && all.spelt && this.linksStay() ? [this.sameArray(fn, at, all.spelt, those.filter((_, n) => isSpelled(names[n]!)).map((base) => ({ base }))), ...(this.unmade.has("prototype") ? [this.protoGuardFn] : [])] : undefined;
           for (const t of all.texts) if (one) for (const g of one) guards.add(this.andGuard(t, g)()); else guards.add(t());
         }
         for (const gn of all.guardedNames) if (gn.name === kept || matchName(gn.name, names)) { if (gn.name !== kept && its(gn.name)) same(readOf(gn.name)!, [gn.guard]); else guards.add(gn.guard()); }
@@ -9406,7 +9408,7 @@ class Lowering {
           if (w.edgeGuard) guards.add(w.edgeGuard());
           else { changed = true; break; }
         }
-        if (getterDeps && pureGuard && getterDeps.names.length && all.elems?.length !== 0) for (const t of all.texts) guards.add(this.andGuard(t, pureGuard)());
+        if (getterDeps && pureGuard && getterDeps.names.length && all.spelt?.length !== 0) for (const t of all.texts) guards.add(this.andGuard(t, pureGuard)());
         // Check pure-getter backing-field dependencies guarded by `runsAccessor(of, k, pureClasses)` (no `of` aliasing separation).
         if (!changed && getterDeps && pureGuard && getterDeps.names.length > 0) {
           if (all.names.some((k) => matchName(k, getterDeps.names))) {
@@ -9486,22 +9488,25 @@ class Lowering {
         const all = this.summary(e);
         changed = all.any || all.names.some((k) => props.includes(told(k)));
         if (changed) break;
-        let same: Guard | undefined;
+        const sames = new Map<Touched, Guard>();
         /** What is done to some array, if the guard says so: is it one of these? */
-        const touches = (by?: Guard): void => {
-          if (all.elems && !all.elems.length) return;
-          if (all.elems) same ??= this.sameArray(fn, at, all.elems, [...arrays.values()]);
+        const touches = (those: Touched | undefined, by?: Guard): void => {
+          if (those && !those.length) return;
+          const same = those && (sames.get(those) ?? this.sameArray(fn, at, those, [...arrays.values()]));
+          if (same) sames.set(those, same);
           const g = same && by ? this.andGuard(by, same) : same ?? by;
           if (g) guards.add(g()); else changed = true;
         };
-        if (all.names.includes("length") || steps && all.names.includes(INDEX)) touches();
+        // (what puts something into a list makes it no shorter)
+        if (all.names.includes("length")) touches(all.cuts);
+        if (steps && all.names.includes(INDEX)) touches(all.elems);
         // (and what a text names may be the property that the array stands in)
-        if (all.texts.length && all.elems?.length !== 0) {
-          const one = all.elems && this.linksStay() ? this.sameArray(fn, at, all.elems, [...arrays.values()].flatMap((a) => [a, ...a.names.flatMap((k, n) => (isSpelled(k) ? [{ base: a.base, names: a.names.slice(0, n) }] : []))])) : undefined;
+        if (all.texts.length && all.spelt?.length !== 0) {
+          const one = all.spelt && this.linksStay() ? this.sameArray(fn, at, all.spelt, [...arrays.values()].flatMap((a) => [a, ...a.names.flatMap((k, n) => (isSpelled(k) ? [{ base: a.base, names: a.names.slice(0, n) }] : []))])) : undefined;
           for (const t of all.texts) guards.add((one ? this.andGuard(t, one) : t)());
           if (one && this.unmade.has("prototype")) for (const t of all.texts) guards.add(this.andGuard(t, this.protoGuardFn)());
         }
-        for (const gn of all.guardedNames) if (gn.name === "length" || steps && gn.name === INDEX) touches(gn.guard); else if (props.includes(gn.name)) guards.add(gn.guard());
+        for (const gn of all.guardedNames) if (gn.name === "length") touches(all.cuts, gn.guard); else if (steps && gn.name === INDEX) touches(all.elems, gn.guard); else if (props.includes(gn.name)) guards.add(gn.guard());
         for (const w of all.writes) {
           if (w.name !== "length" && !props.includes(w.name)) continue;
           if (w.freshInFn && w.fn !== fn) {
@@ -9513,14 +9518,14 @@ class Lowering {
             }
             continue;
           }
-          if (w.name === "length") touches(w.edgeGuard);
+          if (w.name === "length") touches(all.cuts, w.edgeGuard);
           else if (w.edgeGuard) guards.add(w.edgeGuard());
           else changed = true;
           if (changed) break;
         }
         if (!changed && noGrowBounds.some((ng) => (hitSelf || this.between(e.node, ng, at)) && (e.elemTarget === undefined || e.elemTarget !== ng.noGrow!.skipDst) && !(ng.noGrow!.making && inside(e.node, ng.noGrow!.making) && this.putsIntoNew(e, ng.noGrow!.making)))) {
-          if (all.names.includes(INDEX)) touches();
-          for (const gn of all.guardedNames) if (gn.name === INDEX) touches(gn.guard);
+          if (all.names.includes(INDEX)) touches(all.elems);
+          for (const gn of all.guardedNames) if (gn.name === INDEX) touches(all.elems, gn.guard);
         }
         if (!changed) for (const g of all.guards) guards.add(g());
       }
@@ -10276,19 +10281,28 @@ class Lowering {
     this.fnOwnGuards.set(f, combined);
     return combined;
   }
-  /** Gathers what is `Touched`; nothing when nobody knows that of all of it, or when it is too much. */
-  private touching(): { by: (e: Effect, more: readonly string[], called: boolean) => void; all: (some: Touched | undefined) => void; found: () => Touched | undefined } {
-    const all = new Map<string, Touched[number]>(), isElement = (k: string): boolean => k === INDEX || isIndexed(k);
+  /** Gathers what is `Touched`, and which of that is cut or stored into under a text. */
+  private touching(): { by: (e: Effect, more: readonly string[], called: boolean) => void; all: (some: Summary) => void; found: () => Pick<Summary, "elems" | "cuts" | "spelt"> } {
+    const elems = this.touchingOnes((k) => k === INDEX || isIndexed(k), false), cuts = this.touchingOnes((k) => k === "length", false), spelt = this.touchingOnes(() => false, true);
+    return {
+      by: (e, more, called) => { for (const t of [elems, cuts, spelt]) t.by(e, more, called); },
+      all: (some) => { elems.all(some.elems); cuts.all(some.cuts); spelt.all(some.spelt); },
+      found: () => ({ elems: elems.found(), cuts: cuts.found(), spelt: spelt.found() }),
+    };
+  }
+  /** Gathers those where what is stored counts; nothing when nobody knows that of all of it, or when it is too much. */
+  private touchingOnes(isElement: (k: string) => boolean, spelt: boolean): { by: (e: Effect, more: readonly string[], called: boolean) => void; all: (some: Touched | undefined) => void; found: () => Touched | undefined } {
+    const all = new Map<string, Touched[number]>();
     let known = true, only: Touched | undefined;
-    const add = (t: Touched[number]): void => { all.set(`${t.fn}|${t.q}`, t); if (all.size > 400) known = false; };
+    const add = (t: Touched[number]): void => { const k = `${t.fn}|${t.q}`, was = all.get(k); all.set(k, !was || was.by === t.by ? t : { fn: t.fn, q: t.q }); if (all.size > 400) known = false; };
     return {
       by: (e, more, called) => {
         if (more.some(isElement)) known = false;
-        if (!known || (!e.names.some(isElement) && !e.writes?.some((w) => isElement(w.name)))) return;
+        if (!known || (!e.names.some(isElement) && !e.writes?.some((w) => isElement(w.name)) && !(spelt && e.texts))) return;
         if (!e.elems) { known = false; return; }
         only = undefined;
         // (what a function that is called makes itself has not been there before the call)
-        for (const t of e.elems) { const made = called ? this.freshPlaceInfo(t.fn, t.q, false) : undefined; if (!made?.fresh || made.guards.length) add(t); }
+        for (const t of e.elems) { const made = called ? this.freshPlaceInfo(t.fn, t.q, false) : undefined; if (!made?.fresh || made.guards.length) add(spelt && e.texts ? { ...t, by: e.texts } : t); }
       },
       all: (some) => { if (!some) known = false; if (!known || !some!.length) return; only = all.size ? undefined : some; for (const t of some!) add(t); },
       found: () => (known ? only ?? [...all.values()] : undefined),
@@ -10307,7 +10321,7 @@ class Lowering {
         let any = this.touchedAt.get(touched);
         if (any === undefined) {
           this.touchedAt.set(touched, any = this.place("", "value", this.file, undefined, 0));
-          for (const t of touched) this.writing(t.fn, () => this.emit(["copy", any!, t.q], this.places[t.q]!.node));
+          for (const t of touched) { const by = t.by?.(); this.writing(t.fn, () => this.emit(by === undefined ? ["copy", any!, t.q] : ["assume", any!, t.q, ["there", by], true], this.places[t.q]!.node)); }
         }
         this.writing(fn, () => {
           g = this.temp(at);
@@ -10427,7 +10441,7 @@ class Lowering {
               if (nextD > 12) { guardSet.add(egShared); continue; }
               const sub = collectFn(edge.fn, calleeEnv, nextD, 1);
               if (sub.any) { guardSet.add(egShared); continue; }
-              touched.all(sub.elems);
+              touched.all(sub);
               for (const k of sub.names) guardedNames.push({ name: k, guard: egShared });
               for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(egShared, gn.guard) });
               for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(egShared, w.edgeGuard) : egShared });
@@ -10458,7 +10472,7 @@ class Lowering {
           }];
         }
       }
-      const out: Summary = isAny ? { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] } : { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: texts.size ? [this.orGuard(...texts)] : [] };
+      const out: Summary = isAny ? { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] } : { any: false, ...touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: texts.size ? [this.orGuard(...texts)] : [] };
       this.fnSummaries.set(rootKey, out);
       return out;
     };
@@ -10483,7 +10497,7 @@ class Lowering {
         if (edge.guard) {
           const eg = edge.guard;
           if (sub.any) { guardSet.add(eg); continue; }
-          touched.all(sub.elems);
+          touched.all(sub);
           for (const k of sub.names) guardedNames.push({ name: k, guard: eg });
           for (const gn of sub.guardedNames) guardedNames.push({ name: gn.name, guard: this.andGuard(eg, gn.guard) });
           for (const w of sub.writes) addWrite({ ...w, edgeGuard: w.edgeGuard ? this.andGuard(eg, w.edgeGuard) : eg });
@@ -10491,7 +10505,7 @@ class Lowering {
           for (const t of sub.texts) texts.add(this.andGuard(eg, t));
         } else {
           if (sub.any) return { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] };
-          touched.all(sub.elems);
+          touched.all(sub);
           for (const k of sub.names) nameSet.add(k);
           for (const gn of sub.guardedNames) guardedNames.push(gn);
           for (const w of sub.writes) addWrite(w);
@@ -10513,7 +10527,7 @@ class Lowering {
           return collapsed;
         }];
       }
-      return { any: false, elems: touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: [...texts] };
+      return { any: false, ...touched.found(), names: [...nameSet], guardedNames, writes: [...writeMap.values()], guards: finalGuards, texts: [...texts] };
     };
     const out = collectTop(e);
     this.summaries.set(e, out);
