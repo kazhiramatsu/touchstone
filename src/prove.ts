@@ -925,22 +925,27 @@ class Prover {
     let end = this.values.count(h);
     for (let a = this.holders.of[h * HOLDER + ARRIVED]! * ARRIVAL; end > from; a = of[a + BEFORE]! * ARRIVAL) for (const since = Math.max(from, of[a + SINCE]!); end > since; end--) how.push(of[a + HOW]!);
     how.reverse();
-    if (from === 0) { const been = new Set(this.wholes.count(h) > 0 ? this.values.all(h) : []); for (const b of this.wholes.all(h)) { const by = this.cameWhole.get(h * APIECE + b)!; for (const v of this.values.all(this.bases[b]!)) if (!been.has(v)) { been.add(v); how.push(by); } } }
+    if (from === 0) { const been = new Set(this.wholes.count(h) > 0 ? this.values.all(h) : []); for (const b of this.wholes.all(h)) for (const v of this.values.all(this.bases[b]!)) if (!been.has(v)) { been.add(v); how.push(this.cameIn(h, b, v)); } }
     return how;
   }
   /** The same of the value, if it is there. */
   private howOf(h: Holder, v: number): number | undefined {
     const i = this.values.indexOf(h, v);
     if (i >= 0) return this.arrivedAs(h, i);
-    for (const b of this.wholes.all(h)) if (this.values.has(this.bases[b]!, v)) return this.cameWhole.get(h * APIECE + b);
+    for (const b of this.wholes.all(h)) if (this.values.has(this.bases[b]!, v)) return this.cameIn(h, b, v);
     return undefined;
+  }
+  /** And of one that came with the whole of the base. (A test may have made another value of what is there: `false` of a truth value. That one was nowhere before.) */
+  private cameIn(h: Holder, b: number, v: number): number {
+    const by = this.cameWhole.get(h * APIECE + b)!, { from } = this.cameBy(by);
+    return from === 0 || this.holds(from, v) ? by : this.originAt(this.atOf(by), 0);
   }
   /** The way back. (What is there with the whole of a base has come there with that, and where that has it from it may be there with the whole of another by now: not every way
    *  back ends.) */
   private back(h: Holder, v: number): Origin[] {
     const met = new Set<Holder>(), way: { by: number; more: number[] }[] = [], all = (h: Holder): number[] => {
       const i = this.values.indexOf(h, v);
-      return [...this.wholes.all(h).flatMap((b) => (this.values.has(this.bases[b]!, v) ? [this.cameWhole.get(h * APIECE + b)!] : [])).reverse(), ...(i >= 0 ? [this.arrivedAs(h, i)] : [])];
+      return [...this.wholes.all(h).flatMap((b) => (this.values.has(this.bases[b]!, v) ? [this.cameIn(h, b, v)] : [])).reverse(), ...(i >= 0 ? [this.arrivedAs(h, i)] : [])];
     };
     for (let more = h === 0 ? [] : all(h); ;) {
       const by = more.pop();

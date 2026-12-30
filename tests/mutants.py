@@ -4631,6 +4631,7 @@ MUTANTS = [
     ('each object of a union may have under the name what any of them has', L, 'this.emit(["define", o, k, of], p);', 'this.emit(["define", o, k, v], p);'),
     ('no number tells the types of a union apart where one is written out', L, ': typeof v === "string" || typeof v === "number" ? ["same", this.constantAt(v, e)]', ': typeof v === "string" ? ["same", this.constantAt(v, e)]'),
     ('nor does undefined', L, 'const test: Test | undefined = u.flags & ts.TypeFlags.Undefined ? ["typeof", "undefined"] :', 'const test: Test | undefined ='),
+    ('what a test has made of a value has come from where that was', P, '    return from === 0 || this.holds(from, v) ? by : this.originAt(this.atOf(by), 0);', '    return by;'),
 ]
 
 
