@@ -356,6 +356,8 @@ The first part of slice 3, in one go: `for (const [k, v] of m)` needs all of it.
 - **Iterating is written out as the language has it**: `x[Symbol.iterator]()`, `next()`, `value`, and `return()`, by
   instructions that were there. Only what the library iterates itself, an array, a string and what comes from outside, has
   a rule (`elem`). To send each the right way the rules got the test `typeof x === "..."`, which programs make anyway.
+  Beside that stands what the library goes through by itself (`elem`): lists, texts, and what comes from outside. Of what callers hand over only a list is among
+  these (`ofLists`, 2026-12-30): an instance of a class or an object has its iterator, which is called for it. Before that `for (const i of o)` with `o` of a class of the module's own gave anything.
 - **`Map` and `Set` are classes, written in the IR** (`src/library.ts`) as the array's methods are: a property that holds
   all keys, one that holds all values, and what each method does with them. Nothing had to be proved for it, and
   `class Names extends Map`, `x instanceof Map` and `m.get` as a value are what they are for any class. What `m.values()`

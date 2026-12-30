@@ -225,8 +225,16 @@ export const byIterator = (o: Out, e: number, asked?: Asked): number => delegate
 /** Whatever `for..of` gives one by one: an array, a string and what comes from outside are the library's affair. */
 export function iterate(o: Out, e: number, asked?: Asked): number {
   const x = byIterator(o, e, asked);
-  o.emit(["elem", x, e]);
+  o.emit(["elem", x, ofLists(o, e)]);
   return x;
+}
+/** What of it the library goes through by itself. (What callers hand over and is no array has an iterator, which is called for it.) */
+export function ofLists(o: Out, e: number): number {
+  const all = o.temp(), theirs = o.temp();
+  o.emit(["assume", all, e, ["made", "typed"], false]);
+  o.emit(["assume", theirs, e, ["made", "typed"], true]);
+  o.emit(["assume", all, theirs, ["arr"], true]);
+  return all;
 }
 
 /** What `for await` goes through, and an async generator's `yield*`: of an object's own async iterator each result is
@@ -248,7 +256,7 @@ export function awaitedEach(o: Out, e: number, asked: { async?: Asked; sync?: As
   o.emit(["callm", it, mine, ASYNC_ITERATOR, []]);
   const { each: x, last: end } = asyncEnds(o, asked.async?.(it, "iterator") ?? it, asked.async, through);
   const { each: y, last } = delegated(o, others, asked.sync, through, true);
-  o.emit(["elem", y, others]);
+  o.emit(["elem", y, ofLists(o, others)]);
   o.emit(["copy", x, awaited(o, y)]);
   if (through !== undefined) o.emit(["copy", end, awaited(o, last)]);
   return { each: x, last: end };

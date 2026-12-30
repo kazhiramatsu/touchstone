@@ -66,7 +66,7 @@ MUTANTS = [
     ("what an async generator's `next` gives is a promise of nothing", B, '  genNext[1](o, self, [], made);\n  settle(o, r, made);', '  genNext[1](o, self, [], made);'),
     ("what `for await` gets of an iterator is not waited for", B, '  o.emit(["copy", x, awaited(o, y)]);', '  o.emit(["copy", x, y]);'),
     ("what an async iterator's `next` gives is not waited for", B, '  const s = asked(awaited(o, r), "result");', '  const s = asked(r, "result");'),
-    ('`for await` goes through no iterator', B, '  o.emit(["elem", y, others]);\n  o.emit(["copy", x, awaited(o, y)]);\n', ''),
+    ('`for await` goes through no iterator', B, '  o.emit(["elem", y, ofLists(o, others)]);\n  o.emit(["copy", x, awaited(o, y)]);\n', ''),
     ("`for await` asks only what comes from outside for its async iterator", B, '  o.emit(["assume", mine, own, ["made", "outside"], false]);', '  o.emit(["assume", mine, own, ["made", "outside"], true]);'),
     ("what an async iterator's `return` gives at the end of `for await` is not waited for", B, '{ const done = o.temp(); o.emit(["callm", done, its, "return", []]); awaited(o, done); }', 'o.emit(["callm", o.temp(), its, "return", []]);'),
     ("an object of a generator is taken for another under Node", O, '  if (p !== null && knownTo(generators, p)) return ["inst", getOf(protos, proto(p))];\n', ""),
@@ -4412,6 +4412,12 @@ MUTANTS = [
     ('what a store goes through is what it was when that has been done', L, '          if (!(itself && e.node === at) && !refined.slices.some(', '          if (!refined.slices.some('),
     ('a name that something gets right behind it is asked for where it is made', V, '?.map((w) => w.filter(([what, k]) => what !== "has" || !l.soon.has(k as string)));', ';'),
     ('what stops where a type says more than is asked for is a fault of ours', O, '(g.verdict === "open" || g.verdict === "in part")', 'g.verdict === "open"'),
+    ('what `for..of` goes through may be any list where callers hand it over', B, '  o.emit(["elem", x, ofLists(o, e)]);', '  o.emit(["elem", x, e]);'),
+    ('a list that callers hand over gives nothing', B, '  o.emit(["assume", all, theirs, ["arr"], true]);\n', ''),
+    ("what is no caller's gives nothing by itself", B, '  o.emit(["assume", all, e, ["made", "typed"], false]);\n  o.emit(["assume", theirs,', '  o.emit(["assume", theirs,'),
+    ('`for await` goes through any list where callers hand it over', B, '  o.emit(["elem", y, ofLists(o, others)]);', '  o.emit(["elem", y, others]);'),
+    ('what a spread goes through may be any list where callers hand it over', L, '["spread", d, ofLists(this.out(x), o), 0, index]', '["spread", d, o, 0, index]'),
+    ('`yield*` goes through any list where callers hand it over', L, 'o.emit(["elem", each, ofLists(o, from)]);', 'o.emit(["elem", each, from]);'),
 ]
 
 
