@@ -1175,7 +1175,6 @@ class Lowering {
   /** The instructions that only ask what a field holds, and may call a getter for it: nothing of that happens where the program runs. */
   private readonly onlyAsks = new Set<Instr>();
   /** The calls of what a text, a number or a truth value has: given nothing but plain things, they change nothing that is there. */
-  private readonly ofPlain = new Set<Instr>();
   /** The calls of what a timer, a promise or an event calls: they stand where it is handed over, and run when all that runs there is over (`Out.waits`). */
   private readonly postponed = new Set<Instr>();
   /** Condition split `{ t, f }` produced by lowering a boolean expression (`!`, `&&`, `||`, `?:`, `,`, parens). */
@@ -3004,12 +3003,7 @@ class Lowering {
       return cur;
     }; };
     // (what a function gives is asked where it is called: of one that callers hand over, whose type says it, it is asked as well, as far as that is known)
-    const given = expander((id) => {
-      const l = this.looseBy.get(id), t = this.types[id]!;
-      if (l) return l.all === never ? undefined : l.all;
-      // (what may take anything is not asked for that: whoever calls it hands it what it does take)
-      return t[0] === "fn" && t[2].includes(0) ? this.internTy(["fn", t[1], t[2].map((u) => u || never), t[3], t[4]]) : undefined;
-    });
+    const given = expander((id) => { const l = this.looseBy.get(id); return l && l.all !== never ? l.all : undefined; });
     const expand = expander((id) => { const l = this.looseBy.get(id), t = this.types[id]!; return l ? l.all : t[0] === "fn" || isElsewhere(t) ? given(id) : undefined; });
     for (const { goal } of [...this.places]) if (goal !== undefined && !out.has(goal)) { const all = expand(goal); if (all !== goal) out.set(goal, all); }
     return out;
@@ -10431,16 +10425,14 @@ class Lowering {
         // (nor does it where something is handed over that is called later: whoever waits for that, with `await` or `yield`, knows nothing any more. Code that nobody
         //  knows may have put timers of its own in the place of the library's)
         if (this.onlyAsks.has(i) || (this.postponed.has(i) && !this.strangers)) return;
-        // (what is handed to code that nobody knows may be a function, which `replace` calls)
-        if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;
         const texts = new Set<number>(), node = at[n]!, e = this.effect(i, node, f, texts), to = instrTarget(i);
         if (e) all!.push(e);
         // (a guard that callers hand over changes nothing, unless it is one of the module's own that they have got: what those do is looked into)
         const asks = i[0] === "call" || i[0] === "callm" ? this.guardsOfTheirs.get(node as ts.CallExpression) : undefined;
         if (asks && !all!.some((x) => x.node === node && x.calls === this.ownGuards(f, node, asks))) all!.push({ node, any: false, names: [], guards: [], calls: this.ownGuards(f, node, asks) });
         if (this.libraryMode && !this.strangers) if (texts.size) all!.push(this.textAgain(f, node, texts));
-        // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
-        if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
+        // (what is assigned has been worked out by then)
+        if (to !== undefined && this.kept.has(to)) all!.push({ node: assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
         if (e?.any && !e.runs) return;
         // (`instanceof` hands something to code from outside where that has the class, and calls nobody else)
         // (where it gets nothing nothing of this is called. No places: it is, whatever it gets)
@@ -13420,9 +13412,7 @@ class Lowering {
     // (a symbol is an "other", as a bigint is)
     for (const t of ["string", "number", "boolean", "bigint", "symbol"]) this.emit(["assume", p, o, ["typeof", t], true], e);
     if (more !== undefined) this.emit(["elem", each, more], e);
-    const asked: Instr = ["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))];
-    this.emit(asked, e);
-    this.ofPlain.add(asked);
+    this.emit(["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))], e);
     this.emit(["copy", d, where(out, r, p)], e);
     for (const t of ["object", "function"]) this.emit(["assume", rest, o, ["typeof", t], true], e);
     return rest;

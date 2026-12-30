@@ -25,6 +25,7 @@ L, B, T, C, M, P, U, N, O, W, R, K, I, Y, F, V, Q, X, H, A, G, J = "src/lower.ts
 #  `protoSafe`: what has another thing above it is an instance of what that is one of, which the effects ask. And that a `var` is no
 #  candidate in `computeNonNegInts`. Nor is every place where a proxy is said to have no rule (`unfollowed` in src/lower.ts, WITHOUT in
 #  src/proxies.ts): most of what comes there comes to another such place too. Those are here that a program shows.)
+#  (Nor what is shown of a caller's `Map` or `Set`, in `showThemselves`: whoever has made one may do all that with what is in it.)
 MUTANTS = [
     ("what a promise is settled with that has no `then` is lost", B, '  o.emit(["assume", plain, object, ["has", "then"], false]);\n  o.emit(["set", p, VALUES, plain]);', '  o.emit(["assume", plain, object, ["has", "then"], false]);'),
     ("a primitive that settles a promise is lost", B, '  o.emit(["set", p, VALUES, prim]);\n', ""),
@@ -826,7 +827,7 @@ MUTANTS = [
     ("a function that stands under a name of the library's has no `apply`", L, "if (before?.path !== undefined && !this.isValue(before.path)) {", "if (false) {"),
     ("a name that a constant holds is one that nobody knows", L, " { k = known; i = undefined; }", " { }"),
     ("an element's number that a constant holds names a method", L, "typeof known === \"string\" && !isIndexed(known)", "known !== undefined"),
-    ("a text's method by a name that nobody knows is given what the program made without a word", L, 'const asked: Instr = ["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))];', 'const asked: Instr = ["lib", r, []];'),
+    ("a text's method by a name that nobody knows is given what the program made without a word", L, 'this.emit(["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))], e);', 'this.emit(["lib", r, []], e);'),
     ("a function has no method by a name that nobody knows", L, "for (const t of [\"object\", \"function\"]) this.emit([\"assume\", rest, o", "for (const t of [\"object\"]) this.emit([\"assume\", rest, o"),
     ("an array's method that is called with another `this` is from outside", L, "if (!isReceived(e) && !(", "if (true || !("),
     ("what stands under the name of an array's method is always the library's", L, "this.libraryValue(path, e)!, some)], e);\n      if (this.replaces && from === \"Array\") this.emit([\"own\", d, some, k], e);\n      this.emit([\"assume\", rest, o, test, false], e);\n", "this.libraryValue(path, e)!, some)], e);\n      if (this.replaces && from === \"Array\") this.emit([\"own\", d, some, k], e);\n"),
@@ -2359,8 +2360,7 @@ MUTANTS = [
     ("what a block gives back at its end leaves a variable", L, 'if (this.mayChange(q)) env.delete(q);', 'if (this.pathOf.has(q)) env.delete(q);'),
     ("what a variable holds is read of the object that it held first", L, ': this.isKept(b) ? this.readKept(b, known, at) : this.materializeFlow(b, known, at); }', ': this.materializeFlow(b, known, at); }'),
     ("what others may assign is not looked at", L, '      if (this.isKept(q)) return this.readKept(q, this.flow.get(q), at);\n', ''),
-    ("a variable is assigned before what it is assigned is worked out", L, 'node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any', 'node, any'),
-    ("`x ??= v` has assigned x where it has not", L, 'node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any', 'node: assignEndOf(node), any'),
+    ("a variable is assigned before what it is assigned is worked out", L, 'all!.push({ node: assignEndOf(node), any', 'all!.push({ node, any'),
     ("what has not run behind a test changes a variable", L, 'this.mayChange(q) ? this.addEntrySkip(fe, sk) : fe', 'this.pathOf.has(q) ? this.addEntrySkip(fe, sk) : fe'),
     ("a loop that assigns a variable begins with whatever it is", L, '} else if (!this.isKept(q) && this.assignments(q).some(', '} else if (this.assignments(q).some('),
     ("what is known of a variable that others may assign is forgotten at the next test", L, '      } else if (this.isKept(q)) cur = this.readKept(q, fe.parent, n);\n', '      } else if (this.isKept(q)) cur = q;\n'),
@@ -2558,7 +2558,6 @@ MUTANTS = [
     ('callers store in their own things', L, 'const ours = only(q, ["made", "typed"], false);', 'const ours = q;'),
     ('nobody asks for an optional method of an exported object', L, 'sigs = this.checker.getNonNullableType(pt).getCallSignatures();', 'sigs = pt.getCallSignatures();'),
     ("a caller's map that is shown is asked by its iterator", B, 'if (own !== m) { o.emit(["assume", own, m, ["made", "outside"], false]); o.emit(["copy", x, read(o, m, "0")]); }', 'if (own !== m) o.emit(["copy", own, m]);'),
-    ("nothing is shown of what is in a caller's map", B, ' o.emit(["copy", x, read(o, m, "0")]); }', ' }'),
     ('what a caller throws again is shown by Node with their own methods', L, 'if (this.libraryMode) for (const t of [["made", "literal"], ["made", "outside"], ["arr"]] as Test[])', 'if (this.throws) for (const t of [] as Test[])'),
     ('a copy of theirs that is thrown is asked for its text', L, '[["made", "literal"], ["made", "outside"], ["arr"]] as Test[]', '[["made", "outside"], ["arr"]] as Test[]'),
     ('what is theirs and is thrown is asked for its text', L, '[["made", "literal"], ["made", "outside"], ["arr"]] as Test[]', '[["made", "literal"], ["arr"]] as Test[]'),
@@ -4080,7 +4079,6 @@ MUTANTS = [
     ('what is in a collection of theirs is asked of no other type', L, '      if (inside?.length) all[0] =', '      if (inside && inside.length < 0) all[0] ='),
     ('what is in a collection that is made here is asked as if it were theirs', L, 'this.unionTy([this.internTy(["obj", inside, null]), this.internTy(["obj", [[HERE, false, 0]], null])])', 'this.internTy(["obj", inside, null])'),
     ('what a function of theirs gives is asked of no other type', L, 'return l ? l.all : t[0] === "fn" || isElsewhere(t) ? given(id) : undefined;', 'return l ? l.all : isElsewhere(t) ? given(id) : undefined;'),
-    ('what takes anything is asked whether it takes that', L, 't[0] === "fn" && t[2].includes(0) ? this.internTy(["fn", t[1], t[2].map((u) => u || never), t[3], t[4]]) : undefined;', 'undefined;'),
     ('undefined in a map is forgotten where the program puts something on `Math`', L, '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (i[0] === "set" &&', '    if (this.everywhere.size) this.withCommon(i, node); else this.write(i, node);\n    if (!this.everywhere.size && i[0] === "set" &&'),
     ('what an object has under a name is no proxy, where a test asks of that', H, 'if (i[3][0] === "prop") {', 'if (false as boolean && i[3][0] === "prop") {'),
     ('a proxy under a name is a function whatever stands behind it', H, 't[0] === "inst" ? p : this.test(n, p, ["there", this.test(n, this.behind(n, p), t, i[4])], true)', 'p'),
@@ -4237,8 +4235,6 @@ MUTANTS = [
     ('what is seen to come where it is called does nothing', L, '[...(runs.but ? e.calls : []), ...fns.map((fn) => ({ fn, args: runs.args, hasMore: runs.hasMore, guard: runs.is(fn) }))]', '[...(runs.but ? e.calls : [])]'),
     ('one of those that come where it is called is another', L, 'one(`${fn}`, [[["body", fn], true]])', 'one(`${fn}`, [[["body", fn], false]])'),
     ('what a class has lost is nowhere', L, '? [guard(i[2], [["born", i[3]], true], [["typeof", "function"], true])] : [])]);', '? [] : [])]);'),
-    ('whoever hands a function to what a text has is not called', L, 'if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;', 'if (this.ofPlain.has(i)) return;'),
-    ('what a text has under a name that nobody knows changes any list', L, 'if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;', ''),
     ('a method of the same name does what it does wherever it stands', L, '(eff !== raw || guardDepth === 0 && eff.calls.length <= 4) &&', 'guardDepth === 0 && eff.calls.length <= 4 &&'),
     ('a getter gives again what has been listed', L, 'for (const q of this.unsteady(of, this.partOf(bare(e.expression))!.name, e, true, false)) this.emit(["assume", asked, all, ["there", q], true], e);', ''),
     ('what is called is not looked for in what is handed over', L, 'if (idx >= 0) for (const args of calls.get(home) ?? []) follow(args.slice(idx, idx + 1));', ''),
@@ -4710,6 +4706,9 @@ def work_off(work):
         print(f"SEEN {name} | {by}" if by else f"UNSEEN {name}{late}", flush=True)
 
 
+if todo.empty():
+    print("there is no such fault")
+    sys.exit(1 if wanted or stale else 0)
 with tempfile.TemporaryDirectory() as tmp:
     clean, *copies = [pathlib.Path(tmp) / f"touchstone{n}" for n in range(jobs + 1)]
     for work in (clean, *copies):

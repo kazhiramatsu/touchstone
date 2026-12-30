@@ -287,10 +287,10 @@ piece("tables of whole numbers", () => {
     if (p.status !== status || !prints.test(p.text)) fail(`touchstone ${args.join(" ")}`, `exit status ${p.status}, expected ${status}; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
   });
   piece("the memory that it takes", () => {
-    // (the heap may have 600 MB: what stands beside it counts too, and where that is not enough less is told apart)
+    // (the heap may have 300 MB: what stands beside it counts too, and where that is not enough less is told apart)
     const most = `process.on("exit", () => console.error("most:", Math.round(process.resourceUsage().maxRSS / 1024)));`;
-    const p = run(["check", "commands/much_to_tell_apart.ts"], { NODE_OPTIONS: `--max-old-space-size=600 --import=data:text/javascript,${encodeURIComponent(most)}` }), mb = Number(/most: (\d+)/.exec(p.text)?.[1]);
-    if (p.status !== 1 || !/the variable `x` has to be A/.test(p.text) || !(mb < 900)) fail("the memory that it takes", `exit status ${p.status}, with ${mb} MB; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
+    const p = run(["check", "commands/much_to_tell_apart.ts"], { NODE_OPTIONS: `--max-old-space-size=300 --import=data:text/javascript,${encodeURIComponent(most)}` }), mb = Number(/most: (\d+)/.exec(p.text)?.[1]);
+    if (p.status !== 1 || !/the variable `x` has to be A/.test(p.text) || !(mb < 560)) fail("the memory that it takes", `exit status ${p.status}, with ${mb} MB; it prints ${JSON.stringify(p.text.slice(0, 200))}`);
   });
   piece("touchstone check --json", () => {
   const j = run(["check", "--json", "--observe", closed, open, refused, deep]);
