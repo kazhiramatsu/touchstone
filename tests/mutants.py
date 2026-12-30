@@ -2851,8 +2851,8 @@ MUTANTS = [
     ('what a class asks the one above for is its own', L, 'p.expression === it && e.kind !== K.SuperKeyword ? nameIn(p)', 'p.expression === it ? nameIn(p)'),
     ('an instance made while the class is made asks that for nothing', L, 'every((x) => quiet(x, true)) && this.buildsAlone(n, mentions);', 'every((x) => quiet(x, true));'),
     ('what such an instance is given is not the class', L, ' && (e.arguments ?? []).every((x) => quiet(x, true)) && this.buildsAlone', ' && this.buildsAlone'),
-    ('what the constructor above asks for nobody looks at', L, '    if (extendedBy(n) || !this.constructing(n, new Map(), []).whole) return false;', '    if (!this.constructing(n, new Map(), []).whole) return false;'),
-    ('a constructor that hands on its instance shows no class', L, '    if (extendedBy(n) || !this.constructing(n, new Map(), []).whole) return false;', '    if (extendedBy(n)) return false;'),
+    ('what the constructor above asks for nobody looks at', L, 'if (extendedBy(n) || !this.constructing(n, new Map(), []).whole || this.leadsToClass) return false;', 'if (!this.constructing(n, new Map(), []).whole || this.leadsToClass) return false;'),
+    ('a constructor that hands on its instance shows no class', L, 'if (extendedBy(n) || !this.constructing(n, new Map(), []).whole || this.leadsToClass) return false;', 'if (extendedBy(n) || (this.constructing(n, new Map(), []), this.leadsToClass)) return false;'),
     ('a constructor that asks its instance for the class asks for nothing', L, '? !mentions(m, false) && !asks(m) : true));', '? !mentions(m, false) : true));'),
     ('a constructor may name its class', L, '? !mentions(m, false) && !asks(m) : true));', '? !asks(m) : true));'),
     ('what a class inside extends does not have `this`', L, 'own && (!isFunction(e) || ts.isArrowFunction(e));', 'own && !ts.isClassLike(e) && (!isFunction(e) || ts.isArrowFunction(e));'),
@@ -4716,6 +4716,8 @@ MUTANTS = [
     ('what says nothing of a text is asked of one', L, 'if (plain.length === 1 && t.types.every((u) => u === plain[0] || !says(u) || ', 'if (plain.length === 1 && t.types.every((u) => u === plain[0] || '),
     ('what every text has is asked of a text', L, ' || !says(u) || this.checker.isTypeAssignableTo(plain[0]!, u))', ' || !says(u))'),
     ('callers put what they like on a list that is an array of numbers', L, 'stores = only(everywhere, ["made", "numbers"], false);', 'stores = everywhere;'),
+    ('an instance that is asked for its class leads nowhere', L, '    if (k === "constructor") this.leadsToClass = true;\n', ''),
+    ('a method that runs on what is being made leads nowhere', L, 'this.usesMethods = this.leadsToClass = true;', 'this.usesMethods = true;'),
 ]
 
 

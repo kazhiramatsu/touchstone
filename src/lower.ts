@@ -1268,6 +1268,8 @@ class Lowering {
   private allowBornMethods = true;
   /** Has a constructor been looked at that calls methods of what it makes? */
   private usesMethods = false;
+  /** Did what is being made run a method, or was it asked for its `constructor`? (Then its class may be asked for something.) */
+  private leadsToClass = false;
   private readonly internalProtoGets = new Set<number>();
   private linksStayCache: boolean | undefined;
   private protoIdxPlace: number | undefined;
@@ -15437,10 +15439,10 @@ class Lowering {
   }
   /** Does making an instance of the class show nobody that, nor ask the class for anything? */
   private buildsAlone(n: ts.ClassLikeDeclaration, mentions: (e: ts.Node, own: boolean) => boolean): boolean {
-    if (extendedBy(n) || !this.constructing(n, new Map(), []).whole) return false;
-    // (an accessor, or `constructor`, of an instance that is not done is asked for in no constructor that is whole)
-    const asks = (e: ts.Node): boolean => (ts.isPropertyAccessExpression(e) && e.expression.kind === K.ThisKeyword && this.isMethod(n, this.nameOf(e.name)!))
-      || ts.isMetaProperty(e) || (ts.forEachChild(e, asks) ?? false);
+    this.leadsToClass = false;
+    // (an accessor of an instance that is not done is asked for in no constructor that is whole)
+    if (extendedBy(n) || !this.constructing(n, new Map(), []).whole || this.leadsToClass) return false;
+    const asks = (e: ts.Node): boolean => ts.isMetaProperty(e) || (ts.forEachChild(e, asks) ?? false);
     return n.members.every((m) => (ts.isConstructorDeclaration(m) || (ts.isPropertyDeclaration(m) && !modified(m, K.StaticKeyword)) ? !mentions(m, false) && !asks(m) : true));
   }
   /** What the constructor of the class does, with those above, until what it makes goes somewhere. (`whole`: it never does. Then what
@@ -15571,7 +15573,7 @@ class Lowering {
   /** The same of what a method does when it is called for that. (Whether a class can have got another one is known at the end.) */
   private harmlessMethod(m: ts.MethodDeclaration, it: Growing, asked: Set<ts.Node>): boolean {
     if (!this.allowBornMethods || this.protoIndexed) return false;
-    this.usesMethods = true;
+    this.usesMethods = this.leadsToClass = true;
     if (asked.has(m)) return true;                         // (what else it does is being looked at)
     asked.add(m);
     return [...m.parameters, m.body!].every((x) => this.harmless(x, (n) => (n.kind === K.ThisKeyword ? it : undefined), asked));
@@ -15612,6 +15614,7 @@ class Lowering {
   /** The decorators of the class, or of one of its members, are worked out where that stands: what is called, and for what (`@a.b` is called for `a`). */
   private decorating(n: ts.Node): readonly Decorating[] {
     const leaves = (e: ts.Node): boolean => e.kind === K.SuperKeyword || ts.isPrivateIdentifier(e) || ts.isIdentifier(e) && e.text === "arguments" || !isFunction(e) && (ts.isAwaitExpression(e) || ts.isYieldExpression(e)) || (ts.forEachChild(e, (c) => leaves(c) || undefined) ?? false);
+    if (k === "constructor") this.leadsToClass = true;
     return decoratorsOf(n).map((at) => {
       this.take(at);
       const e = at.expression, c = bare(e);

@@ -484,7 +484,9 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   stored on it. What is `static` is defined on its value by a function that runs once, with the class for its `this`.
 - **What a class has itself it has from its beginning on** (`statics`, `staticsOf`, 2026-12-28), and reading that is never undefined: its methods
   and accessors, and its fields as long as none of what they begin with does anything with the class but to read what is there already, or to
-  give something that holds it. Outside of the class nobody can name it before it is done. Until then `Box.a` with `static a = 1` was said
+  give something that holds it. Outside of the class nobody can name it before it is done. (`static it = new Box()` makes an instance on the
+  way: a constructor that asks that for its `constructor`, or runs a method of it, may ask the class for what is not there yet, also where
+  another class does it that was handed the instance: `leadsToClass`.) Until then `Box.a` with `static a = 1` was said
   to be undefined perhaps, wherever it was read. The classes below find it there, unless it is deleted (`readDeletedStatic`).
   `tests/born.ts` makes such classes at random and looks at them under Node. It found that `static { this.a = 1; ... } static a;` leaves nothing in `a`.
 - **What a function or an object is given right behind it, it has from its beginning on** (`soonGiven`, 2026-12-30): `const run = () => ...; run.cancel = ...;`,
