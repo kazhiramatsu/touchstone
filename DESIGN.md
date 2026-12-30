@@ -2274,6 +2274,14 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     `own(o, k)`, any unsafe overriding subclass below `good` by `inst(badSub, true)`, and any dynamic `C[dynKey]` indexing a class
     when `"prototype"` is unmade by `protoIndexedGuard()`. Remote call-graph guards in `summary()` collapse into a single module-level
     place so deep helper calls do not trip the 64-guard fallback limit.
+- **Which method a name stands for (2026-12-30, `methodUnder`).**
+  - `HttpError.is(e)`, `this.isIt(x)` and what a namespace exports told nothing of `e`, for a guard was only looked for under the name of a function or a constant.
+    Now the function is the one that the text has under that name, if it is written once. That another may stand there is not looked for beforehand: where the
+    call is, the name is read once more, and when there is an answer `mistaken` looks at what came there (`Lowered.standing`). If that is anything but this one
+    function, or undefined, where the call throws, the module is lowered again without taking this name for a guard (`Meant.others`).
+  - The same is asked for a method that is called between a test and a read. In `--library` any call of a method ended what had been found of `this.x` as soon as
+    something in the module came from callers, `this.skipSpaces()` in a parser included: what they hand over as an instance may be one of a class below. But only what is
+    of their making may be that (`linksKeep`), and a method that is `private` has no other below it in a program without errors in its types.
 - **`Map`/`Set` stored-`undefined` cause tracing and guarded accessor summaries (`slotOrigin`, `guardedBy`).**
   - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
     recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so

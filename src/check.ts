@@ -230,7 +230,7 @@ function isRemade(p: Program, tid: number): boolean {
 /** Has something that the program made got to code from outside, or does the program put something on a thing from there? The
  *  lowering has taken for granted that neither is so (`Meant`), and the certificate has all that gets anywhere, or the kernel does
  *  not take it: if this says that it was right, it was. Otherwise it says what is so. */
-export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed, claiming, fnOf, library }: Lowered, proof: Proof): Meant | undefined {
+export function mistaken({ program: p, meets, puts, equips, owns, proxies, extending, bases, classOf, copies, common, bornProtoCheck, protoIndexed, added, adds, copiedFrom, strays, unreadAbove, heard, namedBy, marked, handedOver, byCallers, follows, free, searched, touched, hashed, wanting, fromJson, retold, addresses, addressed, claiming, standing, others, fnOf, library }: Lowered, proof: Proof): Meant | undefined {
   // (what of the library's has no rule may put something on its `this`, as `EventEmitter.call(x)` does)
   // (a thing of Node's that is known by its type is none of the library's functions: only what has gone out could come to be there)
   const out = meets || holds(proof, p.out, (v) => !plain(v) && !isOutside(v));
@@ -313,7 +313,9 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
     const others = stand(of, new Set()).filter((c) => !taken.has(c) && !taken.has(c.slice(c.lastIndexOf("."))));
     if (others.length) claimants.set(at, new Set([...claimants.get(at) ?? [], ...taken, ...others]));
   }
-  return !addressed && !claimants.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
+  // (and whether it is that one that stands where a function was found by its name. Where nothing does the call throws)
+  const strange = new Set([...others, ...standing.flatMap(({ at, of, fn }) => { const all = proof.at(of).filter(({ value: v }) => v[0] !== "undef"); return proof.runs(fn) && (!all.length || all.some(({ value: v }) => v[0] !== "fn" || writtenAt.get(v[1]) !== at)) ? [at] : []; })]);
+  return !addressed && !claimants.size && strange.size === others.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, others: strange, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */
 const ownsAll = (p: Lowered["program"], c: number): boolean => { for (let at: number | null = c; at !== null; at = p.classes[at]!.parent) if (p.classes[at]!.library) return false; return true; };
