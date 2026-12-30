@@ -631,7 +631,7 @@
  "a copy has every name that the type of its source has": "rules/what_a_copy_may_lack.ts",
  "a copy has what an instance finds in its class": "rules/what_a_copy_may_lack.ts",
  "a copy has what has been taken away from its source": "rules/what_a_copy_may_lack.ts",
- "a copy is as long as what stands there now": "rules/a_list_two_steps_down.ts",
+ "a copy is as long as what stands there now": "rules/a_copy_made_when_it_is_needed.ts",
  "a copy of a copy has only what is known by name": "rules/as_a_library_and_copies_of_theirs.ts",
  "a copy of a file is one of bytes alone": "rules/forms_and_files.ts",
  "a copy of an error has its message": "rules/what_a_copy_may_lack.ts",
