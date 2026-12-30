@@ -249,6 +249,9 @@ piece("tables of whole numbers", () => {
     [["check", "--json", "--library", "commands/provided/may_happen.ts"], 3, /"status": "cannot tell"[^]*"provided": true/],
     [["check", "--library", "commands/provided/beside_another.ts"], 3, /cannot tell\n +3:60 +no rule for [^\n]*\n +7:13 +no rule for extending undefined\n +7:39 +no rule for extending the class A\n(?![^]*as long as none of that happens)/],
     [["check", "--library", "commands/provided/always_happens.ts"], 3, /4:1 +no rule for storing \.mine on the function node:fs\.lstatSync\n(?![^]*as long as none of that happens)/],
+    [["check", "--library", "commands/provided/library_function_beside_class.ts"], 3, /7:22 +no rule for new of the function node:fs\.lstatSync\n\n +as long as none of that happens: 6 goals, 3 proved, 3 open from 1 cause\n[^]*it can be Date/],
+    [["check", "--library", "commands/provided/same_kind_ruled.ts"], 3, /6:3 +no rule for deleting a property of the prototype of the class A\n(?![^]*as long as none of that happens)/],
+    [["check", "--library", "commands/provided/symbol_of_outside.ts"], 3, /4:13 +no rule for the library's symbol iterator\n(?![^]*as long as none of that happens)/],
     // (a module that is not read may import those of the program, unless it is there for its types alone; and one that is not there stops all)
     [["check", "commands/not_read/beside/entry.ts"], 1, /things.ts:5:17 +the parameter `x` has to be A\n[^]*things.ts:4:22 +the parameter `x` has to be A\n[^]*it can be something from outside the program[^]*entry.ts:4:48 +what comes of `new A\(\)\.m\(\)` has to be string/], [["check", "commands/not_read/types.ts"], 0, /6 goals, 6 proved/],
     [["check", "commands/not_read/in_between/entry.ts"], 1, /3:1 +the result of `named` has to be string\n +it can be undefined/],

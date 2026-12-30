@@ -22,7 +22,7 @@ const TYPEOF: Record<PKind, string> = { num: "number", str: "string", bool: "boo
 function kindOf(p: Program, v: AVal): Test | undefined {
   const of = (c: number, its: "library" | "theirs", others: "maker" | "prototype"): Test => ["made", p.classes[c]!.library ? its : others];
   switch (v[0]) {
-    case "fn": { const { makes } = p.fns[v[1]]!; return ["made", makes === "library" ? "library" : makes === "bound" ? "bound" : makes === "objects" ? "maker" : "function"]; }
+    case "fn": return ["body", v[1]];
     case "cls": return of(v[1], "library", "maker");
     case "proto": return of(v[1], "theirs", "prototype");
     case "shared": case "typed": case "outside": return ["made", v[0]];
@@ -43,21 +43,23 @@ function beginning(proof: Proof, { id, origin }: Held): string {
 /** The same program, in which nothing gets to an instruction that there is no rule for. Undefined where that cannot be said, or would say nothing. */
 export function providing(l: Lowered, proof: Proof): Lowered | undefined {
   const { program: p } = l, fns = p.fns.map((f) => ({ ...f, code: [...f.code] })), at = l.at.map((ns) => [...ns]), places = [...l.places], home = [...p.home], provided = [...l.provided!];
-  const wants = new Map<string, { f: number; n: number; operand: number; tests: Map<string, { test: Test; truth: boolean; why: string }> }>();
+  const wants = new Map<string, { f: number; n: number; operand: number; numbered: boolean; gapped: Set<number>; tests: Map<string, { test: Test; truth: boolean; why: string }> }>();
   for (const { f, n, why, of } of proof.gaps) {
     // (what the library writes for itself stands nowhere in the program's text)
     if (!of || l.library.has(f)) return undefined;
     const test: Test | undefined = of.value === undefined ? ["typeof", "number"] : kindOf(p, of.value), where = `${f} ${n} ${of.operand}`;
     if (!test) return undefined;
     let all = wants.get(where);
-    if (!all) wants.set(where, (all = { f, n, operand: of.operand, tests: new Map() }));
+    if (!all) wants.set(where, (all = { f, n, operand: of.operand, numbered: of.value === undefined, gapped: new Set(), tests: new Map() }));
+    if (of.id !== undefined) all.gapped.add(of.id);
     all.tests.set(JSON.stringify(test), { test, truth: of.value !== undefined, why });
   }
   const anew = new Map<Instr, Instr>();
-  for (const { f, n, operand, tests } of wants.values()) {
+  for (const { f, n, operand, numbered, gapped, tests } of wants.values()) {
     const i = fns[f]!.code[n]!, node = at[f]![n]!, first = i[operand as 1] as number;
     // (something from outside that comes from where one of them does may be that one, and is no other)
     const here = proof.at(first), ruled = ({ value }: Held): boolean => { const is = JSON.stringify(kindOf(p, value)); return [...tests].every(([k, { truth }]) => (k === is) !== truth); };
+    if (!numbered && here.some((h) => !gapped.has(h.id) && !ruled(h))) return undefined;
     const without = new Set(here.filter((h) => !ruled(h)).map((h) => beginning(proof, h)));
     if (!here.some((h) => ruled(h) && !(h.value[0] === "outside" && without.has(beginning(proof, h))))) return undefined;
     const place = (): number => { home.push(f); return places.push({ name: "", kind: "value", node, goal: undefined, home: f }) - 1; };

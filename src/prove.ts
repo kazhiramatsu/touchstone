@@ -48,7 +48,7 @@ const BY_THEMSELVES: ReadonlySet<Instr[0]> = new Set(["get", "set", "own", "inde
 
 /** An instruction for which there is no rule, and why; `at`: where the program calls for it, when it is the library's. `of`: there is none for
  *  this value at this place of the instruction, or, without a value, for what is no number there. */
-export interface Gap { f: number; n: number; why: string; at: { f: number; n: number }; of?: { operand: number; value: AVal | undefined } }
+export interface Gap { f: number; n: number; why: string; at: { f: number; n: number }; of?: { operand: number; value: AVal | undefined; id?: number | undefined } }
 /** A value with its number, and how it first came to where it stands. */
 export interface Held { value: AVal; id: number; origin: Origin }
 
@@ -1777,8 +1777,8 @@ class Prover {
   private gap(why: string, v?: number, numbered = false): void {
     if (why === this.endsAt) throw NO_RULE;
     const { f, n } = this, at = this.instruction(this.told()), i = this.p.fns[f]!.code[n]!, operand = numbered ? 2 : THING.get(i[0]), q = operand === undefined ? undefined : i[operand];
-    const of = operand !== undefined && typeof q === "number" && (numbered || (v !== undefined && this.holds(this.to(q), v))) && { of: { operand, value: numbered ? undefined : this.vals[v!]! } };
-    this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${why}`, { f, n, why, at, ...of });
+    const of = operand !== undefined && typeof q === "number" && (numbered || (v !== undefined && this.holds(this.to(q), v))) && { of: { operand, value: numbered ? undefined : this.vals[v!]!, id: numbered ? undefined : v } };
+    this.gaps.set(`${f} ${n} ${at.f} ${at.n} ${v ?? ""} ${why}`, { f, n, why, at, ...of });
   }
   private name(v: number): string {
     const a = this.vals[v]!;
@@ -1995,7 +1995,7 @@ class Prover {
     const to = this.to(d);
     // (`Reflect.get(Symbol, "species")`: a symbol of the library's has no rule, however it is read)
     // (many a thing from outside has a method `dispose`, and nobody has `Symbol` who has not got one of the library's own things)
-    if ((symbolNames.has(k) && isOutside(this.vals[v]!)) || ((symbolNames.has(k) || k === "dispose") && this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`, v);
+    if ((symbolNames.has(k) && isOutside(this.vals[v]!)) || ((symbolNames.has(k) || k === "dispose") && this.vals[v]![0] === "shared")) this.gap(`the library's symbol ${k}`);
     if (!this.reading(v, k, (w) => this.put(to, w), (h) => this.flow(h, to), (c, f) => this.bound(c, f, to))) this.gap(`reading .${k} of ${this.name(v)}`, v);
     this.access("getters", v, k, self, from, [[]], d);
   }
