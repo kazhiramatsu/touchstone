@@ -1908,7 +1908,8 @@ each name, for now the answer rests on them too. Without `--library` nothing is 
 - What `new` makes of a class of theirs with several signatures, or with type parameters, is told for each call by the one that TypeScript has chosen, as the result of a call has been.
 - When a program is run, a function that a package has got from it comes back from there under its own name; the certificate knows it by its type. That is no contradiction: what somebody
   may do with a thing by its type is all in the certificate, whatever thing it is (`compare` in `src/observe.ts`).
-- There is no rule yet for a class that extends one from a package, nor for `export { x } from "package"`.
+- `export { x } from "package"` and `export * from "package"` hand on what the package says of it (2026-12-31): nothing of it runs here, and the report names the package among what is taken at its word.
+- There is no rule yet for a class that extends one from a package.
 
 **What a function takes, where its type says nothing of that** (2026-12-30, `takesAny` in `src/lower.ts`). `each(f: (x: T) => void)` of a `Box<T>` was asked for a function that takes anything
 at all, since a T is read as `any`: with a `Box<string>` given out, every `f: (x: string) => void` of a caller's was open, though TypeScript lets it through for a good reason. Now such a parameter

@@ -2715,6 +2715,7 @@
  "nobody is told that a package is taken at its word": "touchstone check --library commands/from_elsewhere.ts",
  "nobody is told that callers hand over the library's own": "touchstone check --library rules/listeners_of_what_callers_hand_over.ts",
  "nobody is told that nothing may be stored into a union": "touchstone check --library commands/what_callers_may_store.ts",
+ "nobody is told what a module only hands on from a package": "touchstone check --library commands/hands_on.ts",
  "nobody is told where a list has moved to": "tables of whole numbers",
  "nobody keeps to one type of a union": "rules/told_apart_by_the_names_they_have.ts",
  "nobody knows how long a list is that is spread": "rules/spread_to_parameters.ts",

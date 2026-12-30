@@ -1558,7 +1558,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...this.fromElsewhere.values()].map((x) => x.from))].sort(), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...[...this.fromElsewhere.values()].map((x) => x.from), ...(this.libraryMode ? this.passedOn : [])])].sort(), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -12584,9 +12584,19 @@ class Lowering {
     this.emit(["set", this.globals(), k, v], e);
     if (this.strangers) this.emit(["lib", this.temp(e), [v]], e);
   }
+  /** `export … from "x"`: what the module only hands on from a package is what the package says of it to whoever gets it, and nothing of it runs here. */
+  private passesOn(e: ts.ExportDeclaration): void {
+    const names = e.exportClause && ts.isNamedExports(e.exportClause) ? e.exportClause.elements : undefined;
+    if (!e.isTypeOnly && !names?.every((x) => x.isTypeOnly)) {
+      if (this.ofTheProgram(e)) { this.refuse(e, "an export from another module"); return; }
+      this.passedOn.add((e.moduleSpecifier as ts.StringLiteral).text);
+    }
+    this.takeAll(e);
+  }
+  private readonly passedOn = new Set<string>();
   /** Is the import one of a module of the program's: the one that it stands in, or one that is used as a value? */
-  private ofTheProgram(i: ts.ImportDeclaration): boolean {
-    const module = this.checker.getSymbolAtLocation(i.moduleSpecifier)?.declarations?.[0];
+  private ofTheProgram(i: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
+    const module = this.checker.getSymbolAtLocation(i.moduleSpecifier!)?.declarations?.[0];
     return joinOf(this.file)?.spaces.has(i.getStart(this.file)) === true || module !== undefined && ts.isSourceFile(module) && !module.isDeclarationFile;
   }
   /** What a library has from elsewhere is what is declared of it, if something is: another module, or what `declare` speaks of, keeps to its types as those do who call (`KEPT`). */
@@ -16068,7 +16078,7 @@ class Lowering {
       }
       case K.ExportDeclaration: {
         const e = s as ts.ExportDeclaration;
-        if (e.moduleSpecifier) this.refuse(s, "an export from another module"); else if (this.within) this.refuse(s, "an export of names in a namespace"); else this.takeAll(s);
+        if (e.moduleSpecifier) this.passesOn(e); else if (this.within) this.refuse(s, "an export of names in a namespace"); else this.takeAll(s);
         return normal();
       }
       case K.ModuleDeclaration: this.space(s as ts.ModuleDeclaration); return normal();

@@ -4672,6 +4672,7 @@ MUTANTS = [
     ('a constructor finds nothing in what `Reflect.construct` makes it inherit from but where that is an object', B, '    below(o, made, from, true);', '    below(o, made, from);'),
     ('a constructor finds nothing in an array that `Reflect.construct` makes it inherit from', B, '  o.relink(d, where(o, answers, theirs));\n', ''),
     ('what inherits from another object is nothing to a run', O, ' : s[0] === "arr" ? [] : [["outside"]])))];', ' : s[0] === "null" ? [["outside"]] : [])))];'),
+    ('nobody is told what a module only hands on from a package', 'src/lower.ts', '...(this.libraryMode ? this.passedOn : [])', ''),
 ]
 
 
