@@ -2602,7 +2602,7 @@ MUTANTS = [
     ("what the program puts on the prototype of an error's class its instances do not have", B, 'const put = o.temp(); o.emit(["own", put, up, k]); has(o, self, k, put); }', '}'),
     ('an error has the name of its own class alone', B, '  o.emit(["protoOf", all, up]);\n', ''),
     ('an alias within a namespace is a name of a module', U, '        if (s?.declarations?.some((d) => ts.isImportEqualsDeclaration(d) && !ts.isSourceFile(d.parent))) return;\n', ''),
-    ("what callers read under a number may be one of the library's own things", L, 'this.emit(["index", own, o, k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }', 'this.emit(["index", v, o, k], node); return; }'),
+    ("what callers read under a number may be one of the library's own things", L, 'this.emit(["index", own, each ? o : ofIt(o), k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }', 'this.emit(["index", v, each ? o : ofIt(o), k], node); return; }'),
     ("what callers read in a thing of theirs may be one of the library's own", L, 'this.emit(["assume", v, only(its, ["made", "typed"], false), ["made", "shared"], false], node); }', 'this.emit(["assume", v, its, ["made", "typed"], false], node); }'),
     ("a private field may be written on a function of the library's", L, 'this.emit(["assume", own, of, ["made", "library"], false], node);\n      i = i.with(1, own)', 'this.emit(["copy", own, of], node);\n      i = i.with(1, own)'),
     ('any function that is read by a name worked out may be one from outside', L, '    if (byPath) this.emit(["assume", f, d,', '    if (byPath || k === undefined) this.emit(["assume", f, d,'),
@@ -4292,7 +4292,7 @@ MUTANTS = [
     ('what the module puts on a thing of theirs in place of a method is not on its own', L, '        if (p.flags & ts.SymbolFlags.Method) {\n          alike();', '        if (p.flags & ts.SymbolFlags.Method) {'),
     ('what the module puts on a thing of theirs that they only read is not on its own', L, 'theirs(st, node)], node); else alike();', 'theirs(st, node)], node);'),
     ('what the module deletes of a thing of theirs its own still has', L, 'if (k !== undefined) for (const lost of this.losing(has, t, node, [k, null]))', 'if (false) for (const lost of this.losing(has, t, node, [k!, null]))'),
-    ('what the module deletes of a thing by one type is gone from those of every type', L, 'this.emit(["assume", d, q, ["same", its], true], node);\n      return [d];', 'this.emit(["assume", d, q, ["same", all], true], node);\n      return [d];'),
+    ('what the module deletes of a thing by one type is gone from those of every type', L, 'this.emit(["assume", d, q, ["same", this.ofItsType(all, t, node)], true], node);\n      return [d];', 'this.emit(["assume", d, q, ["same", all], true], node);\n      return [d];'),
     ('what the module puts into a list that they only read is not in its own', L, 'for (const from of this.losing(has, t, node, [FILLED])) each(', 'if (false) for (const from of this.losing(has, t, node, [FILLED])) each('),
     ('a hole that the module leaves in a list that they only read is none in its own', L, 'for (const from of this.losing(has, t, node, [HOLED]))', 'if (false) for (const from of this.losing(has, t, node, [HOLED]))'),
     ('a list that they only read and the module makes shorter is not its own', L, 'for (const from of this.losing(has, t, node, [CUT]))', 'if (false) for (const from of this.losing(has, t, node, [CUT]))'),
@@ -4304,6 +4304,10 @@ MUTANTS = [
     ('callers delete what a type says is there', L, '((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(', '(true || this.checker.isTypeAssignableTo('),
     ('what is deleted from an object with nothing above it may be found above it', L, 'if (this.bares && i[0] === "delete" && i[2] === null) {', 'if (false) {'),
     ('what a class has under a `#name` itself is read of its instances', L, 'itself ? this.classGiven(c, node) : this.theirOnes(c)', 'this.theirOnes(c)'),
+    ('what callers get by a type is read whatever its own type is', L, '(o === has ? typed ??= this.ofItsType(has, t, node) : o)', 'o'),
+    ('a list is a dictionary to callers where its type is a list or a dictionary', L, '...(lists && !list(u) && byText(u) ? [noList] : [])', ''),
+    ('a dictionary is none to callers where its type is a list or a dictionary', L, 'noList: (readonly [Test, boolean])[] = [[["arr"], false]]', 'noList: (readonly [Test, boolean])[] = [[["arr"], true]]'),
+    ('a list does not pass for a dictionary of anything', L, 'return v !== undefined && !(v.flags & (T.Any | T.Unknown)); };', 'return v !== undefined; };'),
 ]
 
 

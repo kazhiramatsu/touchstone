@@ -1889,6 +1889,11 @@ the class by its type (`privateBy`), as it was for a `#name` of an instance befo
 that type too (`alike` in `emitLibraryEntry`), and so is what it does to a list, a pair or a dictionary that is `readonly` for them, once a cast or a parameter of another type has made it
 one that can be written to: TypeScript lets `{ readonly x: A }` pass for `{ x: A }`. What they hand over by one type they hand over by no other, as the report says (`losing`).
 
+**A list is no dictionary to callers** (2026-12-30). `J[] | { [k: string]: J }` is what most write for JSON. What stood behind it was gone through as a list and read under every text
+as a dictionary, whatever it was: a list of theirs has `map` under some text, so a function of the library's came back in with the next call, and `Array.isArray(j) ? j[i] ?? null : null`
+was open. They now read what is theirs by its own type only (`ofIt`), and a list of the module's is no dictionary to them where the type has a list as well (`toldApart`): TypeScript
+lets no list pass for one. It does for a dictionary of `any`, and there they may do to it what they like.
+
 **Callers delete too** (2026-12-30). `delete names["a"]` on an exported `Record<string, string>` and `delete parts.a` for an `a?: string` are in the type, and nobody had thought of them: `names["a"]!`
 was wrongly "proved" to be there, as was an `a?: string` under `exactOptionalPropertyTypes`. What `Object.create(null)` has made keeps the mark by which nothing stands above it: a
 deletion under a name that was worked out had taken that off, and `toString` was found there.

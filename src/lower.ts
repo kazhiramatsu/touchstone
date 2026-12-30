@@ -1806,6 +1806,9 @@ class Lowering {
         else { const its = d(); read(its, has); this.emit(["assume", v, only(its, ["made", "typed"], false), ["made", "shared"], false], node); }
         hand(v, u, node);
       };
+      // (what is theirs they read by its type alone: of a `J[] | { [k: string]: J }` the list has `map` under a text, and the other nothing to go through)
+      let typed: number | undefined;
+      const ofIt = (o: number): number => (o === has ? typed ??= this.ofItsType(has, t, node) : o);
       // (what every program has they do not change, though an object may give a method of it under a name that has no type)
       const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);
       for (const sig of t.getCallSignatures()) called(sig, node, (r, args, more, self) => ["call", r, ours, self, args, ...with_(more)]);
@@ -1914,7 +1917,7 @@ class Lowering {
           taken(u, (v, o) => {
             const others = d();
             this.emit(["arr", others], node);
-            this.emit(["spread", others, o, fixedLength, 0], node);
+            this.emit(["spread", others, ofIt(o), fixedLength, 0], node);
             this.emit(["elem", v, others], node);
           });
           if (fixed) continue;
@@ -1928,7 +1931,7 @@ class Lowering {
       }
       if (this.checker.isArrayType(t)) {
         lists();
-        taken(args[0]!, (v, o) => this.emit(["elem", v, o], node));
+        taken(args[0]!, (v, o) => this.emit(["elem", v, ofIt(o)], node));
         // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they leave no hole is taken for granted: `KEPT`)
         if (name === "Array") { this.emit(["putElem", ours, theirs(args[0]!, node)], node); this.emit(["shrink", ours], node); }
         else alikeIn((from, to) => { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); });
@@ -1985,7 +1988,7 @@ class Lowering {
         taken(u, (v, o) => {
           // (of a thing of theirs only what there is under a text is told by its type)
           if (o === has && kind) { this.emit(["copy", v, putBy(kind, node)], node); return; }
-          if (o !== ours || !(keyType.flags & ts.TypeFlags.String)) { const own = d(); this.emit(["index", own, o, k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }
+          if (o !== ours || !(keyType.flags & ts.TypeFlags.String)) { const own = d(); this.emit(["index", own, each ? o : ofIt(o), k], node); this.emit(["assume", v, own, ["made", "shared"], false], node); return; }
           const own = d();
           this.emit(["index", own, o, k], node);
           this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);
@@ -2236,11 +2239,16 @@ class Lowering {
         for (const [f, o] of by) this.writing(f, () => this.emit(["copy", to, o], this.places[o]!.node));
       }
       // (what they hand over by one type they hand over by no other)
-      const d = this.temp(node), its = this.temp(node), id = this.lowerType(t);
-      for (const by of new Set([id, this.contract(id)])) this.emit(["assume", its, all, ["isa", by], true], node);
-      this.emit(["assume", d, q, ["same", its], true], node);
+      const d = this.temp(node);
+      this.emit(["assume", d, q, ["same", this.ofItsType(all, t, node)], true], node);
       return [d];
     });
+  }
+  /** What there is of theirs that is of this type. */
+  private ofItsType(q: number, t: ts.Type, node: ts.Node): number {
+    const its = this.temp(node), id = this.lowerType(t);
+    for (const by of new Set([id, this.contract(id)])) this.emit(["assume", its, q, ["isa", by], true], node);
+    return its;
   }
   private readonly takings = new Map<string | null, (readonly [fn: number, on: number])[]>();
   private readonly takenAt = new Map<string | null, number>();
@@ -2333,17 +2341,20 @@ class Lowering {
     for (const u of things) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p) === p.name && at(u, p.name)!.every(unit)) names.add(p.name);
     // (what every one of them says tells nothing)
     const telling = [...names].filter((k) => things.some((u) => at(u, k)) && new Set(things.map((u) => at(u, k)?.map((v) => this.lowerType(v)).join())).size > 1).slice(0, 3);
-    if (!telling.length) return undefined;
-    if (things.some((u) => this.checker.getPropertiesOfType(u).some((p) => !this.isConstant(p)))) this.halves = true;
+    // (of a `J[] | { [k: string]: J }` a list is the former to them: TypeScript lets none pass for the other)
+    const list = (u: ts.Type): boolean => this.checker.isArrayLikeType(u), byText = (u: ts.Type): boolean => { const v = u.getStringIndexType(); return v !== undefined && !(v.flags & (T.Any | T.Unknown)); };
+    const lists = things.some(list) && things.some(byText), noList: (readonly [Test, boolean])[] = [[["arr"], false]];
+    if (!telling.length && !lists) return undefined;
+    if (telling.length && things.some((u) => this.checker.getPropertiesOfType(u).some((p) => !this.isConstant(p)))) this.halves = true;
     const test = (k: string, v: ts.Type): Test => v.flags & T.Undefined ? ["prop", k, ["typeof", "undefined"]] : ["tag", k, v.flags & T.Null ? this.nullVal(node) : v.flags & T.BooleanLiteral ? this.constant("bool", this.checker.typeToString(v), node)
       : this.constant(v.flags & T.NumberLiteral ? "num" : "str", String((v as ts.LiteralType).value), node)];
-    return new Map(t.types.map((u) => [u, !things.includes(u) ? [] : telling.flatMap((k): (readonly [Test, boolean])[][] => {
+    return new Map(t.types.map((u) => [u, !things.includes(u) ? [] : [...(lists && !list(u) && byText(u) ? [noList] : []), ...telling.flatMap((k): (readonly [Test, boolean])[][] => {
       const its = at(u, k);
       if (!its) return [];
       if (its.every(unit)) return [its.map((v) => [test(k, v), true] as const)];
       const none = things.flatMap((w) => at(w, k)?.every(unit) ? at(w, k)! : []).filter((v) => v.flags & (T.Null | T.Undefined));
       return its.some((v) => v.flags & (T.Any | T.Unknown | T.Instantiable)) ? [] : none.filter((v, i) => none.indexOf(v) === i && !its.includes(v)).map((v) => [[test(k, v), false] as const]);
-    })]));
+    })]]));
   }
   /** The types of the things among what callers hand over, and of those that are in there or that a function of theirs gives. */
   private thingsOfTheirs(): Set<number> {
