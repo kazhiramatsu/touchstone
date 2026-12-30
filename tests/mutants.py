@@ -4504,7 +4504,7 @@ MUTANTS = [
     ('a function type that stands alone takes nothing', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = this.types.push(this.types[any]!) - 1;'),
     ('a part of what callers hand over that takes a T takes nothing', L, ' : this.takesAny.get(u) ?? u)]!; }', ' : u)]!; }'),
     ('two functions of theirs that take as much are one', L, 'const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its);', 'const its = any; this.takesAny.set(slot, its);'),
-    ('a function of theirs that is told by its signature runs nothing', L, '    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;\n', ''),
+    ('a function of theirs that is told by its signature runs nothing', L, '    if (whole !== undefined && whole !== i[2]) i = ', '    if (whole !== undefined && whole !== i[2] && false) i = '),
     ('a program that nobody imports has from a package what that declares', L, 'type = this.libraryMode && is.flags & ts.SymbolFlags.Value ?', 'type = is.flags & ts.SymbolFlags.Value ?'),
     ('what a package gives is there for nobody', L, '      for (const { all, type, node } of this.fromElsewhere.values()) this.emit(["copy", all, theirs(type, node)], node);\n', ''),
     ('what `declare` says is there is unknown to a library', L, '(s && this.byDeclaration(e, s, e.text)) ?? this.stranger(e);', 'this.stranger(e);'),

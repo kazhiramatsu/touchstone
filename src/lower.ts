@@ -10633,7 +10633,7 @@ class Lowering {
     // (a function of theirs is called there all the same, though what comes of that is told by its signature)
     // (and one that is asked whether something is of a type does nothing else: only what else may be called there does)
     const called = i[0] === "call" || i[0] === "callm" ? (i[0] === "call" && this.leftOf.get(i[2])) || i[2] : undefined, whole = called === undefined ? undefined : this.guardsOfTheirs.get(node as ts.CallExpression)?.others.get(called) ?? called;
-    if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;
+    if (whole !== undefined && whole !== i[2]) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;
     // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
     const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
     const is = (e: Partial<Effect>): Effect => ({ node: by, any: false, names: [], guards: [], calls: [], ...e });
