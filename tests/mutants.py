@@ -1848,7 +1848,7 @@ MUTANTS = [
     ('slice copy allows slice with arguments', L, 'if (same.name !== "slice" || !same.call.arguments.length) as(', 'as('),
     ('realArrayGuards skips non-array check', L, '          this.emit(["assume", bad, q, ["arr"], false], node);\n', ''),
     ('realArrayGuards skips own method check', L, '          if (methodName !== undefined) this.emit(["own", bad, q, methodName], node);\n', ''),
-    ('realArrayGuards skips unsteady property getter guard', L, '      if (prop !== undefined) gs.push(this.unsteadyGuard(fn, u.expression, prop, node));\n', ''),
+    ('realArrayGuards skips unsteady property getter guard', L, '      if (prop !== undefined) gs.push(this.unsteadyGuard(fn, u.expression, prop, node));\n', '      if (prop !== undefined) gs.push();\n'),
     ('checkBound skips noGrow INDEX check for slice copy', L, "if (!changed && noGrowBounds.some((ng) =>", "if (false && noGrowBounds.some((ng) =>"),
     ('matchWriteBound indexOf skips same-array check', L, '      if (seek.arr.key === arr.key || link) {', '      if (true) {'),
     ('matchWriteBound indexOf uses call.end instead of call.pos', L, '        if (gs) return { arr, arrUntil: link ? link.arrUntil : Infinity, from: seek.call.pos, tests: [t.argumentExpression], region: [storeAt], ...(link ? { also: link } : {}), guards: gs, spec: { kind: "minLen", min: 0 } };', '        if (gs) return { arr, arrUntil: link ? link.arrUntil : Infinity, from: seek.call.end, tests: [t.argumentExpression], region: [storeAt], ...(link ? { also: link } : {}), guards: gs, spec: { kind: "minLen", min: 0 } };'),

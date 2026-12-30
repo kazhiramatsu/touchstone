@@ -19,4 +19,11 @@ console.log(seen.length);
 console.log(seen.length, node.next);
 strange.other = 3;
 console.log(typeof seen);
+
+// (nor does it where one that has been made before has got a getter under that name)
+class Node2 { next: Leaf | undefined = new Leaf(); }
+Object.defineProperty(new Node2(), "next", { get: () => { count(); return undefined; } });
+seen = "g";
+const after = new Node2();
+console.log(seen.length, after);
 export {};
