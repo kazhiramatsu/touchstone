@@ -54,8 +54,9 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
     if (of.id !== undefined) all.gapped.add(of.id);
     all.tests.set(JSON.stringify(test), { test, truth: of.value !== undefined, why });
   }
-  const anew = new Map<Instr, Instr>();
-  for (const { f, n, operand, numbered, gapped, tests } of wants.values()) {
+  const anew = new Map<Instr, Instr[]>();
+  // (filter operand 1 before splitting an instruction on operand 2 for an array of numbers)
+  for (const { f, n, operand, numbered, gapped, tests } of [...wants.values()].sort((a, b) => Number(a.numbered) - Number(b.numbered))) {
     const i = fns[f]!.code[n]!, node = at[f]![n]!, first = i[operand as 1] as number;
     // (something from outside that comes from where one of them does may be that one, and is no other)
     const here = proof.at(first), stays = (h: Held): boolean => [...tests.values()].every(({ test, truth }) => proof.passes(h.id, test, !truth));
@@ -72,10 +73,22 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
       provided.push({ lost, why, node });
       from = to;
     }
-    const now = i.map((x, j) => (j === operand ? from : x)) as unknown as Instr;
-    fns[f]!.code[n] = now;
-    anew.set(i, now);
+    if (numbered && proof.at(p.fns[f]!.code[n]![1] as number).some((h) => h.value[0] !== "nums")) {
+      const asNums = place(), notNums = place(), target = i[1] as number;
+      fns[f]!.code.push(["assume", asNums, target, ["made", "numbers"], true], ["assume", notNums, target, ["made", "numbers"], false]);
+      at[f]!.push(node, node);
+      const now = i.map((x, j) => (j === 1 ? asNums : j === operand ? from : x)) as unknown as Instr;
+      const rest = i.map((x, j) => (j === 1 ? notNums : x)) as unknown as Instr;
+      fns[f]!.code[n] = now;
+      fns[f]!.code.push(rest);
+      at[f]!.push(node);
+      anew.set(i, [now, rest]);
+    } else {
+      const now = i.map((x, j) => (j === operand ? from : x)) as unknown as Instr;
+      fns[f]!.code[n] = now;
+      anew.set(i, [now]);
+    }
   }
-  const all = (of: ReadonlySet<Instr>): Set<Instr> => new Set([...of].map((i) => anew.get(i) ?? i));
-  return { ...l, program: { ...p, fns, home }, places, at, provided, direct: all(l.direct), byCallers: all(l.byCallers), fromJson: all(l.fromJson), libraryBy: new Map([...l.libraryBy].map(([i, by]) => [anew.get(i) ?? i, by])) };
+  const all = (of: ReadonlySet<Instr>): Set<Instr> => new Set([...of].flatMap((i) => anew.get(i) ?? [i]));
+  return { ...l, program: { ...p, fns, home }, places, at, provided, direct: all(l.direct), byCallers: all(l.byCallers), fromJson: all(l.fromJson), libraryBy: new Map([...l.libraryBy].flatMap(([i, by]) => (anew.get(i) ?? [i]).map((j) => [j, by] as const))) };
 }

@@ -4574,6 +4574,7 @@ MUTANTS = [
     ('a condition drops a ruled value of the same kind', 'src/provided.ts', '    if (!numbered && here.some((h) => !gapped.has(h.id) && !stays(h))) return undefined;\n', ''),
     ('a symbol of the library is separated by dropping all values from outside', P, 'this.gap(`the library\'s symbol ${k}`);', 'this.gap(`the library\'s symbol ${k}`, v);'),
     ('whether a value stays behind a condition is told by kindOf instead of the search', 'src/provided.ts', 'stays = (h: Held): boolean => [...tests.values()].every(({ test, truth }) => proof.passes(h.id, test, !truth));', 'stays = ({ value }: Held): boolean => { const is = JSON.stringify(kindOf(p, value)); return [...tests].every(([k, { truth }]) => (k === is) !== truth); };'),
+    ('a key condition for an array of numbers filters other objects at the same instruction too', 'src/provided.ts', 'if (numbered && proof.at(p.fns[f]!.code[n]![1] as number).some((h) => h.value[0] !== "nums"))', 'if (false)'),
     ('what has no rule goes on to the instruction', 'src/provided.ts', '["assume", to, from, test, !truth]', '["copy", to, from]'),
     ('what happens on a condition is told as if nothing had a rule missing', 'src/check.ts', 'status: provided.length ? "cannot tell" : ', 'status: '),
     ('the conditions are not told beside what leaves the program without an answer', 'src/check.ts', ', ...more, ...provided]);', ', ...more]);'),

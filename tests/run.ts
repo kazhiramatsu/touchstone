@@ -253,6 +253,7 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "commands/provided/same_kind_ruled.ts"], 3, /6:3 +no rule for deleting a property of the prototype of the class A\n(?![^]*as long as none of that happens)/],
     [["check", "--library", "commands/provided/symbol_of_outside.ts"], 3, /4:13 +no rule for the library's symbol iterator\n(?![^]*as long as none of that happens)/],
     [["check", "--library", "commands/provided/maker_class_and_function.ts"], 3, /7:3 +no rule for giving the class A a property \.prototype\n(?![^]*as long as none of that happens)/],
+    [["check", "--library", "commands/provided/mixed_setindex_target.ts"], 3, /6:3 +no rule for an object stored into an array of numbers under a name that may be no number's\n\n +as long as none of that happens: [^\n]*open from [^\n]*\n[^]*the cast `dict\.a as string` has to be string\n[^]*it can be the object made at 6:78/],
     // (a module that is not read may import those of the program, unless it is there for its types alone; and one that is not there stops all)
     [["check", "commands/not_read/beside/entry.ts"], 1, /things.ts:5:17 +the parameter `x` has to be A\n[^]*things.ts:4:22 +the parameter `x` has to be A\n[^]*it can be something from outside the program[^]*entry.ts:4:48 +what comes of `new A\(\)\.m\(\)` has to be string/], [["check", "commands/not_read/types.ts"], 0, /6 goals, 6 proved/],
     [["check", "commands/not_read/in_between/entry.ts"], 1, /3:1 +the result of `named` has to be string\n +it can be undefined/],

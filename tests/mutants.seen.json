@@ -1014,6 +1014,7 @@
  "a hole that is told is in everything of theirs": "rules/the_length_of_a_list_as_another_object.ts",
  "a hole that moves counts as any name that is taken away": "rules/holes_that_move_and_other_names.ts",
  "a hole that the module leaves in a list that they only read is none in its own": "rules/what_the_module_gave_gets_a_hole.ts",
+ "a key condition for an array of numbers filters other objects at the same instruction too": "touchstone check --library commands/provided/mixed_setindex_target.ts",
  "a key on a literal never becomes a text": "rules/key_questions.ts",
  "a key that changes is the same key": "rules/a_map_has_the_key_no_more.ts",
  "a known number is the only one": "rules/an_enum_of_many_members.ts",
