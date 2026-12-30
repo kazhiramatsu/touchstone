@@ -889,6 +889,7 @@ def Covered (p : Program) (c : Cert) : Fact → Prop
   | field o k v => Keeps o.sort k ∧ In c (c.fieldOf (c.name o) k) v
   | hasGetter o k g e => accessorOn p o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.getterAt (c.name o) k
   | hasSetter o k g e => accessorOn p o.sort k = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ c.setterAt (c.name o) k
+  | sees o k b g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ seenAccessors p c (c.name o) (some k) b
   | getter o k g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ gettersAll p c (c.name o) k
   | setter o k g e => o.sort.bag = true ∧ Fits c e ∧ AVal.fn g (c.ctx e) ∈ settersAll p c (c.name o) k
   | relinked o q => o.sort.bag = true ∧ In c (c.linksOf (c.name o)) q
@@ -1780,6 +1781,37 @@ theorem own_accessor {L : List (Key × List AVal)} {b f : AVal} {k : Option Key}
     obtain ⟨j, S, hS, hf, _⟩ := under_entry h
     simp only [ownAccessors, List.mem_flatten, List.mem_map]
     exact ⟨S, ⟨_, hS, rfl⟩, hf⟩
+
+/-- What is seen under a name is seen by who asks for any. -/
+theorem seen_any {b f : AVal} {k : Option Key} {k' : Key} {get : Bool} (hk : k.all (· == k') = true)
+    (h : f ∈ seenAccessors p c b (some k') get) : f ∈ seenAccessors p c b k get := by
+  simp only [seenAccessors, List.mem_flatMap] at h ⊢
+  obtain ⟨d, hd, r, hr, hf⟩ := h
+  refine ⟨d, hd, r, hr, own_accessor rfl hk ?_⟩
+  cases get <;> exact hf
+
+theorem looked_self (b : AVal) : b ∈ lookedUp p b := by
+  cases b <;> simp [lookedUp, classesUp]
+
+theorem looked_proto {o : Value} {q r : ClassId} (ho : o.chainOf = some q) (hr : r ∈ p.chain q) :
+    AVal.proto r ∈ lookedUp p (c.name o) := by
+  cases o <;> simp only [Value.chainOf, Option.some.injEq, reduceCtorEq] at ho <;> subst ho <;>
+    simp only [Cert.name, lookedUp] <;> exact List.mem_cons_of_mem _ (List.mem_map_of_mem hr)
+
+/-- What is there where a lookup gets to is seen. -/
+theorem seen_up {a b f : AVal} {k : Key} {get : Bool} (hb : b ∈ lookedUp p a)
+    (h : f ∈ (if get then c.getterAt b k else c.setterAt b k)) : f ∈ seenAccessors p c a (some k) get :=
+  List.mem_flatMap.mpr ⟨a, List.mem_cons_self, List.mem_flatMap.mpr ⟨b, hb, by cases get <;> exact h⟩⟩
+
+theorem seen_own {a f : AVal} {k : Key} {get : Bool}
+    (h : f ∈ (if get then c.getterAt a k else c.setterAt a k)) : f ∈ seenAccessors p c a (some k) get :=
+  seen_up (looked_self a) h
+
+/-- And what is seen from there is seen by whoever finds that. -/
+theorem seen_found (hl : linksOk p c = true) {a b f : AVal} {k : Option Key} {get : Bool} (hb : b ∈ found p c a)
+    (h : f ∈ seenAccessors p c b k get) : f ∈ seenAccessors p c a k get := by
+  obtain ⟨d, hd, hf⟩ := List.mem_flatMap.mp h
+  exact List.mem_flatMap.mpr ⟨d, all_found hl hb hd, hf⟩
 
 /-- A number does not lead to a prototype. -/
 theorem names_no_prototype {k : Key} (h : namesElement k = true) : leadsToPrototype k = false := by
@@ -4816,18 +4848,36 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
     exact ⟨ihr, storeOk_call hnb ihg (this b hb)⟩
   | accessorGet _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, if_false] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
     exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := true) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb).1)
   | accessorSet _ hin _ hk _ ihr iho ihg =>
     have := hi ihr hin
-    simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, Bool.false_eq_true, if_false] at this
     obtain ⟨b, hb, hnb⟩ := see ihr iho
     have hf := ihg.2.2
     rw [← hnb.name (keeps_ne_prim (k := "") (Or.inl (accessorOn_bag ihg.1)))] at hf
     exact put ihr (In.sub ⟨_, List.mem_append_left _ (own_accessor (get := false) (by simp) hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb).1)
+  | accessorUp _ hin _ hk _ ihr iho ihg =>
+    have := hi ihr hin
+    simp only [instrOk, List.all_eq_true, Bool.and_eq_true, if_true] at this
+    obtain ⟨b, hb, hnb⟩ := see ihr iho
+    have hf := ihg.2.2
+    rw [← hnb.name (bag_ne_prim ihg.1)] at hf
+    exact put ihr (In.sub ⟨_, List.mem_append_left _ (seen_any hk hf), Or.inl (by simp [Cert.name, Value.fine]), ihg.2.1⟩ (this b hb).1)
+  | seesGetter _ ihg => exact ⟨accessorOn_bag ihg.1, ihg.2.1, seen_own (get := true) ihg.2.2⟩
+  | seesSetter _ ihg => exact ⟨accessorOn_bag ihg.1, ihg.2.1, seen_own (get := false) ihg.2.2⟩
+  | seesGetterAbove ho hr _ ihg => exact ⟨chainOf_bag ho, ihg.2.1, seen_up (get := true) (looked_proto ho hr) ihg.2.2⟩
+  | seesSetterAbove ho hr _ ihg => exact ⟨chainOf_bag ho, ihg.2.1, seen_up (get := false) (looked_proto ho hr) ihg.2.2⟩
+  | seesGetterStatic hr _ ihg => exact ⟨rfl, ihg.2.1, seen_up (get := true) (class_up hr) ihg.2.2⟩
+  | seesSetterStatic hr _ ihg => exact ⟨rfl, ihg.2.1, seen_up (get := false) (class_up hr) ihg.2.2⟩
+  | seesFound _ _ ihf ihs =>
+    obtain ⟨b, hb, hnb⟩ := ihf.2
+    have hs := ihs.2.2
+    rw [← hnb.name (bag_ne_prim ihs.1)] at hs
+    exact ⟨ihf.1, ihs.2.1, seen_found hlk hb hs⟩
   | deleteProto _ hin _ hv ihr iho =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true, Bool.and_eq_true] at this

@@ -589,7 +589,7 @@ function spelled(i: Instr): Instr {
   switch (i[0]) {
     case "const": return ["const", i[1], i[2], spell(i[3])];
     case "get": case "own": return [i[0], i[1], i[2], spell(i[3])];
-    case "accessor": return [i[0], i[1], i[2], i[3] === null ? null : spell(i[3]), i[4]];
+    case "accessor": return i[3] === null ? i : (i as Instr[number][]).with(3, spell(i[3])) as unknown as Instr;
     case "delete": return ["delete", i[1], i[2] === null ? null : spell(i[2])];
     // (that it has no names from the beginning on is not said)
     case "obj": return i[2] ? i : ["obj", i[1]];
@@ -4423,7 +4423,7 @@ class Lowering {
         there(this.commonAt(i[3]).value, theirs(i[2]), i[1]);
         return;
       case "accessor": case "values": case "assign": {
-        this.write(i[0] === "accessor" && i[3] !== null && is(i[3]) ? ["accessor", i[1], others(i[2]), i[3], i[4]] : i, node);
+        this.write(i[0] === "accessor" && i[3] !== null && is(i[3]) ? (i as Instr[number][]).with(2, others(i[2])) as unknown as Instr : i, node);
         const names = [...this.everywhere].filter((k) => i[0] === "values" || (i[0] === "assign" ? !i[3].includes(k) : i[3] === null || i[3] === k));
         if (!names.length) return;
         const by = theirs(i[2]);
@@ -11040,7 +11040,7 @@ class Lowering {
             if (this.accessors.size) {
               const all = [...new Set([...this.classAccessors.values()].flat())].flatMap((c) => this.copiesOf(this.classOf.get(c)!)), own = this.temp(node);
               if (all.length) part([["inst", this.placeOfAny(all, node)], true]);
-              this.besideAll(() => this.emit(["accessor", own, o, null, value === undefined], node));
+              this.besideAll(() => this.emit(["accessor", own, o, null, value === undefined, true], node));
               part([["there", own], true]);
             }
             if (value !== undefined) {

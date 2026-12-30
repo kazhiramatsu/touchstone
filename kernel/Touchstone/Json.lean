@@ -146,7 +146,8 @@ def instr (j : Json) : M Instr := do
   | [.str "get", d, o, .str k] => pure (.get (← nat d) (← nat o) k)
   | [.str "set", o, .str k, s] => pure (.set (← nat o) k (← nat s))
   | [.str "own", d, o, .str k] => pure (.own (← nat d) (← nat o) k)
-  | [.str "accessor", d, o, k, b] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?))
+  | [.str "accessor", d, o, k, b] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?) false)
+  | [.str "accessor", d, o, k, b, .bool up] => pure (.accessor (← nat d) (← nat o) (← optKey k) (← b.getBool?) up)
   | [.str "protoOf", d, o] => pure (.protoOf (← nat d) (← nat o))
   | [.str "relink", o, s] => pure (.relink (← nat o) (← nat s))
   | [.str "home", d, c] => pure (.home (← nat d) (← nat c))
@@ -416,7 +417,7 @@ def ofInstr : Instr → Json
   | .get d o k => row "get" [ofNat d, ofNat o, .str k]
   | .set o k s => row "set" [ofNat o, .str k, ofNat s]
   | .own d o k => row "own" [ofNat d, ofNat o, .str k]
-  | .accessor d o k b => row "accessor" [ofNat d, ofNat o, (match k with | some k => .str k | none => .null), .bool b]
+  | .accessor d o k b up => row "accessor" ([ofNat d, ofNat o, (match k with | some k => .str k | none => .null), .bool b] ++ if up then [.bool true] else [])
   | .protoOf d o => row "protoOf" [ofNat d, ofNat o]
   | .relink o s => row "relink" [ofNat o, ofNat s]
   | .home d c => row "home" [ofNat d, ofNat c]

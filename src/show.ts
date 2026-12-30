@@ -31,7 +31,7 @@ export function show(l: Lowered): string {
       case "get": return `${p(i[1])} = ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
       case "set": return `${p(i[1])}.${i[2]} = ${p(i[3])}`;
       case "own": return `${p(i[1])} = own ${p(i[2])}.${i[3]}${goal(i[1]) && `      goal${goal(i[1])}`}`;
-      case "accessor": return `${p(i[1])} = ${i[4] ? "getter" : "setter"} of ${p(i[2])}.${i[3] ?? "*"}`;
+      case "accessor": return `${p(i[1])} = ${i[4] ? "getter" : "setter"} of ${p(i[2])}.${i[3] ?? "*"}${i[5] ? ", or of what it finds" : ""}`;
       case "protoOf": return `${p(i[1])} = the prototype of ${p(i[2])}`;
       case "relink": return `the prototype of ${p(i[1])} := ${p(i[2])}`;
       case "home": return `${p(i[1])} = the prototype of the class ${classes[i[2]]!.name}`;

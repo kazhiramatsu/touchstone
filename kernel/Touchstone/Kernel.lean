@@ -495,6 +495,10 @@ def ownAccessors (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal
   | some k => if get then c.getterAt a k else c.setterAt a k
   | none => ((if get then c.gettersAt a else c.settersAt a).map (·.2)).flatten
 
+/-- And of those that somebody gets to who looks for it there. -/
+def seenAccessors (p : Program) (c : Cert) (a : AVal) (k : Option Key) (get : Bool) : List AVal :=
+  (a :: found p c a).flatMap fun b => (lookedUp p b).flatMap (ownAccessors c · k get)
+
 /-- The functions that storing it calls. -/
 def settersOf (p : Program) (c : Cert) (a : AVal) (k : Key) : List AVal :=
   match a with
@@ -1145,7 +1149,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .set o k s => (c.seen p x o).all fun a => storeOk p c x n a k s
   | .own d o k => (c.seen p x o).all fun a => sub (c.fieldOf a k ++ protoMethods p c a (some k)) (c.seen p x d) &&
       (a.sort != .shared || sub sharedVals (c.seen p x d))
-  | .accessor d o k b => (c.seen p x o).all fun a => sub (ownAccessors c a k b ++ protoAccessors p c a k b) (c.seen p x d) &&
+  | .accessor d o k b up => (c.seen p x o).all fun a =>
+      sub ((if up then seenAccessors p c a k b else ownAccessors c a k b) ++ protoAccessors p c a k b) (c.seen p x d) &&
       (a.sort != .shared || (c.seen p x d).contains .shared)
   | .protoOf d o => (c.seen p x o).all fun a =>
       (match a with | .inst q _ => !p.isHidden q || (c.seen p x d).contains .shared | _ => true) && sub (protosOf p a) (c.seen p x d) &&
@@ -1522,7 +1527,7 @@ def Instr.reads : Instr → List PlaceId
   | .bitwise _ x y _ => [x, y]
   | .update _ o _ y _ => [o, y]
   | .cls _ _ sup => sup.toList
-  | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ | .protoOf _ s | .target _ s | .delete s _ | .shrink s | .elem _ s | .values _ s | .coerce s | .throw s => [s]
+  | .copy _ s | .get _ s _ | .own _ s _ | .accessor _ s _ _ _ | .protoOf _ s | .target _ s | .delete s _ | .shrink s | .elem _ s | .values _ s | .coerce s | .throw s => [s]
   | .assume _ s t _ => s :: t.reads
   | .set o _ s | .define o _ s | .preset o _ s | .relink o s | .getter o _ s | .setter o _ s _ | .putElem o s | .putNamed o s | .spread o s _ _ | .assign o s _ => [o, s]
   | .getSuper _ o u _ => [o, u]
@@ -1538,7 +1543,7 @@ def Instr.reads : Instr → List PlaceId
 def Instr.write? : Instr → Option PlaceId
   | .prim d _ | .const d _ | .undef d | .null d | .op d _ _ | .bitwise d _ _ _ | .update d _ _ _ _ | .fn d _
   | .cls d _ _ | .obj d _ | .arr d _ _ | .outside d | .typed d _ | .nums d | .lib d _ | .copy d _ | .assume d _ _ _
-  | .get d _ _ | .own d _ _ | .accessor d _ _ _ | .protoOf d _ | .home d _ | .target d _ | .getSuper d _ _ _
+  | .get d _ _ | .own d _ _ | .accessor d _ _ _ _ | .protoOf d _ | .home d _ | .target d _ | .getSuper d _ _ _
   | .index d _ _ _ | .elem d _ | .values d _ | .call d _ _ _ | .callm d _ _ _ | .callSuper d _ _ _ _ | .new d _ _
   | .catch d => some d
   | _ => none

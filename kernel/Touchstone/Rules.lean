@@ -234,6 +234,9 @@ inductive Fact where
   /-- reading the object's property calls that function, and storing it calls that function -/
   | getter (o : Value) (k : Key) (g : FnId) (env : Act)
   | setter (o : Value) (k : Key) (g : FnId) (env : Act)
+  /-- who looks for the property in `o` may get to this getter, or setter, that the program has defined on some object. (What a class declares for its
+  instances is on none.) -/
+  | sees (o : Value) (k : Key) (get : Bool) (g : FnId) (env : Act)
   /-- the program has made `q`, or null, the prototype of `o` (or `o`, a prototype, has lost something, which is looked for in
   the one above it) -/
   | relinked (o q : Value)
@@ -626,10 +629,22 @@ inductive May (p : Program) : Fact → Prop where
   | updateSetter {a n d o k y op v g e} : May p (runs a) → p.instr a.fn n = some (.update d o k y op) →
       May p (p.holds a o v) → May p (setter v k g e) → May p unknown
   /-- what an object's own accessor is made of: its getter or its setter, under the name or under any -/
-  | accessorGet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true) →
+  | accessorGet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true false) →
       May p (p.holds a o v) → k.all (· == k') = true → May p (hasGetter v k' g e) → May p (p.holds a d (.fn g e))
-  | accessorSet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false) →
+  | accessorSet {a n d o k v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false false) →
       May p (p.holds a o v) → k.all (· == k') = true → May p (hasSetter v k' g e) → May p (p.holds a d (.fn g e))
+  /-- and what those are made of that it has or finds -/
+  | accessorUp {a n d o k b v k' g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k b true) →
+      May p (p.holds a o v) → k.all (· == k') = true → May p (sees v k' b g e) → May p (p.holds a d (.fn g e))
+  | seesGetter {o k g e} : May p (hasGetter o k g e) → May p (sees o k true g e)
+  | seesSetter {o k g e} : May p (hasSetter o k g e) → May p (sees o k false g e)
+  | seesGetterAbove {o c c' j k g e} : o.chainOf = some c → c' ∈ p.chain c → May p (hasGetter (.proto c' j) k g e) →
+      May p (sees o k true g e)
+  | seesSetterAbove {o c c' j k g e} : o.chainOf = some c → c' ∈ p.chain c → May p (hasSetter (.proto c' j) k g e) →
+      May p (sees o k false g e)
+  | seesGetterStatic {c i c' j k g e} : c' ∈ p.chain c → May p (hasGetter (.cls c' j) k g e) → May p (sees (.cls c i) k true g e)
+  | seesSetterStatic {c i c' j k g e} : c' ∈ p.chain c → May p (hasSetter (.cls c' j) k g e) → May p (sees (.cls c i) k false g e)
+  | seesFound {o q k b g e} : May p (finds o q) → May p (sees q k b g e) → May p (sees o k b g e)
   | own {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
       May p (field v k w) → May p (p.holds a d w)
   | protoOf {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.protoOf d o) → May p (p.holds a o v) →
@@ -638,7 +653,7 @@ inductive May (p : Program) : Fact → Prop where
       May p (relinked v w) → May p (p.holds a d w)
   | ownShared {a n d o k v w} : May p (runs a) → p.instr a.fn n = some (.own d o k) → May p (p.holds a o v) →
       v.sort = .shared → w.foreign = true ∨ w.sort = .shared → May p (p.holds a d w)
-  | accessorShared {a n d o k b v w} : May p (runs a) → p.instr a.fn n = some (.accessor d o k b) →
+  | accessorShared {a n d o k b up v w} : May p (runs a) → p.instr a.fn n = some (.accessor d o k b up) →
       May p (p.holds a o v) → v.sort = .shared → w.sort = .shared → May p (p.holds a d w)
   | valuesShared {a n d o v w} : May p (runs a) → p.instr a.fn n = some (.values d o) → May p (p.holds a o v) →
       v.sort = .shared → w.foreign = true ∨ w.sort = .shared → May p (p.holds a d w)
@@ -660,10 +675,10 @@ inductive May (p : Program) : Fact → Prop where
       p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
   | valuesProto {a n d o k c i q g e} : May p (runs a) → p.instr a.fn n = some (.values d o) →
       May p (p.holds a o (.proto c i)) → p.method c k = some (q, g) → May p (evaluated q e) → May p (p.holds a d (.fn g e))
-  | accessorGetProto {a n d o k c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true) →
+  | accessorGetProto {a n d o k up c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k true up) →
       May p (p.holds a o (.proto c i)) → k.all (· == k') = true → p.getter c k' = some (q, g) → May p (evaluated q e) →
       May p (p.holds a d (.fn g e))
-  | accessorSetProto {a n d o k c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false) →
+  | accessorSetProto {a n d o k up c i k' q g e} : May p (runs a) → p.instr a.fn n = some (.accessor d o k false up) →
       May p (p.holds a o (.proto c i)) → k.all (· == k') = true → p.setter c k' = some (q, g) → May p (evaluated q e) →
       May p (p.holds a d (.fn g e))
   | define {a n o k s v w} : May p (runs a) → p.instr a.fn n = some (.define o k s) → May p (p.holds a o v) →

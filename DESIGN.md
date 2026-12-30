@@ -2527,6 +2527,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     own there, after that variable. So `if (table[k] === undefined) table[k] = 1; return table[k];` is proved. A store under any name may be one under
     this one (`matchName`), and so may an accessor of any class; an object as `k` may say another name each time, so what it is of is read anew.
     An element that is stored under a number, and a property that is stored under a name, leave it if what they are stored in is not `x` (`sameArray`).
+    What `x[k]` runs may be any accessor that a lookup from `x` gets to (since 2026-12-31, `sees` in the kernel): the program may have defined it on what it has
+    made the prototype of `x`, on the prototype of a class, or on a class above. Until then only what `x` has itself and the instances of a class that declares one
+    were asked, and `if (h.p === undefined) { x[k]; f(h.p!); }` was wrongly proved where the getter that stores in `h` stood any further up.
     Nothing is known where more than instances of classes may have an accessor (`looseAccessors`), and nothing of `x[k].a` beyond the value that `x[k]` had. `ofKeys` in `tests/narrowed.ts` holds it to random functions.
     What a `for` counts (2026-12-31, `isOneValue`) is such a variable in what the loop runs, where only the head puts something into it: each round has one of its own, which
     gets what it has before the round begins, for the functions that the round makes as well. In the head itself `xs[i]` is one element before `i++` and another behind it.

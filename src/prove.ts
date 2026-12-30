@@ -2326,7 +2326,8 @@ class Prover {
       // (of every name, which it looks at again when the object gets another)
       case "accessor": for (const v of this.fresh(this.to(i[2]))) {
         const of = i[4] ? "getters" : "setters";
-        for (const h of i[3] === null ? this.all(this[of], v).map(([, h]) => h) : this.under(i[3]).flatMap((k) => this.ownOf(of, v, k))) this.flow(h, this.to(i[1]));
+        for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])
+          for (const h of i[3] === null ? this.all(this[of], c).map(([, h]) => h) : this.under(i[3]).flatMap((k) => this.ownOf(of, c, k))) this.flow(h, this.to(i[1]));
         const a = this.vals[v]!;
         if (a[0] === "proto") for (const k of i[3] === null ? this.t.members(a[1]) : [i[3]]) {
           const m = i[4] ? this.t.getter(a[1], k) : this.t.setter(a[1], k);

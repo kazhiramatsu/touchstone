@@ -218,8 +218,8 @@ inductive Instr where
   /-- what the object's own property holds: no program reads only that, but a field's type is asked of it -/
   | own (d o : PlaceId) (k : Key)
   /-- the function of the object's own accessor under the name, or under any where there is none: its getter or its setter,
-  which `Object.getOwnPropertyDescriptor` gives as `get` and `set` -/
-  | accessor (d o : PlaceId) (k : Option Key) (get : Bool)
+  which `Object.getOwnPropertyDescriptor` gives as `get` and `set`; with `up` also of those that a lookup finds further up -/
+  | accessor (d o : PlaceId) (k : Option Key) (get up : Bool)
   /-- what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` -/
   | protoOf (d o : PlaceId)
   /-- `Object.setPrototypeOf(o, s)`, `Object.create(s)`, `{ __proto__: s }`: what the object has not itself it finds in what

@@ -63,8 +63,9 @@ export type Instr =
   | ["get", number, number, string]
   | ["set", number, string, number]
   | ["own", number, number, string]
-  /** the function of the object's own accessor, its getter (`true`) or its setter, under the name or under any (`null`) */
-  | ["accessor", number, number, string | null, boolean]
+  /** the function of the object's own accessor, its getter (`true`) or its setter, under the name or under any (`null`); with `true` at the end also of those that
+   *  a lookup finds further up */
+  | ["accessor", number, number, string | null, boolean, true?]
   /** what the object inherits from: `Object.getPrototypeOf(o)`, `o.__proto__` */
   | ["protoOf", number, number]
   /** `Object.setPrototypeOf(o, s)`, `Object.create(s)`, `{ __proto__: s }`: what stands at `i[2]` is made the prototype of `i[1]` */

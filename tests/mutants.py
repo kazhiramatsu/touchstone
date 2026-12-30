@@ -709,7 +709,7 @@ MUTANTS = [
     ("a prototype is an instance of the class above it to the recorder", O, '  if (hasOf(protos, v)) return ["proto", getOf(protos, v)];\n', ''),
     ("an accessor's functions are nobody's to the recorder", O, '(which === "get" ? d.get : which === "set" ? d.set : d.value)', 'd.value'),
     ('the symbols that the library lists are none that the program writes out', L, 'lib === "Reflect.ownKeys") for (const k of this.symbols) this.aliased.add(k);', 'lib === "Reflect.ownKeys") { }'),
-    ('an accessor of every name is none', P, 'i[3] === null ? this.all(this[of], v).map(([, h]) => h) : this.under(i[3])', 'i[3] === null ? [] : this.under(i[3])'),
+    ('an accessor of every name is none', P, 'i[3] === null ? this.all(this[of], c).map(([, h]) => h) : this.under(i[3])', 'i[3] === null ? [] : this.under(i[3])'),
     ("a test is written for a class that runs code as it is made", W, '    if (goal.some((c) => runs(decls.get(c)))) throw new NoPlace("its class runs code as it is made, before its name stands for it");\n', ''),
     ("a pattern's default is taken for what is stored", W, '{ if (inPattern(p)) throw new NoPlace("it is a pattern\'s target, with a default"); return p.right; }', "return p.right;"),
     ("only a throw of the program's is shown", L, '    if (i[0] === "throw") this.throws = true;', '    if (i[0] === "throw" && ts.isThrowStatement(node)) this.throws = true;'),
@@ -4650,6 +4650,11 @@ MUTANTS = [
     ('what a function puts into what a loop counts comes in no round', L, 'sets.every((a) => inside(a, head) && owner(a) === owner(by));', 'sets.every((a) => inside(a, head));'),
     ('what a round puts into what the loop counts is there from its beginning', L, 'sets.every((a) => inside(a, head) && owner(a) === owner(by));', 'sets.every((a) => owner(a) === owner(by));'),
     ('what a loop counts is another one each time that it is asked', L, '    return head !== undefined && inside(k,', '    return false && head !== undefined && inside(k,'),
+    ('an accessor under any name is not looked for in what is found', P, 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])\n', 'for (const b of [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])\n'),
+    ('an accessor under any name is not looked for in the classes above', P, 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])\n', 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.protos(b)] : [b])\n'),
+    ('an accessor under any name is not looked for in the prototypes of classes', P, 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])\n', 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b)] : [b])\n'),
+    ('what guards an element runs only what the object has itself', L, 'this.besideAll(() => this.emit(["accessor", own, o, null, value === undefined, true], node));', 'this.besideAll(() => this.emit(["accessor", own, o, null, value === undefined], node));'),
+    ('what asks for an accessor of the object itself gets those that it finds', P, 'for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])\n', 'for (const b of [v, ...this.found(v)]) for (const c of [b, ...this.above(b), ...this.protos(b)])\n'),
 ]
 
 
