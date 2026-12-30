@@ -5,7 +5,7 @@
 // A name that is missing here is not passed over: the lowering refuses it, or the kernel does. Only a method that one of the
 // classes here lacks would be: to call it would throw, as it does where a class has none (tests/run.ts holds them to Node's).
 import { ANEW, ARRAY_GETTERS, ARRAY_SETTERS, ASYNC_DISPOSE, ASYNC_ITERATOR, CUSTOM, DISPOSE, HAS_INSTANCE, ITERATOR, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, type Args, type Instr, type PKind, type Ty } from "./ir.ts";
-import { endless, everyone, inLists, under, valueOf, ways, writtenThere, type Above, type Looked, type Written } from "./looks.ts";
+import { besides, endless, everyOf, everyone, inLists, isEvery, lacks, under, valueOf, ways, type Above, type Every, type Looked, type Written } from "./looks.ts";
 import { namesElement, sharedNames, unmadeNames } from "./tables.ts";
 
 /** Syntactic literal shape of a call argument, used for option objects whose fields determine return shapes (only inspected when literally written at the call site). */
@@ -23,7 +23,9 @@ export interface Out {
   /** The library asks whatever it is given for a method by this name. */
   looksFor(k: string): void;
   /** The names with which an object out of JSON is made that has something else under k than this, which the program looks for there. */
-  apartBy(k: string, not: readonly Written[]): string[];
+  apartBy(k: string, not: readonly (Written | Every)[]): string[];
+  /** Of what the lists out of JSON hold all, and what of that the function may say yes to. */
+  everyOf(every: Every): { all: number; good: number };
   /** Emits what a text of JSON says. */
   fromJson(emit: () => void): void;
   shape(keys: readonly string[]): number;
@@ -1008,27 +1010,44 @@ function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: num
   //  it has no `__proto__`, by which an object may get a prototype when it is copied, is taken for granted like the rest)
   const arrays = o.temp();
   o.emit(["assume", arrays, holder, ["arr"], true]);
+  // (a list of which `every` is asked is one of which that is so, or one that has the name of what it is not)
+  const elements = o.temp(), told = new Map<Every, { good: number; other: number }>();
+  const lists = (every: Every): { good: number; other: number } => {
+    let its = told.get(every);
+    if (!its) {
+      const { all, good } = o.everyOf(every);
+      told.set(every, its = { good: o.temp(), other: o.temp() });
+      o.emit(["copy", all, elements]);
+      o.emit(["arr", its.good]);
+      o.emit(["putElem", its.good, good]);
+      o.emit(["arr", its.other, 0, o.shape([lacks("", every)])]);
+      o.emit(["putElem", its.other, elements]);
+    }
+    return its;
+  };
   const apart = (sites: readonly Looked[]): number => {
     let objects: number[] = [];
-    o.fromJson(() => { objects = objectsApart(o, sites, { v, arrays, object }, []); });
-    if (objects.length < 2) return v;
+    o.fromJson(() => { objects = objectsApart(o, sites, { v, arrays, object, lists }, []); });
+    const every = everyOf(sites);
+    if (objects.length < 2 && !every) return v;
     const d = o.temp();
     for (const k of ["str", "num", "bool"] as const) o.emit(["prim", d, k]);
     o.emit(["null", d]);
-    for (const x of [arrays, ...objects]) o.emit(["copy", d, x]);
+    for (const x of [...(every ? Object.values(lists(every)) : [arrays]), ...objects]) o.emit(["copy", d, x]);
     return d;
   };
-  o.emit(["putElem", holder, apart(inLists(sites))]);
+  o.emit(["copy", elements, apart(inLists(sites))]);
+  o.emit(["putElem", holder, elements]);
   return { v: apart(sites), holder };
 }
 /** The objects in a text of JSON, one for each way in which one may be (src/looks.ts). Under a name in which something is looked for in turn stands one of
  *  others that are apart by that: the first of those where it is as it is wanted, and any of the others where it is not. */
-function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number }, above: Above): number[] {
+function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number; lists: (every: Every) => { good: number; other: number } }, above: Above): number[] {
   const all = endless(sites, above) ? [] : ways(sites), within = [...above, new Set(everyone(sites, true))], below = new Map<string, number[]>();
   if (all.length < 2) return [any.object];
   const standing = (k: string): number[] => { let xs = below.get(k); if (!xs) below.set(k, xs = objectsApart(o, under(sites, k), any, within)); return xs; };
   return all.map((way) => {
-    const d = o.temp(), born = [...way].flatMap(([k, kinds]) => [...(kinds.has("absent") ? [] : [k]), ...o.apartBy(k, writtenThere(sites, k).filter((w) => !kinds.has(w)))]);
+    const d = o.temp(), born = [...way].flatMap(([k, kinds]) => [...(kinds.has("absent") ? [] : [k]), ...o.apartBy(k, besides(sites, k).filter((w) => !kinds.has(w)))]);
     o.emit(born.length ? ["obj", d, o.shape(born)] : ["obj", d]);
     for (const [k, kinds] of way) {
       const x = o.temp();
@@ -1037,11 +1056,11 @@ function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays
         case "number": o.emit(["prim", x, "num"]); break;
         case "boolean": o.emit(["prim", x, "bool"]); break;
         case "null": o.emit(["null", x]); break;
-        case "array": o.emit(["copy", x, any.arrays]); break;
+        case "array": { const every = everyOf(under(sites, k)); o.emit(["copy", x, every ? any.lists(every).other : any.arrays]); break; }
         case "object": o.emit(["copy", x, standing(k)[0]!]); break;
         case "other": { const xs = standing(k); for (const q of xs.length > 1 ? xs.slice(1) : xs) o.emit(["copy", x, q]); break; }
         case "absent": break;
-        default: o.emit(["const", x, ...valueOf(kind as Written)]);
+        default: if (isEvery(kind)) o.emit(["copy", x, any.lists(kind).good]); else o.emit(["const", x, ...valueOf(kind as Written)]);
       }
       if (kinds.size > 1 || !kinds.has("absent")) o.emit(["define", d, k, x]);
     }

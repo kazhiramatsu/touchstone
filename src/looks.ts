@@ -22,7 +22,7 @@ export const toldBy = (k: string, w: Written | Every): string => `\ue002${k}${w}
 export const missing = (k: string): string => `\ue002${k}-`;
 /** The name with which an object out of JSON is made where what stands under k is not that. (A copy has not got it, and nothing takes it away. With a `#` it would be
  *  the name of a private member.) */
-export const lacks = (k: string, w: Written): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
+export const lacks = (k: string, w: Written | Every): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
 const ALL: readonly Kind[] = ["absent", "null", "string", "number", "boolean", "array", "object", "other"];
 /** What stands under a name in what somebody hands over may be more than a text of JSON can say. (`undefined`: it is there, and undefined.) */
 export const OF_ANY: readonly Kind[] = [...ALL, "undefined", "function", "bigint", "symbol"];
@@ -56,9 +56,8 @@ function fits(p: Looked, of: readonly Kind[], deep = 0): Set<Kind> | undefined {
   if (parts) { out.delete("other"); out.delete("array"); out.add("object"); }
   if (!out.size) for (const k of of) if (!kinds.has(k)) out.add(k);
   for (const k of NOTHING) if ((kinds.get(k) ?? 0) & how) out.add(k);
-  // (a list of which something is asked is no other list. A list in a text of JSON does not say so)
-  const every = [...out].filter(isEvery);
-  if (every.length) { out.delete("array"); if (of === ALL) { for (const k of every) out.delete(k); out.add("array"); } }
+  // (a list of which something is asked is no other list)
+  if ([...out].some(isEvery)) out.delete("array");
   return out;
 }
 
@@ -73,7 +72,7 @@ const DEEP = 4;
 export function ways(sites: readonly Looked[], of = ALL): Way[] {
   // (what is written out for a name counts for all who look there)
   const out = new Map<string, (Written | Every)[]>();
-  for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, of === ALL ? writtenThere(sites, k) : besides(sites, k));
+  for (const k of new Set(everyone(sites, true).flatMap(({ parts }) => [...parts.keys()]))) out.set(k, besides(sites, k));
   const there = (k: string): Kind[] => { const ws = out.get(k)!, both = ws.some((w) => kindOf(w) === "boolean"); return [...of.filter((x) => x !== "boolean" || !both), ...ws]; };
   const whole = (k: string, s: ReadonlySet<Kind>): Set<Kind> => new Set(there(k).filter((x) => s.has(x) || ((isWritten(x) || isEvery(x)) && s.has(kindOf(x)))));
   // (in a case it is said already what stands under the name that makes it)
@@ -84,7 +83,11 @@ export function ways(sites: readonly Looked[], of = ALL): Way[] {
       const wanted = [...l.parts].flatMap(([k, p]): [string, Set<Kind>][] => { const s = whole(k, fits(p, of) ?? new Set()); return s.size && !said.includes(k) ? [[k, s]] : []; }), text = JSON.stringify([wanted.map(([k, s]) => [k, [...s].sort()]).sort(), l.cases.size ? before.size : 0]);
       if (!wanted.length || before.has(text)) continue;
       before.add(text);
-      const not = wanted.map(([k, s]): Way => new Map([[k, new Set(there(k).filter((x) => !s.has(x)))]]));
+      // (a list of whose elements it is not so is a list all the same: who looks whether it is one is told that, whatever becomes of the rest)
+      const not = wanted.map(([k, s]): Way[] => {
+        const rest = there(k).filter((x) => !s.has(x)), list = [...s].some(isEvery) && rest.includes("array");
+        return (list ? [["array" as const], rest.filter((x) => x !== "array")] : [rest]).map((xs) => new Map([[k, new Set(xs)]]));
+      });
       // (`joined`: together, where the same is asked in each of the cases)
       const wants = ([k, s]: [string, Set<Kind>], joined: boolean): Way[] => {
         const by = new Map<string, { as: Set<Kind>; ways: Way[] }>();
@@ -95,8 +98,8 @@ export function ways(sites: readonly Looked[], of = ALL): Way[] {
         return [...by.values()].flatMap(({ as, ways }) => crossed([new Map([[k, as]])], ways));
       };
       const together = (all: Way[][]): Way[] | undefined => all.reduce<Way[] | undefined>((a, b) => (a && a.length * b.length <= MOST * MOST ? crossed(a, b) : undefined), [new Map()]);
-      const apart = (joined: boolean): Way[] | undefined => together(wanted.map((w, n) => [...wants(w, joined), not[n]!])), only = together(wanted.map((w) => wants(w, true)));
-      for (const more of [...(wanted.length <= FEW ? [apart(false), apart(true)] : []), only && [...only, ...not], [new Map(wanted), ...not]]) {
+      const apart = (joined: boolean): Way[] | undefined => together(wanted.map((w, n) => [...wants(w, joined), ...not[n]!])), only = together(wanted.map((w) => wants(w, true)));
+      for (const more of [...(wanted.length <= FEW ? [apart(false), apart(true)] : []), only && [...only, ...not.flat()], [new Map(wanted), ...not.flat()]]) {
         const next = more && together([all, more]);
         if (next && next.length <= MOST) { all = next; break; }
       }

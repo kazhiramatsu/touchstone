@@ -169,7 +169,9 @@ export interface Lowered {
  *  been read for that. `given`: what has been tested is the value that the variable got there (`(x = v) !== null`). `through`: a property was not
  *  asked here, but there, and a constant keeps the answer. `of`: it is one of what stands at that place, which is what the test is asked of. `made`: it
  *  is asked how the thing was made, which tells of that property of what the variable has as long as nothing has been stored there. */
-type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node; of?: number; made?: readonly [q: number, k: string, name: string] }[];
+type Path = { test: Test; truth: boolean; from?: number; given?: ts.Node; through?: ts.Node; of?: number; made?: readonly [q: number, k: string, name: string]; fresh?: Fresh }[];
+/** What says so of a thing by how it has come out of JSON says it as long as nothing has been stored under these names since. */
+type Fresh = { readonly base: number; readonly names: readonly string[] };
 /** What has been found of a part, k, of a thing that callers hand over, with the name that says so of the thing; and where that was asked. */
 interface Mark { k: string; paths: readonly Path[]; name: string; deep: number; at: (readonly [d: ts.Declaration | undefined, names: readonly string[]])[] }
 /** For a variable's place, the paths that lead here. A variable that is not in it may be anything. */
@@ -201,7 +203,7 @@ const MANY_NAMES = 24;
 /** What an error has itself, and no copy of it: these are not counted. */
 const uncounted: ReadonlySet<string> = new Set(["message", "stack", "cause", "errors"]);
 const sizeOf = (ps: readonly Path[]): number => ps.reduce((n, p) => n + p.length + 1, 0);
-const sameTest = (s: Path[number], t: Path[number]): boolean => s.truth === t.truth && s.test[0] === t.test[0] && s.given === t.given && s.through === t.through && s.of === t.of && s.made === t.made && JSON.stringify(s.test) === JSON.stringify(t.test);
+const sameTest = (s: Path[number], t: Path[number]): boolean => s.truth === t.truth && s.test[0] === t.test[0] && s.given === t.given && s.through === t.through && s.of === t.of && s.made === t.made && s.fresh === t.fresh && JSON.stringify(s.test) === JSON.stringify(t.test);
 /** Does the path say that it is a caller's thing, or that it is none? */
 const theirs = (path: Path): boolean | undefined => path.find(({ test, of }) => of === undefined && test[0] === "made" && test[1] === "typed")?.truth;
 /** What all of these paths say, those of callers' things and the others each by themselves. */
@@ -364,7 +366,7 @@ interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; gu
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
 interface FreshInfo { fresh: boolean; allocs: ReadonlySet<Instr | "SELF">; guards: readonly Guard[] }
-interface Effect { node: ts.Node; any: boolean; runs?: Runs; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
+interface Effect { node: ts.Node; any: boolean; runs?: Runs; names: readonly string[]; named?: readonly { name: string; guard: Guard }[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
 /** The arrays that something is put into, taken out of, or cut: the functions where that is done, and the places that they stand at (where
  *  something stands `by`, if that is said). */
 type Touched = readonly { fn: number; q: number; by?: Guard }[];
@@ -2563,8 +2565,8 @@ class Lowering {
   private readonly fromJson = new Set<Instr>();
   private reading = false;
   /** (A truth value is one of two, and each of them stands there by itself.) */
-  private apartBy(k: string, not: readonly Written[]): string[] {
-    return not.filter((w) => !w.startsWith("=bool:")).map((w) => { const name = lacks(k, w); this.wanting.set(name, [k, w]); return name; });
+  private apartBy(k: string, not: readonly (Written | Every)[]): string[] {
+    return not.filter((w) => !w.startsWith("=bool:")).map((w) => { const name = lacks(k, w); if (!isEvery(w)) this.wanting.set(name, [k, w]); return name; });
   }
   /** What a caller may hand over for a parameter of which nothing is said: anything, but told apart by what the module looks for in it (src/looks.ts), so
    *  that a test tells one from another. Undefined where it looks for nothing. */
@@ -4227,7 +4229,7 @@ class Lowering {
     return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), cut: (a) => { const to = this.temp(n); this.emit(["assume", to, a, ["typeof", "undefined"], true], n); this.cuts.push({ fn: this.fn, at: n, of: a, to }); return to; }, filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       waits: (i) => { const { code } = this.fns[this.fn]!, from = code.length; this.emit(i, n); for (const s of code.slice(from)) if (s[0] === "call") this.postponed.add(s); },
-      looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
+      looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), everyOf: (every) => this.jsonEvery(every), fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs, stand) => { this.shown.push({ fn: this.fn, node: n, vs, stand }); },
       code: (params, body, asks) => {
@@ -6850,21 +6852,49 @@ class Lowering {
   private told(c: ts.CallExpression, truth: Outcome): Facts | undefined {
     return c.arguments.some(ts.isSpreadElement) ? new Map() : this.answersOf(ts.isOptionalChain(c) ? this.functionOfName(c.expression) : this.functionUnder(c.expression), c.arguments.map((e) => ({ e, where: this.asking })), truth, c);
   }
-  /** `xs.every(f)` came out as true: each element is one of which f may say so. (Of what callers hand over the types say that of the whole list: `listsOfAny`. What the program has
-   *  made itself goes through.) */
+  /** Of all that the lists out of JSON hold, what the function may say yes to. */
+  private jsonEvery(every: Every): { all: number; good: number } {
+    let its = this.everyJson.get(every);
+    if (!its) {
+      const { all, good } = its = { all: this.place("", "value", this.file, undefined, 0), good: this.place("", "value", this.file, undefined, 0) };
+      this.everyJson.set(every, its);
+      // (nothing may ever come there: the list is one that is written out, or nobody asks)
+      this.writing(0, () => { for (const q of [all, good]) this.emit(["copy", q, q], this.file); });
+    }
+    return its;
+  }
+  private readonly everyJson = new Map<Every, { all: number; good: number }>();
+  /** `xs.every(f)` came out as true: each element is one of which f may say so. (Of what callers hand over the types say that of the whole list: `listsOfAny`. A list that has just
+   *  come out of JSON has a name where it is another: `lacks`. What the program has made itself goes through.) */
   private everyOne(c: ts.CallExpression, out: Facts): Facts {
     const by = bare(c.expression), g = c.arguments[0] && bare(c.arguments[0]);
-    if (!this.libraryMode || this.touched || !ts.isPropertyAccessExpression(by) || by.name.text !== "every" || !g || ts.isSpreadElement(g)) return out;
+    const told = this.libraryMode && !this.touched, json = this.finding.reads;
+    if (!told && !json || !ts.isPropertyAccessExpression(by) || by.name.text !== "every" || !g || ts.isSpreadElement(g)) return out;
     const f = ts.isArrowFunction(g) || ts.isFunctionExpression(g) ? g : this.functionUnder(g);
     if (!f?.body) return out;
-    const every = this.finding.every(f), x = this.temp(c);
+    const every = this.finding.every(f), x = this.temp(c), asks = (x: number): Path[] => {
+      if (f.parameters[0]) this.declaredAt.set(x, f.parameters[0]);
+      const says = this.answersOf(f, [x], true, c);
+      return says ? says.get(x) ?? [[]] : [];
+    };
     // (only what is said of it matters: nothing stands there)
     this.emit(["typed", x, this.internTy(["never"], "never")], c);
-    if (f.parameters[0]) this.declaredAt.set(x, f.parameters[0]);
-    const says = this.answersOf(f, [x], true, c), known = this.saysEvery.get(every), paths = says ? says.get(x) ?? [[]] : [];
-    if (known) known.push(paths); else this.saysEvery.set(every, [paths]);
+    if (told) { const known = this.saysEvery.get(every), paths = asks(x); if (known) known.push(paths); else this.saysEvery.set(every, [paths]); }
+    // (what a list out of JSON holds where that is so. A list in there is one of those of which it is so if nothing has been stored in it since, which is asked with the whole)
+    const inner: string[] = [];
+    if (json) {
+      const { all, good } = this.jsonEvery(every), each = this.temp(c);
+      this.emit(["copy", each, all], c);
+      this.lets(good, each, asks(each).map((path) => path.map(({ fresh, ...t }) => { inner.push(...(fresh?.names ?? [])); return t; })), c);
+    }
     const xs = by.expression, q = this.refinable(xs), from = this.asking?.at ?? xs.end, is = this.propertyOf(xs);
-    const that = (on: { q: number }, k: string, more: object): Path[] => [[{ test: ["made", "typed"], truth: false, from, ...more }], [{ test: ["made", "typed"], truth: true, from, ...more }, { test: ["has", toldBy(k, every)], truth: true, from, ...more }]];
+    const that = (on: { q: number }, k: string, more: object): Path[] => {
+      const { base, names } = this.pathOf.get(on.q) ?? { base: on.q, names: [] };
+      // (what a method is called on is there: a list in whose place something else might stand has nothing under the name)
+      // (what is stored into the list, or into what stands in it, may make it one of which it is so. Nothing says so far of a list that it is none of these: no program has shown what becomes of that)
+      const own: Path = json ? [...(k === "" ? [] : [{ test: ["prop", k, ["typeof", "undefined"]] as Test, truth: false, from, ...more }]), { test: ["has", lacks(k, every)], truth: false, from, ...more, fresh: { base, names: [...names, ...(k === "" ? [] : [k]), "0", ...inner] } }] : [];
+      return told ? [[...own, { test: ["made", "typed"], truth: false, from, ...more }], [{ test: ["made", "typed"], truth: true, from, ...more }, { test: ["has", toldBy(k, every)], truth: true, from, ...more }]] : [own];
+    };
     if (q !== undefined) out.set(q, that({ q }, "", {}));
     if (is && is.k !== "__proto__") this.andAbove(out.set(is.q, that(is, is.k, { from: this.readAt(xs), ...inTest(is) })), is.q, xs);
     return out;
@@ -6906,8 +6936,8 @@ class Lowering {
   private lets(copy: number, from: number, paths: readonly Path[], n: ts.Node): void {
     for (const path of paths) {
       let s = from;
-      for (const { test, truth, of, made } of path) {
-        const later = made !== undefined && this.retold.has(made[2]), since = later ? this.justRead(made[0]) : undefined;
+      for (const { test, truth, of, made, fresh } of path) {
+        const later = fresh ?? (made !== undefined && this.retold.has(made[2]) ? { base: made[0], names: [made[1]] } : undefined), since = later && this.justRead(later.base);
         if (later && !since) continue;
         const d = this.temp(n), before = s;
         this.emit(["assume", d, of ?? s, of === undefined ? test : ["same", s], truth], n);
@@ -6921,7 +6951,7 @@ class Lowering {
           }) as [number, number];
           this.emit(["assume", d, there, ["there", here], true], n);
         }
-        if (since) this.again.push({ fn: this.fn, at: n, itself: true, base: made![0], names: [...since.names, made![1]], mixed: true, refined: { place: made![0], copy: d, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, from: since.by.end, tests: [since.by] }, to: d, raw: (to) => ["copy", to, before] });
+        if (since) this.again.push({ fn: this.fn, at: n, itself: true, base: later!.base, names: [...since.names, ...later!.names], mixed: true, refined: { place: later!.base, copy: d, until: Infinity, region: [this.flowRoot!], chosen: false, tells: false, flow: true, from: since.by.end, tests: [since.by] }, to: d, raw: (to) => ["copy", to, before] });
         s = d;
       }
       this.emit(["copy", copy, s], n);
@@ -9940,7 +9970,7 @@ class Lowering {
       const { code } = this.fns[f]!, at = this.at[f]!;
       // (what is asked for something at each node, and where the library is called, which may call what it keeps)
       // (and what is only read there: what whoever calls the module hands over does nothing then, for so it is promised)
-      const asked = new Map<ts.Node, LookedAt[]>(), called = new Set<ts.Node>(), ask = (node: ts.Node, q: number | undefined, read = false, by?: readonly string[], but?: Test): void => { if (q !== undefined) push(asked, node, { q, read, ...(by ? { by } : {}), ...(but ? { but } : {}) }); };
+      const asked = new Map<ts.Node, LookedAt[]>(), called = new Map<ts.Node, readonly number[]>(), ask = (node: ts.Node, q: number | undefined, read = false, by?: readonly string[], but?: Test): void => { if (q !== undefined) push(asked, node, { q, read, ...(by ? { by } : {}), ...(but ? { but } : {}) }); };
       const rare = new Map<ts.Node, Set<Rare>>(), rarely = (which: Rare, node: ts.Node): void => { rare.set(node, (rare.get(node) ?? new Set()).add(which)); };
       code.forEach((i, n) => {
         // (nor does it where something is handed over that is called later: whoever waits for that, with `await` or `yield`, knows nothing any more. Code that nobody
@@ -9954,7 +9984,8 @@ class Lowering {
         if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
         if (e?.any && !e.runs) return;
         // (`instanceof` hands something to code from outside where that has the class, and calls nobody else)
-        if (i[0] === "lib" && !ts.isBinaryExpression(node) && !this.quietly(node)) called.add(node);
+        // (where it gets nothing nothing of this is called. No places: it is, whatever it gets)
+        if (i[0] === "lib" && !ts.isBinaryExpression(node) && !this.quietly(node)) { const its = called.get(node); called.set(node, !i[2].length || its && !its.length ? [] : [...its ?? [], ...i[2]]); }
         const looked = looksInto(i, !ts.isCallExpression(node));
         if (this.strangers) for (const q of looked) ask(node, q, this.libraryMode && READING.has(i[0]));
         else if (this.meets) {
@@ -9968,15 +9999,15 @@ class Lowering {
         if (g && this.fnOf.has(g)) continue;
         const given = this.quietly(e);
         if (given) { if (given.length) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsGiven(f, node, given) }); continue; }
-        if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.add(node);
+        if (lib !== undefined && !OF_THE_LANGUAGE.test(lib)) called.set(node, []);
         // (a method of the library's may call what it keeps, too: `c.abort()`)
         if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) {
           const by = this.asksNobody(e, c);
-          ask(node, this.valueOf.get(c.expression), by !== undefined, by, ts.isPropertyAccessExpression(c) && !this.strangers ? this.privately(c) : undefined);
+          ask(node, this.valueOf.get(c.expression), by !== undefined, by, ts.isPropertyAccessExpression(c) && !this.strangers ? this.privately(c) ?? this.byItself(c) : undefined);
         }
         if (this.strangers) for (const a of argumentsOf(e)) ask(node, this.valueOf.get(a), this.libraryMode && lib !== undefined && LISTING.has(lib));
       }
-      for (const node of new Set([...asked.keys(), ...called])) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsTheirs(f, node, asked.get(node) ?? [], called.has(node)) });
+      for (const node of new Set([...asked.keys(), ...called.keys()])) all.push({ node, any: false, names: [], guards: [], calls: [], theirs: this.runsTheirs(f, node, asked.get(node) ?? [], called.get(node)) });
       for (const [node, which] of rare) all.push({ node, any: false, names: [], guards: [], calls: [], rare: [...which] });
       const method = this.changing.get(f), [whose = "", , k = ""] = method?.split(".") ?? [];
       if (COLLECTIONS.has(whose)) { if (SIZED.has(k)) all.push({ node: this.file, any: false, names: ["size"], guards: [], calls: [] }); }
@@ -10039,6 +10070,8 @@ class Lowering {
     };
     return this.overheardThere = see(this.file);
   }
+  /** A list of theirs does by itself what `asksNobody` says of it, also where the type of `v.items` tells nobody that it is one. */
+  private byItself(c: ts.PropertyAccessExpression): Test | undefined { return this.libraryMode && !this.equips && BY_THEMSELVES.has(c.name.text) ? ["arr"] : undefined; }
   /** The type of the class whose method that is, where the class declares it `private` and has a body for it. (No class below may have another one by the name, so what callers hand over
    *  by the type runs it too.) */
   private privately(c: ts.PropertyAccessExpression): Test | undefined {
@@ -10067,9 +10100,9 @@ class Lowering {
     };
   }
   /** Something stands there where code from outside may run for what is asked at the node, and calls what the program has made. */
-  private runsTheirs(f: number, node: ts.Node, asked: readonly LookedAt[], called: boolean): Guard {
+  private runsTheirs(f: number, node: ts.Node, asked: readonly LookedAt[], called: readonly number[] | undefined): Guard {
     let g: number | undefined;
-    if (!asked.length) return () => this.ours;
+    if (!asked.length && !called?.length) return () => this.ours;
     return () => {
       if (g === undefined) this.writing(f, () => {
         const s = this.temp(node), at = this.temp(node);
@@ -10088,8 +10121,9 @@ class Lowering {
           this.emit(["assume", s, q, ["made", "outside"], true], node);
           if (this.strangers) this.goneOut(q, s, node);
         }
-        this.emit(["assume", at, s, ["there", this.ours], true], node);
-        if (called) this.emit(["copy", at, this.ours], node);
+        if (asked.length) this.emit(["assume", at, s, ["there", this.ours], true], node);
+        if (called && !called.length) this.emit(["copy", at, this.ours], node);
+        for (const q of called ?? []) this.emit(["assume", at, this.ours, ["there", q], true], node);
         g = at;
       });
       return g!;
@@ -10281,7 +10315,12 @@ class Lowering {
         return is(numbered ? { any: true } : { names: [INDEX], elems: [{ fn: f, q: i[1] }], ...(recv !== undefined ? { elemTarget: recv } : {}) });
       }
       case "shrink": return is({ names: ["length"], elems: [{ fn: f, q: i[1] }], selfSet: node });
-      case "lib": return is({ names: [INDEX, "length"] });
+      // (of what it gets, if it gets anything)
+      case "lib": {
+        let all: number | undefined;
+        const got: Guard = () => { if (all === undefined) this.writing(f, () => { all = this.temp(node); for (const q of i[2]) this.emit(["copy", all, q], node); }); return all!; };
+        return i[2].length ? is({ named: [INDEX, "length"].map((name) => ({ name, guard: got })) }) : undefined;
+      }
       case "coerce": return is({ guards: [coerces(i[1])] });
       // (the first line of an error's stack is made when somebody asks for that, by whatever name; reading a property of `null` always throws before any accessor runs)
       case "get": {
@@ -10567,7 +10606,7 @@ class Lowering {
     return {
       by: (e, more, called) => {
         if (more.some(isElement)) known = false;
-        if (!known || (!e.names.some(isElement) && !e.writes?.some((w) => isElement(w.name)) && !(spelt && e.texts))) return;
+        if (!known || (!e.names.some(isElement) && !e.named?.some(({ name }) => isElement(name)) && !e.writes?.some((w) => isElement(w.name)) && !(spelt && e.texts))) return;
         if (!e.elems) { known = false; return; }
         only = undefined;
         // (what a function that is called makes itself has not been there before the call)
@@ -10580,7 +10619,7 @@ class Lowering {
   /** Is all that happens there that something is put into a list that `making` has just made? */
   private putsIntoNew(e: Effect, making: ts.Node): boolean {
     const made = (q: number, depth = 16): boolean => { const ws = this.settleState?.allWriters.get(q); return depth > 0 && !!ws?.length && ws.every(({ instr, node }) => inside(node, making) && (instr[0] === "arr" || (instr[0] === "copy" || instr[0] === "assume") && made(instr[2], depth - 1))); };
-    return !e.any && !e.calls.length && !e.paramCalls && !e.names.includes("length") && !!e.elems?.length && e.elems.every(({ q }) => made(q));
+    return !e.any && !e.calls.length && !e.paramCalls && !e.named && !e.names.includes("length") && !!e.elems?.length && e.elems.every(({ q }) => made(q));
   }
   /** Something stands there where one of `arrays`, as the function has them, may be one of those that are touched. */
   private sameArray(fn: number, at: ts.Node, touched: Touched, arrays: readonly { base: number; names?: readonly string[] }[]): Guard {
@@ -10762,6 +10801,7 @@ class Lowering {
           if (eff.any) return true;
           if (eff !== raw && !raw.runs?.but) for (const g of eff.guards) guardSet.add(() => this.shared(f, g));
           for (const k of eff.names) nameSet.add(k);
+          for (const { name, guard } of eff.named ?? []) guardedNames.push({ name, guard: () => this.shared(f, guard) });
           if (eff.writes) for (const w of eff.writes) if (!w.freshInFn || w.freshGuards?.length) addWrite(w.edgeGuard ? { ...w, edgeGuard: () => this.shared(f, w.edgeGuard!) } : w);
           const { names: more } = this.accessed(eff);
           for (const k of more) nameSet.add(k);
@@ -10829,7 +10869,7 @@ class Lowering {
       const eff = this.seenThrough(raw);
       if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] };
       const nameSet = new Set<string>(eff.names);
-      const guardedNames: { name: string; guard: Guard }[] = [];
+      const guardedNames: { name: string; guard: Guard }[] = [...(eff.named ?? [])];
       const { add: addWrite, all: writeMap } = this.gathering(nameSet, guardedNames);
       const guardSet = new Set<Guard>(), touched = this.touching(), texts = new Set<Guard>(eff.texts ? [eff.texts] : []);
       if (eff.paramCalls?.length && eff.paramFallback) guardSet.add(eff.paramFallback);
@@ -11060,7 +11100,7 @@ class Lowering {
     for (const g of met) for (const e of this.effects(g)) {
       if (e.any || (e.paramCalls?.length && !e.paramFallback)) return undefined;
       if (e.paramCalls?.length && e.paramFallback) gs.push(() => this.shared(g, e.paramFallback!));
-      names.push(...e.names);
+      names.push(...e.names, ...(e.named ?? []).map(({ name }) => name));
       if (e.writes) for (const w of e.writes) if (!w.freshInFn || w.freshGuards?.length) names.push(w.name);
       if (e.rare) for (const w of e.rare) rare.add(w);
       for (const cg of [...e.guards, ...(e.texts ? [e.texts] : [])]) gs.push(() => this.shared(g, cg));
@@ -11096,7 +11136,7 @@ class Lowering {
     for (const g of met) for (const e of this.effects(g)) {              // (which grows while it is gone through)
       const may = e.may?.classes ?? [];
       only &&= !e.any && !e.paramCalls?.length && !e.guards.length && !e.theirs && may.every((m) => m.calls !== undefined);
-      names.push(...e.names);
+      names.push(...e.names, ...(e.named ?? []).map(({ name }) => name));
       if (e.writes) for (const w of e.writes) if (!w.freshInFn || w.freshGuards?.length) names.push(w.name);
       for (const w of e.rare ?? []) rare.add(w);
       for (const c of [...e.calls.map((x) => x.fn), ...may.map((m) => m.calls)]) if (c !== undefined) met.add(c);
@@ -11498,7 +11538,7 @@ class Lowering {
         let f = this.expr(c.expression);
         const d = this.temp(e);
         const args = this.given(c);
-        if (this.libraryMode && this.classNamed(c.expression) === undefined) {
+        if (this.libraryMode && this.classNamed(c.expression) === undefined && !this.libraryPlaceNames.has(f)) {
           const [theirs, made, other] = [this.temp(e), this.temp(e), this.temp(e)], has = this.temp(e);
           this.emit(["assume", theirs, f, ["made", "typed"], true], e);
           this.emit(["assume", has, theirs, ["unsaid", MAKES], false], e);

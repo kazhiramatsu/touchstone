@@ -2536,7 +2536,17 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     end (`sayEvery`): of `string | number | … | { name: string } | …` those are left that may pass one of its paths, and what is not plain passes. A text or a number that
     the function compares with (`x === "admin"`) is a type of its own there, beside "another text". It works for a parameter of type `unknown[]`, `T[]` or `unknown`, for what stands under a name,
     and for lists of lists. That it came out as false says nothing: the list may have become one of the first kind since.
-  - The lists that the module has made itself go through whatever `every` says, so one that it gives out and that may come back as `unknown` is open where it does not
+  - A list that has just come out of `JSON.parse` is told apart too (2026-12-30, `everyOne`): the library makes two there, one that holds only elements that
+    the function may say yes to (`jsonEvery`), and one that holds any and has the name of what it lacks (`lacks`), as objects have. Which of the two a list is may be decided
+    afterwards. If `every` once says yes of it, take it for the first from the beginning: what it was made with and what is still there passes, for the elements are asked
+    with all that is ever put into them; what was there and is gone by then may be missing in the first, and that would be wrong. So nothing may have been stored between
+    `JSON.parse` and the test into the list, under the name it stands under, or into what the function looks at in turn (`fresh`, asked as in `again`). Behind such a store the
+    test says nothing: `if (!Array.isArray(v.a)) { const w = v; v.a = list; if (v.a.every(f) && v === w) … }` would be said never to run. If `every` says yes
+    of a list never, it is the second. Under a name the same makes objects of two ways (`v.items.every(isItem)`), at any depth, and a third where it is no such list; that something stands
+    there at all is a test of its own, because nothing says of a thing without `items` that it lacks one (`["prop", k, ["typeof", "undefined"]]`).
+    One function tells a list apart, the first that is found: what a second one says goes through. Lists that the program has made itself, a copy among them, go through as well.
+    `ofListed` in `tests/narrowed.ts` holds this to random functions.
+  - The other lists that the module has made itself go through whatever `every` says, so one that it gives out and that may come back as `unknown` is open where it does not
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
   - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and what a function that asks itself finds in the parts of parts say nothing yet.
