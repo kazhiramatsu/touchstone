@@ -1696,6 +1696,9 @@ library of five hundred lines ran out of room for telling its calls apart, and o
 - **It stops where there would be too many**: there is one for each choice of tests that somebody makes. After twelve tests one behind the other, or
   two where there are two thousand bases, values are gone through one by one as before (`divides`). Nobody is told of a base in which there is nothing.
 - **What callers' functions do is searched once** (`Apart.one`), not once for each place that calls them: it is said by their types alone.
+- **Where code from outside may put whatever it has, calls are not told apart** (`crowded`): `p.then(…)` of a promise that callers have had in hand
+  may be any function that the library has given out, and which one is called from where says nothing. For neverthrow that were 75,000 contexts.
+  Each of them is entered in a step of its own (`oneByOne`), so that not all are gone through again when there is one more.
 
 None of this is trusted. The certificate lists for each place all that can stand there, as it did, and the kernel goes through it: a whole that has been
 lost on the way is a certificate that it refuses. yallist has the same answer in a search of half a second, where the first way ran out of room after

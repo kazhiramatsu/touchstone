@@ -230,14 +230,13 @@ class Prover {
   /** Of a holder behind a test of what made a value the one in front of it. */
   private readonly sieved = new Map<Holder, Holder>();
   /** What a call does but for its `this`, for a context that code from outside runs: a step by itself, once for each of the
-   *  instructions; and how far such a step has been through what one thing has. (Whatever has gone out is called there with
-   *  whatever has: that is so many calls that each has to be looked at once.) */
+   *  instructions. (Whatever has gone out is called there with whatever has: that is so many calls that each has to be looked
+   *  at once.) */
   private rests: (() => void)[] = [];
   private readonly rested = new Pairs();
   /** The step for which it is done, where one goes through what another one has found; and which of those there are. */
   private asker = 0;
   private readonly accessed = new Keyed(3, 3);
-  private readonly through = new Map<number, Map<number, number>>();
   private readonly sites = new Map<string, number>();
   private readonly things: { f: number; n: number; depth: number }[] = [];
   private readonly siteOf = new Map<string, number>();
@@ -455,7 +454,7 @@ class Prover {
     }
     // (what is left to ask is what stands where, and how it came there)
     for (const t of this.passing) t.drop();
-    for (const m of [this.askedBy, this.refusals, this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.bornWaiters, this.copied, this.through]) m.clear();
+    for (const m of [this.askedBy, this.refusals, this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.bornWaiters, this.copied]) m.clear();
     this.throughBases = new Map();
     this.turns = [];
     this.rests = [];
@@ -1419,11 +1418,14 @@ class Prover {
     }
   }
   private accessAt(h: Holder, self: number, from: Holder | undefined, args: Args, d: number | undefined): void {
-    if (this.many(h) <= MANY) { for (const g of this.look(h)) this.enterFn(g, self, from, args, d); return; }
+    if (this.many(h) <= MANY) for (const g of this.look(h)) this.enterFn(g, self, from, args, d); else this.oneByOne(h, self, (g) => { this.enterFn(g, self, from, args, d); });
+  }
+  /** Does it for each that stands there or will, in a step of its own that does not begin anew where the instruction does. */
+  private oneByOne(h: Holder, self: number, does: (g: number) => void): void {
     const { now } = this, row = [now, h, self];
     if (this.accessed.find(row) !== 0) return;
     this.accessed.put(row);
-    this.wake(this.newStep(this.x, this.here, -this.rests.push(() => { for (const g of this.fresh(h)) { this.asker = now; this.enterFn(g, self, from, args, d); } })));
+    this.wake(this.newStep(this.x, this.here, -this.rests.push(() => { for (const g of this.fresh(h)) { this.asker = now; does(g); } })));
   }
   /** The same for any name of the kind. */
   private accessAny(of: "getters" | "setters", v: number, w: PKind, from: Holder | undefined, args: Args, d: number | undefined): void {
@@ -1497,8 +1499,9 @@ class Prover {
   /** Is the value there because it has gone out? Then everything else that has gone out is there too, and something from
    *  outside, and nothing is to be told of the one that is not so of each. (A test may have kept that away: `f.call(o)` asks
    *  first whether f is a function of the program's.) */
-  private outer(h: Holder | undefined, v: number): boolean {
-    if (!this.meets || h === undefined || !this.values.has(this.gone, v)) return false;
+  private outer(h: Holder | undefined, v: number): boolean { return this.meets && h !== undefined && this.values.has(this.gone, v) && this.fromOutside(h); }
+  /** May something from outside be there? */
+  private fromOutside(h: Holder): boolean {
     const front = this.sieved.get(h);
     return this.holds(h, this.outside[0]!) || (front !== undefined && this.holds(front, this.outside[0]!));
   }
@@ -1515,6 +1518,8 @@ class Prover {
     if (known !== 0) return this.enters.of[known * ENTER + ENTERED]!;
     // (the kernel needs to be told of no call that enters this one)
     const theirs = this.outer(at, found) || (n === null ? this.meets && this.values.has(this.gone, self) : x === 0 && this.f === 0 && this.theirs.has(n)), there = this.outers.get(f * APIECE + e);
+    // (where code from outside may put whatever it has, many stand together, and it says nothing which of them is called from where)
+    const crowded = !theirs && at !== undefined && at !== from && this.many(at) > MANY && this.fromOutside(at);
     if (theirs && there !== undefined && !this.builds.has(f)) return there;
     const made = a[0] === "inst" ? a[2] : a[0] === "obj" ? a[1] : undefined, object = made === undefined || this.aloof.has(f) || this.outer(from, self) ? undefined : whole;
     const call = n === null ? "a conversion" : `${this.f} ${n}`, chooses = this.apart.fns.get(f) === "calls", open = this.way.typed && chooses;
@@ -1526,7 +1531,7 @@ class Prover {
       const rough = object === undefined ? call : `of ${object}`, full = `${rough}, ${call} in ${this.ctxs[x]!.told}`;
       const key = (told: string): string => `${f} ${e} ${told}`, room = (told: string, many: number[]): boolean => this.ctxOf.has(key(told)) || many[f]! < this.calls[f]!;
       // (what a promise's `then` gives depends on the function too, which is the call's, and a union on the other set)
-      const told = theirs ? `by the outside${this.builds.has(f) && a[0] === "inst" ? `, as class ${a[1]}` : ""}` : this.apart.one?.has(f) ? "" : this.library.has(f) ? (SITED.has(this.p.fns[f]!.name) ? `${rough}, ${call}` : rough) : this.way.typed && object !== undefined && this.apart.fns.get(f) === "object" ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
+      const told = theirs || crowded ? `by the outside${this.builds.has(f) && a[0] === "inst" ? `, as class ${a[1]}` : ""}` : this.apart.one?.has(f) ? "" : this.library.has(f) ? (SITED.has(this.p.fns[f]!.name) ? `${rough}, ${call}` : rough) : this.way.typed && object !== undefined && this.apart.fns.get(f) === "object" ? rough : room(full, this.full) ? full : room(rough, this.rough) ? rough : this.builds.has(f) && a[0] === "inst" ? `as class ${a[1]}` : "";
       y = this.ctxOf.get(key(told));
       if (y === undefined) {
         // (what a method with a type parameter calls is told by where it has been called, and not by its object alone)
@@ -1977,17 +1982,12 @@ class Prover {
   /** (`own`: only what it has itself there. What it has from the library is written out) */
   private invokeOf(v: number, n: number | null, k: string, args: Args, d: number | undefined, from: Holder | undefined, self: number, own = false): void {
     const a = this.vals[v]!;
-    // (what is called may put something there: it is called as well)
-    const outer = this.outer(from, self), key = self * APIECE;
     const each = (h: Holder): void => {
-      const been = outer ? this.through.get(this.now) ?? new Map<number, number>() : undefined;
-      if (been) this.through.set(this.now, been);
-      this.looks += this.many(h) + 1;
-      if (this.any(h)) for (const l of [h, ...this.wholes.all(h).map((b) => this.bases[b]!)]) for (let i = been?.get(key + l) ?? 0; i < this.values.count(l); i++) {
-        been?.set(key + l, i + 1);
-        const g = this.values.at(l, i), b = this.vals[g]!;
-        if (b[0] === "fn") this.enter(n, b[1], b[2], self, from, args, d, ...(this.outer(h, g) ? [h, g] : [])); else if (this.t.callsLibrary(b)) this.handed(b, self, from, args, d);
-      }
+      const call = (g: number): void => {
+        const b = this.vals[g]!;
+        if (b[0] === "fn") this.enter(n, b[1], b[2], self, from, args, d, ...(this.fromOutside(h) ? [h, g] : [])); else if (this.t.callsLibrary(b)) this.handed(b, self, from, args, d);
+      };
+      if (this.many(h) <= MANY) for (const g of this.look(h)) call(g); else this.oneByOne(h, self, call);
     };
     for (const h of [...this.held(v, k), ...this.inherited(v, k)]) each(h);
     if (own) return;
