@@ -3229,6 +3229,19 @@ theorem takesAny_length {a : AVal} {v : Value} {S : List AVal} (h : takesAny c a
   simp only [takesAny, Bool.and_eq_true] at h
   exact coercible_in h.2 hv
 
+theorem underAny_in {a : AVal} {S : List AVal} {v : Value} {w : PKind} {k : Key} {but : List Key} (hne : a.sort.isArr = false)
+    (hbut : k ∉ but) (hw : maySpell w k = true) (hl : Followed k) (hv : In c S v) (h : underAny c a S w but = true) :
+    In c (c.fieldOf a k) v := by
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  case inr => exact othersOk_in hne (fun _ => hl) h hbut hv
+  obtain ⟨b, hbm, hbn⟩ := hv.sub h
+  rcases List.mem_append.mp hbm with hbm | hbm
+  · exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun _ => hl) ⟨b, hbm, hbn⟩
+  · split at hbm
+    · rename_i hk
+      exact in_numbered hne (by rcases hk with hk | hk | hk <;> subst hk <;> simpa [maySpell] using hw) ⟨b, hbm, hbn⟩
+    · cases hbm
+
 theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key}
     (hbut : k ∉ but) (hn : Names c a o) (hw : maySpell w k = true) (hl : Followed k) (hv : In c (c.seen p x s) v)
     (hf : storeOf p o.sort k = .field ∨ storeOf p o.sort k = .accessor) (h : storeAnyOk p c x n a w s but = true) :
@@ -3261,16 +3274,7 @@ theorem storeAny_there {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} 
     · cases hs : o.sort <;> rw [hs] at ht hf <;> simp [VSort.isTyped, storeOf] at ht hf
       rcases hf with hf | hf <;> split at hf <;> cases hf
   simp only [storeAnyOk, hb, ite_true, Bool.and_eq_true] at h
-  have hne : a.sort.isArr = false := by simpa using ha
-  rcases Bool.or_eq_true _ _ ▸ h.2 with h | h
-  case inr => exact othersOk_in hne (fun _ => hl) h hbut hv
-  obtain ⟨b, hbm, hbn⟩ := hv.sub h
-  rcases List.mem_append.mp hbm with hbm | hbm
-  · exact in_elems (fun ha => by rw [hne] at ha; cases ha) (fun _ => hl) ⟨b, hbm, hbn⟩
-  · split at hbm
-    · rename_i hk
-      exact in_numbered hne (by rcases hk with hk | hk | hk <;> subst hk <;> simpa [maySpell] using hw) ⟨b, hbm, hbn⟩
-    · cases hbm
+  exact underAny_in (by simpa using ha) hbut hw hl hv h.2
 
 /-- Only of two can one be a text that the other is added to. -/
 theorem counts_other {x : Ctx} {args : List PlaceId} {plus : Bool} {v : PlaceId → Value} (h : plus = true → ∀ l r, args ≠ [l, r])
@@ -3402,7 +3406,7 @@ theorem storeAny_out {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k
     exact hv.sub h.1
 
 theorem storeAny_typedField {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key} 
-    (hbut : k ∉ but) (hn : Names c a o)
+    (hbut : k ∉ but) (hn : Names c a o) (hw : maySpell w k = true)
     (hl : Followed k) (hv : In c (c.seen p x s) v) (hf : storeOf p o.sort k = .typedStore)
     (h : storeAnyOk p c x n a w s but = true) : Covered p c (field o k v) := by
   have ht := store_typed hf
@@ -3412,7 +3416,7 @@ theorem storeAny_typedField {x : Ctx} {n : Nat} {a : AVal} {o v : Value} {w : PK
   rw [← hn.sort] at ht
   cases hs : a.sort <;> rw [hs] at ht <;> simp only [VSort.isTyped, Bool.false_eq_true] at ht
   simp only [storeAnyOk, hs, VSort.bag, Bool.false_eq_true, ite_false, Bool.and_eq_true] at h
-  exact othersOk_in (by rw [hs]; rfl) (fun _ => hl) h.2 hbut hv
+  exact underAny_in (by rw [hs]; rfl) hbut hw hl hv h.2
 
 theorem storeAny_known {x : Ctx} {n : Nat} {a : AVal} {o : Value} {w : PKind} {k : Key} {s : PlaceId} {but : List Key} (hn : Names c a o)
     (hk : maySpell w k = true) (hf : Followed k) (h : storeAnyOk p c x n a w s but = true) :
@@ -5415,7 +5419,7 @@ theorem covered {p : Program} {c : Cert} (hc : check p c = true) {φ : Fact} (h 
       simp only [List.all_eq_true, Bool.and_eq_true] at h
       exact (storeOk_typedField hnb (see ihr ihs) hf (h _ (keys_spell hnj hks hsp)).1)
     · rename_i hks
-      exact (storeAny_typedField hbut hnb (any_spells hnj hks hsp).2 (see ihr ihs) hf h)
+      exact (storeAny_typedField hbut hnb (any_spells hnj hks hsp).1 (any_spells hnj hks hsp).2 (see ihr ihs) hf h)
   | setIndexFlat _ hin _ _ _ hx hsp hf hw ihr iho ihi ihs =>
     have := hi ihr hin
     simp only [instrOk, List.all_eq_true] at this

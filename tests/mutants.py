@@ -375,7 +375,7 @@ MUTANTS = [
     ("what an accessor of a literal is given is asked for nothing", L, "this.goalOf(placed && !p.type ? placed : this.typeOf(p))", "this.goalOf(this.typeOf(p))"),
     ('what an object is given by an accessor of its type is asked for nothing', L, 'const goal = this.goalOf(this.typeOf(t));\n    if (goal === undefined || (there', 'const goal = d && ts.isAccessor(d) ? undefined : this.goalOf(this.typeOf(t));\n    if (goal === undefined || (there'),
     ("a property of a name that nobody knows is undefined", P, "if (w === \"str\") for (const b of all) this.flow(this.anything(b), to);", "if (w === \"str\") this.put(to, this.flat[0]!);"),
-    ('what is stored under a name that nobody knows is nowhere', P, '    into(() => (w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED)));\n', ''),
+    ('what is stored under a name that nobody knows is nowhere', P, '    into(named);\n', ''),
     ('an object as a name is asked for nothing', P, 'this.asks(x, this.to(i[3]));', ''),
     ('what is deleted by an object is not asked for its name', L, 'else this.coerce(by!, o);', 'else by!;'),
     ("a function forgets what is stored under a number", T, 'case "cls": case "fn": case "shared": case "typed": return "key";', 'case "cls": case "shared": case "typed": return "key"; case "fn": return "plain";'),
@@ -4418,6 +4418,8 @@ MUTANTS = [
     ('`for await` goes through any list where callers hand it over', B, '  o.emit(["elem", y, ofLists(o, others)]);', '  o.emit(["elem", y, others]);'),
     ('what a spread goes through may be any list where callers hand it over', L, '["spread", d, ofLists(this.out(x), o), 0, index]', '["spread", d, o, 0, index]'),
     ('`yield*` goes through any list where callers hand it over', L, 'o.emit(["elem", each, ofLists(o, from)]);', 'o.emit(["elem", each, from]);'),
+    ("what is stored in a caller's thing under a number stands under any name", P, 'this.stored); into(named); return; }', 'this.stored); into(() => this.anyOf(v)); return; }'),
+    ('what is stored under a text stands under the names of numbers', P, 'this.fieldOf(v, NUMBERED) : this.anyOf(v));\n    if (a[0] === "typed")', 'this.fieldOf(v, NUMBERED) : this.fieldOf(v, NUMBERED));\n    if (a[0] === "typed")'),
 ]
 
 

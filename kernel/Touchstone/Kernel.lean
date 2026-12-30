@@ -911,6 +911,10 @@ def takesAny (c : Cert) (a : AVal) (S : List AVal) : Bool :=
 def othersOk (c : Cert) (t : AVal) (S : List AVal) (ks : List Key) : Bool :=
   sub S (c.elemsOf t) || t.sort.keepsOthers && sub S (c.othersOf t) && (c.apartOf t).all fun k => ks.contains k || sub S (c.fieldOf t k)
 
+/-- The object may have these under such a name: a number's, or any but the ones listed. -/
+def underAny (c : Cert) (a : AVal) (S : List AVal) (w : PKind) (but : List Key) : Bool :=
+  sub S (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else []) || othersOk c a S but
+
 /-- It stores under such a name: what it stores is among all that may stand under any, so of those that are listed it is only asked
 whether anybody knows what a store under them does. -/
 def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKind) (s : PlaceId) (but : List Key) : Bool :=
@@ -922,12 +926,12 @@ def storeAnyOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (a : AVal) (w : PKin
       | _ => true) &&
     (namesOf p c a).all (fun k => !maySpell w k || storeOf p a.sort k != .unknown) &&
     (a :: found p c a).all (fun b => callsAny p c x n (settersOf p c) a b w ⟨[s], none⟩ none) &&
-    (sub (c.seen p x s) (c.elemsOf a ++ if w = .num ∨ w = .big ∨ w = .sym then c.numberedOf a else []) || othersOk c a (c.seen p x s) but)
+    underAny c a (c.seen p x s) w but
   else match a.sort with
     | .undef | .null | .prim _ => true
     | .nums => sub (c.seen p x s) flatVals && (!maySpell w "parent" || sub (c.seen p x s) (c.fieldOf a "parent"))
     | .outside => sub (c.seen p x s) (c.outs p)
-    | .typed _ => sub (c.seen p x s) (c.outsAt p p.given) && othersOk c a (c.seen p x s) but
+    | .typed _ => sub (c.seen p x s) (c.outsAt p p.given) && underAny c a (c.seen p x s) w but
     | .arr _ _ => takesAny c a (c.seen p x s) && (c.deletedOf a).contains none
     | _ => false
 

@@ -1689,12 +1689,13 @@ class Prover {
     if (a[0] === "outside") { this.goes(this.to(s)); return; }
     // (what is stored under every name but some is kept as that, where these say what the thing has)
     const into = (all: () => Holder): void => { if (but.length && (a[0] === "obj" || a[0] === "inst" || a[0] === "typed") && w === "str") for (const to of this.othersOf(v, new Set(but))) this.flow(this.to(s), to); else this.flow(this.to(s), all()); };
-    if (a[0] === "typed") { this.goes(this.to(s), this.stored); into(() => this.anyOf(v)); return; }
+    const named = (): Holder => (w === "num" || w === "big" || w === "sym" ? this.fieldOf(v, NUMBERED) : this.anyOf(v));
+    if (a[0] === "typed") { this.goes(this.to(s), this.stored); into(named); return; }
     if (a[0] === "arr") { this.markDeleted(v, null); this.takesAny(v, this.to(s)); return; }
     if (!bag(a)) { if (!noThing(a)) gap(); return; }
     if (!this.t.definesAny(a) || (a[0] === "cls" && this.p.classes[a[1]]!.outside) || this.special(v, w).some((k) => this.t.store(a, k) === "unknown")) gap();
     this.accessAny("setters", v, w, from, [[s]], undefined);
-    into(() => (w === "str" ? this.anyOf(v) : this.fieldOf(v, NUMBERED)));
+    into(named);
   }
   /** An array takes it under a text of which nobody knows more: an element's name, its length, or another. */
   private takesAny(v: number, h: Holder): void { this.flow(h, this.elemsOf(v)); this.flow(h, this.fieldOf(v, ANY_NAME)); this.flow(h, this.fieldOf(v, TAKEN)); this.coerce(h); }

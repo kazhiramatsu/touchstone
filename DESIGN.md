@@ -2583,6 +2583,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   - A symbol that the program makes by `Symbol(...)` or `Symbol.for("...")` is not the one under which Node asks, nor one of the language's (`ofItsOwn`, `symbolMade`).
   - Not followed: callers who show something by `inspect(x, { depth: null })` give null to a function that says `depth: number`, as Node's own types do. That is taken to be against the types.
   - Each class with a `static [Symbol.hasInstance]` is asked about everything that callers have, not only about its instances: no test of the kernel's says whose instance something is where the class answers itself.
+- **What is stored in a caller's thing under a number (2026-12-30, `underAny` in the kernel, `storeAny` in `src/prove.ts`).** `xs[i] = xs[j]` in a caller's `any[]` had no rule, and in a `T[]` it opened all that
+  callers have: the store counted as one under any name, `indexOf` and `Symbol.iterator` among them. It now stands under the names of numbers alone, as it already did in what the program has made itself. A symbol and a
+  bigint count as numbers here, and a text may still be any name.
 - **When an assignment stores (2026-12-30).** `if (from.a !== undefined) to.a = from.a.trim();` was open where the two may be one object, for the store was taken to happen where its target stands, in
   front of what is read. It happens when the rest has been worked out (`effect` in `src/lower.ts`), and what a pattern stores when that has been read which it takes apart (`runsBehind`). What a loop does with an iterator
   it does before a round and when it is left: `for (const v of m.values()) if (v.n !== undefined) return v.n;` was open, because `next` of a caller's iterator was taken to run between the two. `ofCopied` in
