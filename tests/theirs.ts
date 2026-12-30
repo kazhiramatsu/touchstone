@@ -253,6 +253,8 @@ class Module {
 
 class Importer {
   private readonly pool = new Map<string, unknown[]>();
+  /** The lists that they have made themselves. They take nothing out of any other. */
+  private readonly own = new WeakSet<unknown[]>();
   private steps = 0;
   private readonly r: Random;
   private readonly classes: readonly Class[];
@@ -277,7 +279,7 @@ class Importer {
       case "either": return r.below(2) ? { t: "k", k: of(t[1]) } : { t: "l", l: of(t[2]) };
       case "of": return of(plain(t));
       case "both": return { ...of(t[1]) as object, ...of(t[2]) as object };
-      case "arr": return Array.from({ length: depth > 5 ? 0 : r.below(3) }, () => of(t[1]));
+      case "arr": { const xs = Array.from({ length: depth > 5 ? 0 : r.below(3) }, () => of(t[1])); this.own.add(xs); return xs; }
       case "pair": return [of(t[1]), of(t[2])];
       case "some": return [of(t[1]), ...Array.from({ length: depth > 5 ? 0 : r.below(3) }, () => of(t[2]))];
       case "any": return depth > 5 ? {} : { [r.pick(["s", "k"])]: of(t[1]) };
@@ -321,7 +323,7 @@ class Importer {
       case "pair": this.member(x as Record<string, unknown>, "0", t[1], "", depth); this.member(x as Record<string, unknown>, "1", t[2], "", depth); return;
       case "some": { const [, ...others] = x as unknown[]; this.member(x as Record<string, unknown>, "0", t[1], "", depth); for (const y of others) this.use(t[2], y, depth + 1); if (r.below(2)) (x as unknown[]).push(this.value(t[2])); if (r.below(2)) (x as unknown[])[1] = this.value(t[2]); return; }
       case "any": for (const y of Object.values(x as object)) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Record<string, unknown>)["s"] = this.value(t[1]); return;
-      case "arr": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); if (r.below(4) === 0) (x as unknown[]).pop(); if (r.below(2)) (x as unknown[]).push(this.value(t[1])); if (r.below(3) === 0) (x as unknown[])[0] = this.value(t[1]); return;
+      case "arr": for (const y of [...x as unknown[]]) this.use(t[1], y, depth + 1); if (r.below(4) === 0 && this.own.has(x as unknown[])) (x as unknown[]).pop(); if (r.below(2)) (x as unknown[]).push(this.value(t[1])); if (r.below(3) === 0) (x as unknown[])[0] = this.value(t[1]); return;
       case "map": for (const y of [...(x as Map<string, unknown>).values()]) this.use(t[1], y, depth + 1); if (r.below(2)) (x as Map<string, unknown>).set("s", this.value(t[1])); return;
       case "set": for (const y of [...x as Set<unknown>]) this.use(t[1], y, depth + 1); if (r.below(2)) { (x as Set<unknown>).clear(); (x as Set<unknown>).add(this.value(t[1])); } return;
       case "same": { const u = r.pick<Ty>([["A"], ["number"], ["arr", ["A"]]]), y = this.value(u); this.use(u, (x as (x: unknown, f: (y: unknown) => number) => unknown)(y, (z) => { this.use(u, z, depth + 1); return 1; }), depth + 1); return; }

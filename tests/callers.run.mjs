@@ -68,6 +68,8 @@ globalThis.$E = (f, takes) => {
 // ----- what the callers have -----
 
 class None extends Error { }
+/** The lists that they have made themselves. They take nothing out of any other. */
+const own = new WeakSet();
 /** A value of the type. (Without an end to the type, one that lets the value be left out.) */
 function value(t, depth = 0) {
   const s = types[t];
@@ -92,7 +94,7 @@ function value(t, depth = 0) {
     case "big": return BigInt(s[1]);
     case "union": { const us = [...s[1]]; for (;;) { const i = below(us.length); try { return value(us[i], depth + 1); } catch (e) { if (!(e instanceof None) || us.length === 1) throw e; us.splice(i, 1); } } }
     case "inter": if (s[1].length === 1) return value(s[1][0], depth + 1); throw new None();
-    case "arr": return depth > 5 ? [] : Array.from({ length: below(4) }, () => value(s[1], depth + 1));
+    case "arr": { const xs = depth > 5 ? [] : Array.from({ length: below(4) }, () => value(s[1], depth + 1)); own.add(xs); return xs; }
     case "tuple": return [...s[1].slice(0, s[3] + below(s[1].length - s[3] + 1)).map((u) => value(u, depth + 1)), ...(s[2] !== null && depth < 5 ? Array.from({ length: below(3) }, () => value(s[2], depth + 1)) : [])];
     case "lib": {
       const name = s[1].replace("Readonly", ""), some = (f) => (depth > 5 ? [] : Array.from({ length: below(3) }, f));
@@ -149,7 +151,7 @@ function use(v, t, depth = 0) {
   switch (s[0]) {
     case "union": for (const u of s[1]) if (!amiss(v, u)) { use(v, u, depth + 1); return; } return;
     case "inter": for (const u of s[1]) use(v, u, depth + 1); return;
-    case "arr": if (Array.isArray(v)) { v.slice(0, 3).forEach((x) => use(x, s[1], depth + 1)); if (chance(0.2)) attempt(() => v.push(value(s[1]))); if (chance(0.2)) attempt(() => v.pop()); } return;
+    case "arr": if (Array.isArray(v)) { v.slice(0, 3).forEach((x) => use(x, s[1], depth + 1)); if (chance(0.2)) attempt(() => v.push(value(s[1]))); if (chance(0.2) && own.has(v)) attempt(() => v.pop()); } return;
     case "tuple": if (Array.isArray(v)) v.slice(0, s[1].length).forEach((x, i) => use(x, s[1][i], depth + 1)); return;
     case "lib":
       if (s[1] === "Promise" && v instanceof Promise) v.then((x) => use(x, s[2][0], depth + 1), () => { });

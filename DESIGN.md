@@ -1796,6 +1796,14 @@ end, and `xs.length = 0` leave no hole. The strangers promise the same in turn: 
 For the reads this means that a stranger's list has what its type says up to its end: `xs[i]` is an element where the bound is known to
 hold, as it is for the module's own arrays (what whoever calls the module may do in between is looked for in the same way), and `t[0]` is
 the first of a tuple. Which of the values that stand there are such lists the test `isa` tells, by their types.
+**What the module has given is left whole** (2026-12-30). That strangers take things out of the module's lists (above), and delete from its
+dictionaries, made `kept[0]!` open in every module that gives a list out, though hardly any program does it. So it is one more thing that the
+strangers promise, and the report and the README say so. It is stronger than the types: TypeScript lets anybody `pop` from a `string[]`. Whether
+it asks too much is to be seen with the modules that many use; if so, it goes again. What stays as it was:
+- the module may itself take something out of what they hand on, by whatever type (`f<T>(xs: T[])` gets their `string[]`), and that may be its
+  own (`theirsDoneTo` in `src/lower.ts`). Where it does so anywhere, all that it has given out may be shorter;
+- what they have made themselves they may make shorter whenever code of theirs runs;
+- they may delete a property that may be missing by its type, and take things out of a `Map` or a `Set`: `get` says already that there may be nothing.
 **Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
 takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
 "proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names

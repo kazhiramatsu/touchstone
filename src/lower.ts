@@ -1995,8 +1995,12 @@ class Lowering {
       if (this.checker.isArrayType(t)) {
         lists();
         taken(args[0]!, (v, o) => this.emit(["elem", v, ofIt(o)], node));
-        // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they leave no hole is taken for granted: `KEPT`)
-        if (name === "Array") { this.emit(["putElem", ours, theirs(args[0]!, node)], node); this.emit(["shrink", ours], node); }
+        // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they do not use them on what they have got from here, and
+        //  leave no hole, is taken for granted: `KEPT`. But what they hand on to the program may be made shorter there, by whatever type it says)
+        if (name === "Array") {
+          this.emit(["putElem", ours, theirs(args[0]!, node)], node);
+          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);
+        }
         else alikeIn((from, to) => { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); });
         return;
       }
@@ -2062,8 +2066,8 @@ class Lowering {
           for (const from of this.losing(has, t, node, [PUT])) { const v = d(); this.emit(["values", v, from], node); this.emit(["setIndex", only(stores, ["there", from]), k, v], node); }
           for (const from of this.losing(has, t, node, [LOST])) cut(only(stores, ["there", from]));
         }
-        // (they may delete whatever is there under such a name)
-        if (!isReadonly) cut(stores);
+        // (what is there under such a name they leave there: `KEPT`. The program may delete it of what they hand on)
+        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));
         if (!isReadonly && optional) this.emit(["setIndex", stores, k, this.undef(node)], node);
       }
       // (a field of a class is asked for where an instance is made. Of one that they have made it is asked here what the program puts there)
@@ -2290,22 +2294,33 @@ class Lowering {
     this.emit(["assume", others, d, ["inst", promises], false], node);
     return others;
   }
+  /** All that the program does this to, in one place; none where it does so nowhere. */
+  private doneTo(k: string | null): number | undefined {
+    const by = this.takings.get(k), known = this.takenAt.get(k);
+    if (!by || known !== undefined) return known;
+    const to = this.place("", "value", this.file, undefined, 0);
+    this.takenAt.set(k, to);
+    for (const [f, o] of by) this.writing(f, () => this.emit(["copy", to, o], this.places[o]!.node));
+    return to;
+  }
   /** Those of what stands there, by the type, from which the program deletes what is under one of the names (null: one that it has worked out), or to which it does what these stand for. */
   private losing(q: number, t: ts.Type, node: ts.Node, names: readonly (string | null)[]): number[] {
     return names.flatMap((k) => {
-      const by = this.takings.get(k);
-      if (!by) return [];
-      let all = this.takenAt.get(k);
-      if (all === undefined) {
-        const to = all = this.place("", "value", this.file, undefined, 0);
-        this.takenAt.set(k, to);
-        for (const [f, o] of by) this.writing(f, () => this.emit(["copy", to, o], this.places[o]!.node));
-      }
+      const all = this.doneTo(k);
+      if (all === undefined) return [];
       // (what they hand over by one type they hand over by no other)
       const d = this.temp(node);
       this.emit(["assume", d, q, ["same", this.ofItsType(all, t, node)], true], node);
       return [d];
     });
+  }
+  /** Whatever callers have handed over, by any type, to which the program does what this stands for: `f<T>(xs: T[])` gets their `string[]` too. */
+  private theirsDoneTo(what: string, node: ts.Node): number[] {
+    const all = this.doneTo(what);
+    if (all === undefined) return [];
+    const d = this.temp(node);
+    this.emit(["assume", d, all, ["made", "typed"], true], node);
+    return [d];
   }
   /** What the type gives arguments to, as `Box<A>` does. (`Record<string, A>` is what comes of it, and has none itself.) */
   private instantiated(t: ts.Type): ts.Type | undefined { return t.flags & ts.TypeFlags.Object && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? (t as ts.TypeReference).target : undefined; }

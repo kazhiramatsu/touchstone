@@ -154,7 +154,8 @@ module exports to be called from outside, as its types allow: functions and cons
 are read and stored, classes are extended, and the functions that are handed in give what their types say.
 
 The proof then rests on a few things more, and the report says so: that whoever calls it keeps to its types, that they put nothing in
-place of a method that an object has, that nobody hands over, or gives back, one object under two types that do not agree, that what
+place of a method that an object has, that they take nothing out of an array or a dictionary that the module has given them (`pop`,
+`delete`; TypeScript would let them), that nobody hands over, or gives back, one object under two types that do not agree, that what
 they hand over neither changes nor calls back by being read or made a text, that it has itself what its type says, and does not inherit it
 (`{ ...o }` would leave that out), that it is no function, no array and nothing of the library's where the type tells of none (`{ a: number }` is none), and that
 a `Map` or a `Promise` is one of the library's own. Where the module looks into something that they hand over or give back as `unknown`

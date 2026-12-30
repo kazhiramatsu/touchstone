@@ -1643,7 +1643,7 @@ MUTANTS = [
     ('a function of theirs gives nothing', 'src/lower.ts', '            o.emit(["copy", fn.ret, theirs(g.getReturnType(), node)]);\n', ''),
     ('who extends a class has no methods of their own', L, '          this.emit(["set", below, k, theirs(this.checker.getTypeOfSymbolAtLocation(p, node), node, true)], node);\n', ''),
     ('whoever imports it stores nothing in a field', L, 'if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration))))', 'if (setter)'),
-    ('whoever imports it puts nothing into an array', L, '{ this.emit(["putElem", ours, theirs(args[0]!, node)], node); this.emit(["shrink"', '{ this.emit(["shrink"'),
+    ('whoever imports it puts nothing into an array', L, '          this.emit(["putElem", ours, theirs(args[0]!, node)], node);\n          for (const from', '          for (const from'),
     ('what a module gives to whoever imports it is not asked', L, '      if (goal !== undefined) this.emit(["copy", asked((name ?', '      if (goal === -1) this.emit(["copy", asked((name ?'),
     ('what is protected nobody gets at', 'src/lower.ts', 'd !== undefined && modified(d, K.PrivateKeyword);', 'd !== undefined && (modified(d, K.PrivateKeyword) || modified(d, K.ProtectedKeyword));'),
     ('what is asked for less than its type says is proved', 'src/check.ts', '&& lowered.whole.has(tid) && !wholly.has(id) ?', '&& false ?'),
@@ -2675,7 +2675,6 @@ MUTANTS = [
     ('an array of numbers is an instance of any of the classes', L, 'truth ? either : both, first!)));', 'truth ? either : either, first!)));'),
     ('no array of numbers is an instance', L, 'both(truth ? either(is, one(x, ["made", "numbers"], true)) : is,', 'both(is,'),
     ('only an array of numbers is an instance of its class', L, 'either(one(x, ["made", "numbers"], false), more.reduce(', 'both(one(x, ["made", "numbers"], true), more.reduce('),
-    ('callers take nothing out of an array', L, ' this.emit(["shrink", ours], node); }', ' }'),
     ("a store behind the end of a caller's list leaves no hole", L, '      case "setIndex": if (!i[4]) left(i[1], i[2]); return i;', '      case "setIndex": return i;'),
     ("a store within a caller's list leaves a hole", L, '      case "setIndex": if (!i[4]) left(i[1], i[2]); return i;', '      case "setIndex": left(i[1], i[2]); return i;'),
     ("what is deleted from a caller's list leaves no hole", L, '      case "delete": if (i[2] === null || namesElement(i[2])) left(i[1]); return i;', '      case "delete": return i;'),
@@ -4290,7 +4289,6 @@ MUTANTS = [
     ('what the module puts into a pair that they only read is not in its own', L, 'if (fixed) alikeIn((from, to) => {', 'if (false) alikeIn((from, to) => {'),
     ('what the module puts into a dictionary that they only read is not in its own', L, 'for (const from of this.losing(has, t, node, [PUT]))', 'if (false) for (const from of this.losing(has, t, node, [PUT]))'),
     ('what the module deletes of a dictionary that they only read its own still has', L, 'for (const from of this.losing(has, t, node, [LOST]))', 'if (false) for (const from of this.losing(has, t, node, [LOST]))'),
-    ('callers delete nothing from a dictionary', L, 'if (!isReadonly) cut(stores);', ''),
     ('callers delete nothing that may be missing', L, 'if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags', 'if (false && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags'),
     ('callers delete what a type says is there', L, '((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(', '(true || this.checker.isTypeAssignableTo('),
     ('what is deleted from an object with nothing above it may be found above it', L, 'if (this.bares && i[0] === "delete" && i[2] === null) {', 'if (false) {'),
@@ -4420,6 +4418,12 @@ MUTANTS = [
     ('`yield*` goes through any list where callers hand it over', L, 'o.emit(["elem", each, ofLists(o, from)]);', 'o.emit(["elem", each, from]);'),
     ("what is stored in a caller's thing under a number stands under any name", P, 'this.stored); into(named); return; }', 'this.stored); into(() => this.anyOf(v)); return; }'),
     ('what is stored under a text stands under the names of numbers', P, 'this.fieldOf(v, NUMBERED) : this.anyOf(v));\n    if (a[0] === "typed")', 'this.fieldOf(v, NUMBERED) : this.fieldOf(v, NUMBERED));\n    if (a[0] === "typed")'),
+    ('what the program takes out of a list that callers hand on is out of none of its own', L, '          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);\n', ''),
+    ('a list that callers hand on by another type is another', L, '          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);\n', '          for (const from of this.losing(has, t, node, [CUT])) this.emit(["shrink", only(stores, ["there", from])], node);\n'),
+    ('callers take out of a list what they like', L, '          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);\n', '          this.emit(["shrink", ours], node);\n'),
+    ('what the program deletes from a dictionary that callers hand on is in none of its own', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', ''),
+    ('a dictionary that callers hand on by another type is another', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', '        if (!isReadonly) for (const from of this.losing(has, t, node, [LOST])) cut(only(stores, ["there", from]));\n'),
+    ('callers delete from a dictionary what they like', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', '        if (!isReadonly) cut(stores);\n'),
 ]
 
 
