@@ -851,8 +851,8 @@ export function mayEq(a: AVal, b: AVal, truth: boolean): boolean {
   if (pa || pb || a[0] === "undef" || b[0] === "undef" || a[0] === "null" || b[0] === "null") return !truth;
   return true;
 }
-const isLiteral = (a: AVal): boolean => a[0] === "obj" || a[0] === "arr";
-const isMade = (a: AVal): boolean => isLiteral(a) || a[0] === "inst" || a[0] === "cls" || a[0] === "fn";
+export const isLiteral = (a: AVal): boolean => a[0] === "obj" || a[0] === "arr";
+export const isMade = (a: AVal): boolean => isLiteral(a) || a[0] === "inst" || a[0] === "cls" || a[0] === "fn";
 /** The same where an object or an array that the program has made is no other one, no instance, no class and no function. */
 export const maySame = (a: AVal, b: AVal, truth: boolean): boolean =>
   mayEq(a, b, truth) && (!truth || !(isLiteral(a) && isMade(b) || isMade(a) && isLiteral(b)) || (a.length === b.length && a.every((x, i) => x === b[i])));

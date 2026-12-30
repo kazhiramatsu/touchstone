@@ -221,6 +221,8 @@ const REBASED = 32;
 /** So many names at most are asked for one by one, where the type does not say which there are. */
 const MANY_NAMES = 24;
 /** What an error has itself, and no copy of it: these are not counted. */
+/** Is that a class's type or an interface, or one of those with type arguments? What there is to know of one is what these are: the rest is said where it is declared. */
+const isNamedType = (t: ts.Type): boolean => t.isClassOrInterface() || (((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0 && (t as ts.TypeReference).target.isClassOrInterface());
 const MANY_TYPES = 200;
 const uncounted: ReadonlySet<string> = new Set(["message", "stack", "cause", "errors"]);
 const sizeOf = (ps: readonly Path[]): number => ps.reduce((n, p) => n + p.length + 1, 0);
@@ -5154,7 +5156,7 @@ class Lowering {
     const met = new Set([t]), typed = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.file);
     const signed = (g: ts.Signature): ts.Type[] => { for (const u of g.typeParameters ?? []) bound.add(u); return [g.getReturnType(), ...g.getParameters().map(typed)]; };
     const inside = (u: ts.Type): readonly ts.Type[] => u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
-      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() || closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
+      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(isNamedType(u) || closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
       : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : [];
     for (let some: readonly ts.Type[] = [t], deep = 0; some.length && deep < 7; deep++) {
       if (some.some(is)) return true;

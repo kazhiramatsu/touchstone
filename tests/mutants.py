@@ -4709,6 +4709,9 @@ MUTANTS = [
     ('what is in a list that is cloned is taken for the list', B, '  cloned(within, copies);', '  cloned(all, copies);'),
     ('a clone has what an instance finds in its class', L, '!p.declarations?.some((d) => ts.isClassLike(d.parent) || this.ofLibrary(d))', '!p.declarations?.some((d) => ts.isParameter(d) || this.ofLibrary(d))'),
     ('a clone of an error has what has been put on it', L, 'ts.isClassLike(d.parent) || this.ofLibrary(d))', 'ts.isClassLike(d.parent))'),
+    ('the prover takes one of the literals that stand at the other place for all of them, where it has met them', P, 'if (isLiteral(this.vals[v]!) && this.holds(b, v)) f(v, v); }', '}'),
+    ('the prover takes one of the literals that stand at the other place for all of them, where more come', P, 'if (sort === "literal" && this.holds(a, w)) f(w, w);', ''),
+    ('the prover holds what it has met against none of a sort that comes later', P, 'if (more) for (const v of those()) against(v, one);', ''),
     ('what is the same as another thing is none of that', L, '{ return !saysNothing(this.checker, t) && (saysNothing(this.checker, than)', '{ return isUnit(t) && (saysNothing(this.checker, than)'),
 ]
 

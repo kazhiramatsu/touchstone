@@ -1719,6 +1719,9 @@ library of five hundred lines ran out of room for telling its calls apart, and o
 - **It stops where there would be too many**: there is one for each choice of tests that somebody makes. After twelve tests one behind the other, or
   two where there are two thousand bases, values are gone through one by one as before (`divides`). Nobody is told of a base in which there is nothing.
 - **What callers' functions do is searched once** (`Apart.one`), not once for each place that calls them: it is said by their types alone.
+- **`===` is asked once for each sort of thing** (2026-12-31, `crossSame`), not for each two of the things at its places. Where a module compares what callers handed over with what they
+  handed over, there were thousands at either, and a small library spent six tenths of its time on asking the same of every two. All instances, functions and classes answer alike there,
+  and all from outside; one that a literal has made is only the same as itself.
 - **Where code from outside may put whatever it has, calls are not told apart** (`crowded`): `p.then(…)` of a promise that callers have had in hand
   may be any function that the library has given out, and which one is called from where says nothing. For neverthrow that were 75,000 contexts.
   Each of them is entered in a step of its own (`oneByOne`), so that not all are gone through again when there is one more.

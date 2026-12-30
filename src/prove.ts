@@ -9,7 +9,7 @@
 import { cramped } from "./memory.ts";
 import { Keyed, Lists, NO_ROOM, Pairs, Rows } from "./numbers.ts";
 import { ANY_NAME, ASKS, NUMBERED, OTHER, TAKEN, TO_PRIMITIVE, TO_STRING_TAG, sources, target, type Answer, type Args, type AVal, type Bitwise, type Cert, type Fn, type Instr, type Numeric, type PKind, type Program, type Test, type Ty } from "./ir.ts";
-import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
+import { Tables, settled, unlike, answers, arrayCoercers, arrayKeeps, arrHit, asksArrays, bag, bitwise, alike, coercers, covers, either, foreign, functionMembers, givenKinds, highest, isBig, isIndex, isLiteral, isMade, isIndexBelow, isSharp, isOutside, keysOf, ownSymbols, symbolNames, mayBig, maySame, mayNumber, maySpell, mayStr, mayTruthy, namesElement, noThing, numsGiven, objectMembers, plain, unspelled, withAnswer, told, upper } from "./tables.ts";
 
 /** What is kept in one place, property or array has a number, from 1 on. */
 export type Holder = number;
@@ -135,6 +135,9 @@ const APIECE_OF_ROOM = 200;
 const LOOKS = 20_000_000, AGAINST = 50;
 /** Of so many numbers that a test lets through each is told by itself. */
 const FEW = 8;
+/** Of what stands somewhere every primitive, and one thing of each sort that `===` tells apart, or -1. */
+interface Sorts { plain: number[]; literal: number; made: number; other: number }
+const NO_SORTS = (): Sorts => ({ plain: [], literal: -1, made: -1, other: -1 });
 const SOME_WHOLE: AVal = ["prim", "num", [true, "whole"]] as unknown as AVal;
 /** So many accessors of a thing are gone through for each name. */
 const MANY = 8;
@@ -464,6 +467,7 @@ class Prover {
     for (const t of this.passing) t.drop();
     for (const m of [this.askedBy, this.refusals, this.common, this.ids, this.ctxOf, this.followers, this.watchers, this.later, this.lacking, this.bornWaiters, this.copied]) m.clear();
     this.throughBases = new Map();
+    this.sorts.clear();
     this.turns = [];
     this.rests = [];
   }
@@ -1311,6 +1315,31 @@ class Prover {
     if (ws.length) for (const v of those()) for (const w of ws) f(v, w);
     if (vs.length) for (const w of [...others(), ...ws]) for (const v of vs) f(v, w);
   }
+  /** The same, for a test that says of things no more than whether they may be the same. All things of a sort answer alike there, but that one that a literal has made is no other such: so each is held against
+   *  one of each sort, and against itself. (There may be thousands at either place, as of what callers hand back.) */
+  private crossSame(a: Holder, b: Holder, f: (v: number, w: number) => void, own: boolean): void {
+    const { now } = this, anew = this.steps.of[now * STEP + DONE + 1] === 0 && !this.throughBases.get(2 * now + 1)?.size, those = this.before(a, 0), vs = this.fresh(a, 0, own), ws = this.fresh(b, 1), one = NO_SORTS();
+    let met = this.sorts.get(now);
+    if (!met || anew) this.sorts.set(now, (met = NO_SORTS()));
+    let more = false;
+    for (const w of ws) {
+      const e = this.vals[w]!, sort = e[0] === "prim" || e[0] === "const" || e[0] === "undef" || e[0] === "null" ? undefined : isLiteral(e) ? "literal" : isMade(e) ? "made" : "other";
+      if (sort === undefined) { met.plain.push(w); one.plain.push(w); more = true; }
+      else {
+        if (met[sort] < 0) { met[sort] = one[sort] = w; more = true; }
+        if (sort === "literal" && this.holds(a, w)) f(w, w);
+      }
+    }
+    const against = (v: number, { plain, literal, made, other }: Sorts): void => {
+      const x = this.vals[v]![0], thing = !(x === "prim" || x === "const" || x === "undef" || x === "null");
+      for (const w of thing ? plain.slice(0, 1) : plain) f(v, w);
+      for (const w of [literal, made, other]) if (w >= 0) f(v, w);
+    };
+    if (more) for (const v of those()) against(v, one);
+    for (const v of vs) { against(v, met); if (isLiteral(this.vals[v]!) && this.holds(b, v)) f(v, v); }
+  }
+  /** What a step of that kind has met at the other place: every primitive, and one thing of each sort. */
+  private readonly sorts = new Map<number, Sorts>();
   /** What the thing has under the name, in one of the tables. */
   private named(of: Map<number, Map<string, Holder>>, v: number, k: string, is: number): Holder {
     let m = of.get(v);
@@ -2248,7 +2277,7 @@ class Prover {
               else if (left === a) this.put(d, v, s); else this.put(d, this.val(left));
             };
             if (own) for (const e of es) this.sift(s, d, `same ${e} ${truth}`, false, (s, d) => { for (const v of this.fresh(s)) ask(v, e, s, d); });
-            this.cross(s, other, (v, e) => ask(v, e, s, d), own);
+            this.crossSame(s, other, (v, e) => ask(v, e, s, d), own);
           }
         }
         // (whatever it is, if there is something at the other place)
