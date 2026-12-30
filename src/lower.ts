@@ -688,6 +688,11 @@ const saysNothing = (c: ts.TypeChecker, t: ts.Type): boolean => (t.flags & (ts.T
 const LIST: Test = ["arr"];
 /** And where its type says something of what it is. */
 const ARRAY: Test = ["arr"];
+/** `["typeof", …]` where the program itself has asked, of something that may be an object of theirs: that is no function where its type tells of none (`asCalled`). */
+const CALLED: Test = ["typeof", "function"], OBJECT: Test = ["typeof", "object"];
+/** May it be an object whose type does not say that it is a function or an array? */
+const isThing = (c: ts.TypeChecker, t: ts.Type): boolean => t.isUnion() ? t.types.some((u) => isThing(c, u)) : (t.flags & ts.TypeFlags.Instantiable) !== 0 ? isThing(c, c.getBaseConstraintOfType(t) ?? c.getUnknownType())
+  : (t.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 && t.getCallSignatures().length === 0 && !c.isArrayLikeType(t);
 /** Does the code make an instance itself, and not only a function in it? */
 const hasNew = (n: ts.Node): boolean => ts.isNewExpression(n) || (!isFunction(n) && (ts.forEachChild(n, (c) => hasNew(c) || undefined) ?? false));
 /** Is something asked by its value, or may it be by that of a constant that has it? */
@@ -3958,7 +3963,7 @@ class Lowering {
   /** What callers handed over by a type goes to `d` where it may be one of these. (What the module itself has given them by a type that tells nothing of
    *  one, they may give back by that: `const k: { a: number } = new Mine()`, with a class below `Map`.) */
   private mayBeOne(d: number, s: number, libs: readonly string[], node: ts.Node): void {
-    const by = libs.join(" "), known = libs.every((l) => l === "Array" || isNumbers(l) || libraryClasses.has(l));
+    const by = libs.join(" "), known = libs.every((l) => l === "Array" || l === "Function" || isNumbers(l) || libraryClasses.has(l));
     let all = this.apartFrom.get(by);
     const left = this.temp(node);
     this.write(["assume", left, s, ["made", "typed"], true], node);
@@ -3993,7 +3998,7 @@ class Lowering {
       this.types[also] = ["union", some];
       // (where nothing was handed out by a type that says so, nothing stands there)
       this.writing(0, () => { this.write(["copy", hidden, hidden], this.file); });
-      const its = libs.flatMap((l): Test[] => { const c = l === "Array" ? undefined : this.libraryIds.get(l); return l === "Array" ? [["arr"]] : isNumbers(l) ? [["made", "numbers"]] : c === undefined ? [] : [["inst", this.classPlace(c, this.file)]]; });
+      const its = libs.flatMap((l): Test[] => { const c = l === "Array" || l === "Function" ? undefined : this.libraryIds.get(l); return l === "Array" ? [["arr"]] : l === "Function" ? [["typeof", "function"]] : isNumbers(l) ? [["made", "numbers"]] : c === undefined ? [] : [["inst", this.classPlace(c, this.file)]]; });
       if (its.length) this.writing(0, () => { for (const [t, q] of this.heldBy) if (this.isApart(this.lowerType(t), libs)) for (const is of its) {
         const own = this.temp(this.file);
         this.write(["assume", own, q, ["made", "typed"], false], this.file);
@@ -4082,7 +4087,7 @@ class Lowering {
       const both = of.filter(([k, , u]) => { const kind = its.get(k); return l === "Array" && isIndex(k) || its.has(k) && (kind === undefined || this.mayGive(u, kind)); });
       return its.size > 0 && both.length < of.length && both.every(([k]) => k === "name" || k === "length");
     });
-    return t[0] === "fn" || (t[0] === "arr" || t[0] === "tuple") && !libs.includes("Array");
+    return t[0] === "fn" ? !libs.includes("Function") : (t[0] === "arr" || t[0] === "tuple") && !libs.includes("Array");
   }
   /** What stands at `s` is an array, or one of a class of the library's. What callers handed over as `unknown` or `any` is one of theirs from here on, with
    *  anything in it. (Not where there is code that nobody knows: nothing says of that what its arrays are.) */
@@ -4106,6 +4111,13 @@ class Lowering {
     if (libs.some(isNumbers)) test(typed, ["made", "numbers"], true, d);
     if (type === undefined) { test(strange, is, true, d); return; }
     test(test(given(type), is, true), ["there", test(strange, is, true)], true, d);
+  }
+  /** What is asked by `typeof` whether it is a function, or no object: what callers handed over by a type that tells of no function is none. */
+  private asCalled([, d, s, test, truth]: Extract<Instr, readonly ["assume", ...unknown[]]>, node: ts.Node): void {
+    const own = this.temp(node), typed = this.temp(node);
+    this.write(["assume", own, s, ["made", "typed"], false], node);
+    this.mayBeOne(typed, s, ["Function"], node);
+    for (const q of [own, typed]) this.write(["assume", d, q, [...test] as Test, truth], node);
   }
   /** `any[]`, as `Array.isArray` says. */
   private get anyArray(): ts.Type {
@@ -4207,6 +4219,7 @@ class Lowering {
       const c = this.classOfPlace.get(i[3][1]);
       if (c) { this.asOneOf(i[1], i[2], i[3][1], c, node); return; }
     }
+    if (i[0] === "assume" && (i[3] === CALLED ? i[4] : i[3] === OBJECT && !i[4]) && !this.strangers) { this.asCalled(i, node); return; }
     if (i[0] === "assume" && i[4] && this.libraryMode && !this.strangers) {
       const guard = this.saidByGuard.get(i[3]);
       if (guard) { this.asGuarded(i[1], i[2], guard, node); return; }
@@ -6901,7 +6914,7 @@ class Lowering {
     const same = op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken, strictly = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
     if (same || op === K.ExclamationEqualsEqualsToken || op === K.ExclamationEqualsToken) {
       const l = bare(c.left), r = bare(c.right), [of, type] = ts.isTypeOfExpression(l) ? [l, r] : [r, l];
-      if (ts.isTypeOfExpression(of) && ts.isStringLiteralLike(type)) return one(of.expression, ["typeof", type.text], same === truth);
+      if (ts.isTypeOfExpression(of) && ts.isStringLiteralLike(type)) return one(of.expression, this.typeofTest(of.expression, type.text), same === truth);
       const none = [l, r].find((e) => e.kind === K.NullKeyword || this.isUndefined(e));
       if (none) {
         const target = none === l ? r : l, want = same === truth;
@@ -7237,6 +7250,10 @@ class Lowering {
     });
     return out;
   }
+  /** What `typeof e === is` asks. */
+  private typeofTest(e: ts.Expression, is: string): Test {
+    return (is === "function" || is === "object") && this.libraryMode && isThing(this.checker, this.typeOf(e)) ? is === "function" ? CALLED : OBJECT : ["typeof", is];
+  }
   /** `x.k === v` came out as `truth`. (Where an object can be looked at before it has its tag, that it came out false says
    *  nothing: the kernel lets undefined through.) */
   private tag(a: ts.Expression, v: ts.Expression, truth: boolean): Facts {
@@ -7249,7 +7266,7 @@ class Lowering {
     }
     if (ts.isTypeOfExpression(a)) {                                               // (what a `switch` asks for)
       const q = this.refinable(a.expression), t = bare(v);
-      const said: Facts = q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: ["typeof", t.text], truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
+      const said: Facts = q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: this.typeofTest(a.expression, t.text), truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
       if (ts.isStringLiteralLike(t)) this.besides(a.expression, said, (k) => [[{ test: ["prop", k, ["typeof", t.text]], truth }]]);
       return said;
     }

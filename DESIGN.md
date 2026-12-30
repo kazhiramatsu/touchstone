@@ -2136,6 +2136,7 @@ they hand over has: until 2026-12-29 one such method wrongly took all this away 
 in a module that hands a `Point` back. That nobody does so is promised now, and the report says it. A type tells of one by a single name that both have, if the
 same may stand under it (a `sort: string` is no array's), for a class of somebody else's below `Map` has more than a map. A `name` or a `length` beside other names
 does not count, as so much has these. `Record<string, number>` tells of none either; `Record<string, unknown>`, `{}`, `object` and `{ toString(): string }` say nothing.
+The same goes for a function where the program asks by `typeof` (2026-12-31, `asCalled`): of `typeof p === "object" ? p.n : p`, for a `p: string | Data` of theirs, the second was open.
 The test in the certificate (`isa`) asks for a subtype, and a `{ status: number; message: string }` is one of `{ status: number }`: what may be one all the same is
 let through by a second test. And what the module itself has given out as a `{ code: number }`, though it is an error, they give back as that: this is
 remembered by the types of what goes out (`heldBy`).
