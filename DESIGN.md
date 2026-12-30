@@ -484,6 +484,7 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
   A cast such as `{} as T` is then proved, though the object has not got its names where that stands: what is meant is what anybody can see of it, as of `this` in a constructor.
   `tests/born.ts` makes such functions at random (`wrongSoon`). It found two ways by which something got out: `{ a: (kept = () => o.b) }` where the thing is made, and a later argument of `Object.assign`.
   Not followed: what is stored under an `if`, by `Object.defineProperty`, or behind a statement that reads the thing (`o.list.length`).
+  `--first` asks for none of these names anywhere (`soon`), since the test would stand where the thing has not got them yet.
 - **`accessor x = 1` is a getter and a setter that nobody wrote** (`pairOf`), over a private field that no program can name (2026-12-28).
 - **A private name is a name that only one class has.** Nothing from outside has one (2026-12-28), but for what a
   constructor of a class above has returned: `x.#k` throws where there is none, and the lowering asks what remains (`emit`). So what is not there gives

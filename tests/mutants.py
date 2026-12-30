@@ -2118,7 +2118,7 @@ MUTANTS = [
     ('an array has no `push` for a text', L, '    give(this.handedOut(OF_ARRAYS), theirs, array);\n', ''),
     ('what every object has does nothing where a text has named it', L, 'borrowed.get(`Object.prototype.${k}`)!.method(o, self, args, d);\n      // (`toLocale', 'void borrowed;\n      // (`toLocale'),
     ('`toLocaleString` under a text calls nothing', L, '      o.emit(["call", d, own, literal, []]);\n      o.emit(["assume", other', '      o.emit(["assume", other'),
-    ('nothing stops at a place with a type', V, 'const all = ways(p.types, its.goal);', 'const all = undefined as readonly Way[] | undefined;'),
+    ('nothing stops at a place with a type', V, 'const all = ways(p.types, its.goal)?.map((w) => w.filter(([what, k]) => what !== "has" || !l.soon.has(k as string)));', 'const all = undefined as readonly Way[] | undefined;'),
     ('undefined does not get past a type', V, '["assume", q, first, ["typeof", "undefined"], true], ', ''),
     ('null does not get past a type', V, ', ["assume", q, first, ["same", none], true]);', ');'),
     ('what does not get past a type is told by nobody', V, 'filter((h) => !there.has(h.id))', 'filter((h) => !there.has(h.id) && false)'),
@@ -4405,11 +4405,13 @@ MUTANTS = [
     ('what `Object.assign` is given asks the thing for nothing', L, '(ts.isObjectLiteralExpression(bare(x)) ? holds(x) : !mentions(x) && !this.settable.size)) && literals', '(ts.isObjectLiteralExpression(bare(x)) || !mentions(x) && !this.settable.size)) && literals'),
     ('nobody who has not been read has a function before it is given its names', L, '[...who].some((k) => this.openNames.has(k)) ? new Set() : names;', 'false ? new Set() : names;'),
     ('what stands above a thing sees nothing of what it is given', L, 'ts.isPropertyAssignment(p) && isPrototype(p.name))) return names;\n    /** The thing gets', 'false)) return names;\n    /** The thing gets'),
-    ('a function has none of the names that it is given right behind it', L, '    if (born?.size) fn.born = [...born].map(spell);\n', ''),
+    ('a function has none of the names that it is given right behind it', L, 'if (born?.size) { fn.born', 'if (born?.size && !born.size) { fn.born'),
     ('the names that a function is given first are like any other', T, 'this.p.fns[a[1]]!.born?.includes(k) ? "born" : "own";', '"own";'),
     ('`Object.assign` puts no names on a function that is made for it', L, '{ if (isFunction(made)) taken(into.arguments.slice(1)); return names; }', 'return names;'),
     ('no function is born with a name for a descriptor', T, ' || a[0] === "cls" || a[0] === "fn") && this.read(a, k) === "born"', ' || a[0] === "cls") && this.read(a, k) === "born"'),
     ('what a store goes through is what it was when that has been done', L, '          if (!(itself && e.node === at) && !refined.slices.some(', '          if (!refined.slices.some('),
+    ('a name that something gets right behind it is asked for where it is made', V, '?.map((w) => w.filter(([what, k]) => what !== "has" || !l.soon.has(k as string)));', ';'),
+    ('what stops where a type says more than is asked for is a fault of ours', O, '(g.verdict === "open" || g.verdict === "in part")', 'g.verdict === "open"'),
 ]
 
 

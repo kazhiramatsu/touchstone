@@ -96,7 +96,8 @@ export function stopping(l: Lowered): Lowered {
     if (its.goal === undefined || its.kind === "field" || its.kind === "this" || ts.isSpreadElement(its.node) || l.library.has(f) || pairs.has(f)) continue;
     // (nothing gets to the result of a function that only throws, and the array of the rest is one, whatever the call gave)
     if (!writes.has(q) && !fns[f]!.params.includes(q)) continue;
-    const all = ways(p.types, its.goal);
+    // (what gets a name right behind where it is made has it from the beginning on for the kernel, and Node does not find it there yet)
+    const all = ways(p.types, its.goal)?.map((w) => w.filter(([what, k]) => what !== "has" || !l.soon.has(k as string)));
     if (!all || !all.every((w) => w.every((t) => t[0] !== "inst" || knows(f, t[1])))) continue;
     const fn = fns[f]!, code: Instr[] = [], first = place(f, its.node, its);
     places[q] = { ...its, kind: "value", goal: undefined };

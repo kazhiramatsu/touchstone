@@ -741,8 +741,8 @@ export function compare(r: Result, seen: Recording): Miss[] {
     }
   };
   if (seen.blind !== undefined) return [];
-  // (and what stopped has to have done so where the answer has an open place)
-  if (seen.stopped !== undefined && !stopsOf(r, new Map([[seen.stopped, 0]])).some(([, , , of]) => r.goals.some((g) => g.id === of && g.verdict === "open"))) out.push({ seen: "something of another kind", at: whereItIs(r, seen.stopped), where: "what stands there" });
+  // (and what stopped has to have done so where the answer has an open place, or one of which it says that not all of the type was asked for)
+  if (seen.stopped !== undefined && !stopsOf(r, new Map([[seen.stopped, 0]])).some(([, , , of]) => r.goals.some((g) => g.id === of && (g.verdict === "open" || g.verdict === "in part")))) out.push({ seen: "something of another kind", at: whereItIs(r, seen.stopped), where: "what stands there" });
   // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
   if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given" || g.place.kind === "nonnull") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
   for (const [s, v] of seen.stood) {
