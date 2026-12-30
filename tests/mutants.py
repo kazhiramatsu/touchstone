@@ -4673,7 +4673,7 @@ MUTANTS = [
     ('a constructor finds nothing in an array that `Reflect.construct` makes it inherit from', B, '  o.relink(d, where(o, answers, theirs));\n', ''),
     ('what inherits from another object is nothing to a run', O, ' : s[0] === "arr" ? [] : [["outside"]])))];', ' : s[0] === "null" ? [["outside"]] : [])))];'),
     ('nobody is told what a module only hands on from a package', 'src/lower.ts', '...(this.libraryMode ? this.passedOn : [])', ''),
-    ('callers store what they like under the names beside an index signature', L, 'this.emit(but.length ? ["setIndex", stores, k, v, false, but] : ["setIndex", stores, k, v], node);', 'this.emit(["setIndex", stores, k, v], node);'),
+    ('callers store what they like under the names beside an index signature', L, 'this.emit(but.length ? ["setIndex", into, k, v, false, but] : ["setIndex", into, k, v], node);', 'this.emit(["setIndex", into, k, v], node);'),
     ('nobody is told of the names beside an index signature', L, 'for (const name of but) this.namedBeside.add(name);', ''),
     ('a name beside an index signature that takes all that the signature allows is told of', L, 'return name === undefined || this.checker.isTypeAssignableTo(u, this.checker.getTypeOfSymbolAtLocation(p, node)) ? [] : [name];', 'return name === undefined ? [] : [name];'),
     ('what a guard says of a type parameter is not asked', L, 'const goal = is && this.claimedOpenly(is, whole),', 'const goal = is && this.goalOf(is),'),
@@ -4694,6 +4694,9 @@ MUTANTS = [
     ('a stack asks nothing of what is being made', L, '["name", "message"].every((k) => !this.hasAccessor(it.of, k) && !it.holding.has(k))', 'true'),
     ('any function that gets what is being made shows it to nobody', L, 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return this.showsNobody(p, it);', 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return true;'),
     ('what is being made is another thing under a cast', L, '    while (isAround(whole.parent)) whole = whole.parent;\n    const p = whole.parent, k = ts.isP', '    const p = whole.parent, k = ts.isP'),
+    ('callers store by a worked-out name into an array of numbers that they have as a dictionary', L, 'into = texts ? only(stores, ["made", "numbers"], false) : stores;', 'into = stores;'),
+    ('nobody is told of an array of numbers that callers have as a dictionary', L, 'if (texts) this.numbersHeld.push(only(stores, ["made", "numbers"]));', ''),
+    ('whoever has a dictionary is told of arrays of numbers that nobody can have as one', 'src/report.ts', 'l.numbersHeld.some((q) => r.proof.at(q).length)', 'l.numbersHeld.length'),
 ]
 
 

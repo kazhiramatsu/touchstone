@@ -1917,6 +1917,8 @@ each name, for now the answer rests on them too. Without `--library` nothing is 
 **Names beside an index signature** (2026-12-31, `namedBeside` in `src/lower.ts`). In `{ exp?: number; [name: string]: unknown }` the index signature allows callers to store a text under a name that they have
 worked out, and that name may be "exp": TypeScript does not look. So every `claims.exp` was open. Callers now store nothing so under a name that the type tells of, where its type is not one that takes all that
 the signature allows, and the report names those. What they store under the name itself is of its type, and what the module stores is asked as before.
+Nor do they store by such a name into an array of numbers that they have under such a type, as when `x as Record<string, unknown>` gives them back what they have handed over as `unknown`: for that there is no rule (the name may be a
+number's or not), and all of the module was without an answer. The report says so where they can have one.
 
 **What a function takes, where its type says nothing of that** (2026-12-30, `takesAny` in `src/lower.ts`). `each(f: (x: T) => void)` of a `Box<T>` was asked for a function that takes anything
 at all, since a T is read as `any`: with a `Box<string>` given out, every `f: (x: string) => void` of a caller's was open, though TypeScript lets it through for a good reason. Now such a parameter
