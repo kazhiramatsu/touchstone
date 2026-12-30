@@ -28,6 +28,8 @@ export interface Out {
   everyOf(every: Every): { all: number; good: number };
   /** Emits what a text of JSON says. */
   fromJson(emit: () => void): void;
+  /** The names with which each thing in there is made. */
+  readonly bornOfJson: readonly string[];
   shape(keys: readonly string[]): number;
   internTy(ty: Ty): number;
   literalArg(idx: number): LiteralVal;
@@ -999,8 +1001,9 @@ function written(o: Out, x: unknown): number {
 /** What any other text of JSON says: primitives, objects that have any names, and arrays. One object stands for all that one
  *  call makes here, and one array. (But of the values that it gives those that are objects are apart by what the program looks for in them.) */
 function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: number } {
-  const v = o.temp(), object = o.temp(), holder = made(o);
-  o.emit(["obj", object]);
+  const v = o.temp(), object = o.temp(), holder = o.temp(), born = o.bornOfJson;
+  o.emit(born.length ? ["arr", holder, 0, o.shape(born)] : ["arr", holder]);
+  o.emit(born.length ? ["obj", object, o.shape(born)] : ["obj", object]);
   for (const k of ["str", "num", "bool"] as const) o.emit(["prim", v, k]);
   o.emit(["null", v]);
   o.emit(["copy", holder, object]);
@@ -1018,16 +1021,16 @@ function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: num
       const { all, good } = o.everyOf(every);
       told.set(every, its = { good: o.temp(), other: o.temp() });
       o.emit(["copy", all, elements]);
-      o.emit(["arr", its.good]);
+      o.emit(born.length ? ["arr", its.good, 0, o.shape(born)] : ["arr", its.good]);
       o.emit(["putElem", its.good, good]);
-      o.emit(["arr", its.other, 0, o.shape([lacks("", every)])]);
+      o.emit(["arr", its.other, 0, o.shape([lacks("", every), ...born])]);
       o.emit(["putElem", its.other, elements]);
     }
     return its;
   };
   const apart = (sites: readonly Looked[]): number => {
     let objects: number[] = [];
-    o.fromJson(() => { objects = objectsApart(o, sites, { v, arrays, object, lists }, []); });
+    objects = objectsApart(o, sites, { v, arrays, object, lists }, []);
     const every = everyOf(sites);
     if (objects.length < 2 && !every) return v;
     const d = o.temp();
@@ -1040,6 +1043,7 @@ function parsed(o: Out, sites: readonly Looked[] = []): { v: number; holder: num
   o.emit(["putElem", holder, elements]);
   return { v: apart(sites), holder };
 }
+const outOfJson = (o: Out, sites: readonly Looked[]): { v: number; holder: number } => { let all!: { v: number; holder: number }; o.fromJson(() => { all = parsed(o, sites); }); return all; };
 /** The objects in a text of JSON, one for each way in which one may be (src/looks.ts). Under a name in which something is looked for in turn stands one of
  *  others that are apart by that: the first of those where it is as it is wanted, and any of the others where it is not. */
 function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays: number; object: number; lists: (every: Every) => { good: number; other: number } }, above: Above): number[] {
@@ -1047,7 +1051,7 @@ function objectsApart(o: Out, sites: readonly Looked[], any: { v: number; arrays
   if (all.length < 2) return [any.object];
   const standing = (k: string): number[] => { let xs = below.get(k); if (!xs) below.set(k, xs = objectsApart(o, under(sites, k), any, within)); return xs; };
   return all.map((way) => {
-    const d = o.temp(), born = [...way].flatMap(([k, kinds]) => [...(kinds.has("absent") ? [] : [k]), ...o.apartBy(k, besides(sites, k).filter((w) => !kinds.has(w)))]);
+    const d = o.temp(), born = [...way].flatMap(([k, kinds]) => [...(kinds.has("absent") ? [] : [k]), ...o.apartBy(k, besides(sites, k).filter((w) => !kinds.has(w)))]).concat(o.bornOfJson);
     o.emit(born.length ? ["obj", d, o.shape(born)] : ["obj", d]);
     for (const [k, kinds] of way) {
       const x = o.temp();
@@ -1428,7 +1432,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   "JSON.parse": (o, [text, by], d, [said]) => {
     if (text !== undefined) o.emit(["coerce", text]);
     if (said && by === undefined) try { o.emit(["copy", d, written(o, JSON.parse(said))]); return true; } catch { /* (it throws there too) */ }
-    const { v, holder } = parsed(o, by === undefined ? o.looked() : []);
+    const { v, holder } = outOfJson(o, by === undefined ? o.looked() : []);
     if (by !== undefined) {
       // (it is given each value with what holds it and the text it was read from, and what it makes of one stands there
       //  afterwards)
@@ -2776,7 +2780,7 @@ const ofSignal: LibraryFunction = [0, (o, self, _args, d) => o.emit(["own", d, s
 const ofHeaders: [string, LibraryFunction][] = [["headers", [0, (o, self, _args, d) => o.emit(["own", d, self, HEADS])]], ["body", [0, (o, _self, _args, d) => { opaque(o, d); o.emit(["null", d]); }]]];
 /** What is read of a body comes later, and is new each time. */
 const inTime = (what: (o: Out, d: number) => void): LibraryFunction => [0, (o, _self, _args, d) => { inPromise((o, _args, d) => { givenUp(o); what(o, d); return true; })(o, [], d, []); }];
-const OF_A_BODY: LibraryClass["methods"] = [[["text"], inTime((o, d) => o.emit(["prim", d, "str"]))], [["json"], inTime((o, d) => o.emit(["copy", d, parsed(o, o.looked("json")).v]))], [["arrayBuffer"], inTime((o, d) => o.emit(["copy", d, freshArrayBuffer(o)]))],
+const OF_A_BODY: LibraryClass["methods"] = [[["text"], inTime((o, d) => o.emit(["prim", d, "str"]))], [["json"], inTime((o, d) => o.emit(["copy", d, outOfJson(o, o.looked("json")).v]))], [["arrayBuffer"], inTime((o, d) => o.emit(["copy", d, freshArrayBuffer(o)]))],
   [["bytes"], inTime((o, d) => { makeNums(o, d, "Uint8Array"); })], [["blob"], inTime((o, d) => o.emit(["copy", d, newOne(o, "Blob")]))], [["formData"], inTime((o, d) => o.emit(["copy", d, newOne(o, "FormData")]))]];
 const anew = (name: string): LibraryFunction => [0, (o, _self, _args, d) => o.emit(["copy", d, newOne(o, name)])];
 /** What a form has under a name: a text, a file that the program has put there, or one that Node has made of what is no file. */

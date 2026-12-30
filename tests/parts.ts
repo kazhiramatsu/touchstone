@@ -436,6 +436,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what the tags of random texts of JSON say once others are given"() { return wrongNarrowed("tagged"); },
   "what is asked of each element of the lists in random texts of JSON"() { return wrongNarrowed("listed"); },
   "what random modules find in what they are handed as `any`"() { return wrongHanded(); },
+  "what random modules find in what callers hand back to them out of JSON"() { return wrongHanded(1, 60, true); },
   "what random modules find in JSON that callers store into"() { return wrongGiven(); },
   "what is known of random private names"() { return wrongNarrowed("hidden"); },
   "what is done with a random library"() { return wrongTheirs(); },

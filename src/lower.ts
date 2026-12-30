@@ -16,7 +16,7 @@ import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
-import { arraysAsked, askedThere, besides as besidesOf, eachOf, endless, everyone, everyOf, functionsAsked, isEvery, lacks, Looks, missing as nothingUnder, OF_ANY, toldBy, under, ways as waysOf, valueOf, writtenOf, type Above, type Every, type Kind, type Looked, type Written, type Way } from "./looks.ts";
+import { arraysAsked, askedThere, besides as besidesOf, eachOf, endless, everyone, everyOf, functionsAsked, isEvery, lacks, Looks, missing as nothingUnder, OF_ANY, OUT_OF_JSON, toldBy, under, ways as waysOf, valueOf, writtenOf, type Above, type Every, type Kind, type Looked, type Written, type Way } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
 
@@ -1608,7 +1608,10 @@ class Lowering {
           const all = this.temp(node);
           this.emit(["typed", a, parts], node);
           this.emit(["typed", all, this.checker.isArrayType(its[i]!) ? pt : 0], node);
-          this.emit(["assume", a, all, ["made", "outside"], false], node);
+          // (what has come out of a text of JSON is as any that they make themselves, if the module does not change it)
+          const own = this.temp(node), back = this.bornOfJson.length > 0 && !this.retold.has(OUT_OF_JSON);
+          this.emit(["assume", back ? own : a, all, ["made", "outside"], false], node);
+          if (back) this.emit(["assume", a, own, ["born", OUT_OF_JSON], false], node);
         }
         else if (its[i] && this.isRemade(its[i]!) && !(rest !== null && i >= its.length - 1)) { this.emit(["copy", a, theirs(its[i]!, node)], node); if (tyAcceptsNullish({ types: this.types } as Program, pt, "undef")) this.emit(["undef", a], node); }
         else this.emit(["typed", a, pt], node);
@@ -2578,6 +2581,7 @@ class Lowering {
     const parts = this.partsBy(sites);
     return parts && this.internTy(["union", [...(["str", "num", "bool", "big", "sym"] as const).map((k) => this.internTy(["prim", k])), this.internTy(["undef"]), this.internTy(["null"]), ...parts]], this.checker.typeToString(t));
   }
+  private get bornOfJson(): readonly string[] { return this.libraryMode && !this.touched && this.finding.reads ? [OUT_OF_JSON] : []; }
   private get finding(): Looks { return this.finder ??= new Looks(this.checker, this.file); }
   private isTold(t: ts.Type): boolean { return this.libraryMode && !this.touched && (t.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0; }
   /** The functions and the objects that there may be. */
@@ -4229,7 +4233,7 @@ class Lowering {
     return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), cut: (a) => { const to = this.temp(n); this.emit(["assume", to, a, ["typeof", "undefined"], true], n); this.cuts.push({ fn: this.fn, at: n, of: a, to }); return to; }, filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       waits: (i) => { const { code } = this.fns[this.fn]!, from = code.length; this.emit(i, n); for (const s of code.slice(from)) if (s[0] === "call") this.postponed.add(s); },
-      looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), everyOf: (every) => this.jsonEvery(every), fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
+      looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), everyOf: (every) => this.jsonEvery(every), bornOfJson: this.bornOfJson, fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
       theirs: (v) => { const d = this.temp(n); this.theirs.push({ fn: this.fn, node: n, v, d }); return d; },
       shown: (vs, stand) => { this.shown.push({ fn: this.fn, node: n, vs, stand }); },
       code: (params, body, asks) => {

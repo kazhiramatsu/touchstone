@@ -1673,8 +1673,8 @@ that would take longer than all of the lowering does. Asked for many names at on
 be shown: `new Proxy(box, {})` had no `box.a: number`. Most proxies that a program makes stay with it.
 
 - **A proxy is an object of the program's that is born with two names of the checker's own**: what it stands for (`BEHIND`) and whom it asks
-  (`ASKS`, `src/proxies.ts`). The kernel has no rule for it. It has one more test, `["born", k]`: is this an object whose literal, or an instance or a
-  class whose fields give it something under the name from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
+  (`ASKS`, `src/proxies.ts`). The kernel has no rule for it. It has one more test, `["born", k]`: is this an object or a list
+  that was made with something under the name, or an instance or a class whose fields give it something there from the start? The lowering splits every instruction that reads, stores, asks or deletes with it: for the proxies the
   handler's trap is called, for the handler, with the target, the name and the proxy, as the language does it; where the handler has nothing there the
   same is done with the target, with the proxy for `this` of whatever runs; and for all else the instruction is what it was.
 - **An object that has a proxy under a name** passes a test of what stands there (`o.b instanceof B`, `typeof o.b === "function"`, `Array.isArray(o.b)`)
@@ -2630,7 +2630,14 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     long as nothing is stored under the names between `JSON.parse` and the test (`again`). `wrongGiven` in `tests/narrowed.ts` lets callers store into JSON before that and behind it.
     It would be shorter if no object of the program's were ever the same as what callers hand over (`toldApart` in the kernel), and it would be wrong: in `is({ c: get(), v: "a" })` they
     hand back within a thing of their own what `get` gave them.
-  - What an object keeps under names that nobody looks for is one object still that says nothing: so what callers read out of an answer and hand back as `unknown` is not told apart.
+  - What an object keeps under names that nobody looks for is one object still that says nothing.
+  - **What callers hand back out of JSON (2026-12-30, `OUT_OF_JSON`).** `isUser` was open beside `export const user = (s) => { const v: unknown = JSON.parse(s); if (isUser(v)) return v; … }`:
+    callers may hand it a part of what they have been given, and that object says nothing of its names. With `--library` all that the module has read out of a text of JSON is made with a
+    name of the checker's own, and such a thing is no longer among those that come back: what callers have made themselves is taken for any object, list or text at all, so for one like that too. That is so as long as the
+    module itself changes nothing in there. Where it does (`last = v` and later `last.name = 5` between a test of what it is handed and the read) the two have to be one thing, and everything
+    comes back as before (`rewritten` in `src/check.ts`, asked of the certificate). What callers change in it is written out where they are given it, as ever. `wrongHanded(…, true)` in
+    `tests/narrowed.ts` holds this to random modules.
+    What comes back as a part of something else (`{ d: any }`, `any[]`) is asked as before, and so are the module's own functions.
   - What has been told apart for one place comes to another where more is looked for, through `(x: any)` as through a list of `unknown`. If its type tells of all the
     names that are looked for there, it is one of them; if it tells of some, it may be any of them (`toldBefore`). Of an array of the callers' its type tells of no
     such name: where the program says nothing of what stands there, it may be any of them as well.

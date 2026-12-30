@@ -23,6 +23,8 @@ export const missing = (k: string): string => `\ue002${k}-`;
 /** The name with which an object out of JSON is made where what stands under k is not that. (A copy has not got it, and nothing takes it away. With a `#` it would be
  *  the name of a private member.) */
 export const lacks = (k: string, w: Written | Every): string => `\ue001lacks${`${k}${w}`.replace(/[#\ue003]/g, (c) => (c === "#" ? "\ue0030" : "\ue0031"))}`;
+/** The name with which all is made that comes out of JSON, where callers may hand it back. (No program has it, and no copy.) */
+export const OUT_OF_JSON = "\ue001json";
 const ALL: readonly Kind[] = ["absent", "null", "string", "number", "boolean", "array", "object", "other"];
 /** What stands under a name in what somebody hands over may be more than a text of JSON can say. (`undefined`: it is there, and undefined.) */
 export const OF_ANY: readonly Kind[] = [...ALL, "undefined", "function", "bigint", "symbol"];

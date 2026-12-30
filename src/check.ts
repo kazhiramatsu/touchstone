@@ -12,7 +12,7 @@ import { ABOVE, ARRAY_GETTERS, ARRAY_SETTERS, beginsWithSpread, calledFor, class
 import { ASYNC_GENERATOR, EACH, GENERATOR, HELPER, KEYS, OF, outsideCalls, PASSED, RETURNED, SENT, VALUES } from "./library.ts";
 import { hashing } from "./node.ts";
 import { HANDED_ON } from "./proxies.ts";
-import { lacks, valueOf, type Written } from "./looks.ts";
+import { lacks, OUT_OF_JSON, valueOf, type Written } from "./looks.ts";
 import { asksArrays, isOutside, namesElement, objectMembers, plain, unmadeNames } from "./tables.ts";
 
 export const OPTIONS: ts.CompilerOptions = {
@@ -191,6 +191,9 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
 }
 const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = lower(program, source, meant); return meant?.first ? stopping(l) : l; };
 
+/** What changes the thing that it names first, beside what stores something under one name (`putsOn`). */
+const CHANGING: ReadonlySet<Instr[0]> = new Set(["delete", "shrink", "relink", "assign", "spread", "putNamed", "preset"]);
+
 /** Where the program itself puts something on a thing from outside under a name that a method of the library's things has (`Meant.equips`). */
 export function equipping(p: Program, proof: Proof, hashed = false): { f: number; n: number }[] {
   const isMethod = (k: string): boolean => k === ABOVE || outsideCalls.has(k) || (hashed && hashing.has(`node:crypto.(hash).${k}`));
@@ -301,7 +304,11 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
       default: return [];
     }
   };
-  const again = new Set([...retold, ...(wanting.size ? p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.flatMap(retells) : [])) : [])]);
+  // (and what comes back out of the hands of callers is told from none that they have made, unless the module stores something in it)
+  const read = (v: AVal): boolean => (v[0] === "obj" ? p.shapes[v[2] ?? 0]! : v[0] === "arr" ? p.shapes[v[3] ?? 0]! : []).includes(OUT_OF_JSON);
+  const changes = (i: Instr): boolean => !fromJson.has(i) && !byCallers.has(i) && holds(proof, CHANGING.has(i[0]) ? i[1] as number : putsOn(i), read);
+  const rewritten = p.shapes.some((ks) => ks.includes(OUT_OF_JSON)) && p.fns.some(({ code }, f) => proof.runs(f) && code.some(changes));
+  const again = new Set([...retold, ...(rewritten ? [OUT_OF_JSON] : []), ...(wanting.size ? p.fns.flatMap(({ code }, f) => (proof.runs(f) ? code.flatMap(retells) : [])) : [])]);
   // (who says `x is T` to callers: all that may stand there, also behind what `bind` has made of it, where that hands on what it gets as it is)
   const writtenAt = new Map([...fnOf].map(([n, f]) => [f, claimant(n)])), claimants = new Map<string, ReadonlySet<string>>();
   const stand = (q: number, met: Set<number>): string[] => (met.has(q) ? [] : (met.add(q), proof.at(q).flatMap(({ value: v }) => {
