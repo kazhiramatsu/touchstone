@@ -4328,6 +4328,7 @@
  "what may stand on a function of the library's is all that has gone out": "rules/put_on_a_function_by_the_library.ts",
  "what may throw by itself is told without a word": "rules/throws_by_itself_where_there_is_nothing.ts",
  "what more than any code may do is only a function of the library's in the hands of code from outside": "refused/handed_to_code_from_outside.ts",
+ "what moves the elements of an array leaves its holes where they are": "rules/holes_change_places.ts",
  "what no one reads tells types apart as well": "rules/many_parts_that_may_be_missing.ts",
  "what nobody calls is never asked for": "rules/as_a_library_and_what_nobody_calls.ts",
  "what nobody catches goes nowhere": "rules/what_node_hands_over.ts",

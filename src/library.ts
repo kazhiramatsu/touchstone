@@ -1910,8 +1910,9 @@ function holey(o: Out, r: number, a: number): number {
   o.emit(["delete", where(o, r, holes), null]);
   return holes;
 }
-/** Its elements change places. */
-const moves = (o: Out, a: number): void => o.emit(["putElem", a, element(o, a)]);
+/** Its elements change places, and so do its holes: there may be one where something has been from the beginning. (Whether one is there nobody
+ *  knows of a caller's list anyway.) */
+const moves = (o: Out, a: number): void => { const sparse = o.temp(); o.emit(["putElem", a, element(o, a)]); o.emit(["assume", sparse, a, ["sparse"], true]); o.emit(["delete", sparse, null]); };
 export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
 export const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };

@@ -4719,6 +4719,7 @@ MUTANTS = [
     ('an instance that is asked for its class leads nowhere', L, '    if (k === "constructor") this.leadsToClass = true;\n', ''),
     ('a method that runs on what is being made leads nowhere', L, 'this.usesMethods = this.leadsToClass = true;', 'this.usesMethods = true;'),
     ('what has a stack taken is defined on undefined as well', B, 'const e = o.temp(); o.emit(["assume", e, given, ["typeof", "undefined"], false]); o.emit(["define", e, "stack"', 'const e = given; o.emit(["define", e, "stack"'),
+    ('what moves the elements of an array leaves its holes where they are', B, 'o.emit(["assume", sparse, a, ["sparse"], true]); o.emit(["delete", sparse, null]); };', '};'),
 ]
 
 
