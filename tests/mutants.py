@@ -482,7 +482,6 @@ MUTANTS = [
     ("a class with an accessor has the property itself", L, "classes.reduce((q, c) => some(q, this.classPlace(c, t), false), object)", "object"),
     ("what an accessor makes of `|=` does not come out", L, '      this.emit(["copy", d, y], t);\n    }\n', '    }\n'),
     ("`~` of a bigint is a number", L, '      this.emit(["assume", d, big, ["typeof", "bigint"], true], e);\n', ""),
-    ("behind `else if` the first test says nothing", L, "        c = ran;\n", "        c = undefined;\n"),
     ("a branch that returns is entered in any case", L, 'const v = this.guarded(r.expression ? this.expr(r.expression) : this.undef(s), s);', 'const v = r.expression ? this.expr(r.expression) : this.undef(s);'),
     ("what is made in a branch is made in any case", L, 'if (this.refined.length && (i[0] === "call" || i[0] === "callm" || i[0] === "new")) {', "if (false) {"),
     ("a known number is the only one", T, "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return cut(t[2], u[2]) === u[2] ?", "  if (t[1] === \"bits\" && u[1] === \"bits\" && t[0]) return true ?"),
@@ -2082,8 +2081,6 @@ MUTANTS = [
     ('where neither is so the second is', L, 'go(e.left, false); go(e.right, false); return; }', 'go(e.left, false); go(e.right, true); return; }'),
     ('a length and one more is a length less one', L, 'if (!ts.isBinaryExpression(e) || e.operatorToken.kind !== K.MinusToken) return undefined;\n    const len = this.parseLenOf(e.left), k = this.parseConstNonNegInt(e.right);', 'if (!ts.isBinaryExpression(e)) return undefined;\n    const len = this.parseLenOf(e.left), k = this.parseConstNonNegInt(e.right);'),
     ('what is at most a length less nothing is below it', L, 'return len && k !== undefined && k >= 1 ? { arr: len.arr, at: len.at, k } : undefined;', 'return len && k !== undefined ? { arr: len.arr, at: len.at, k } : undefined;'),
-    ('what is at most a length less two may have two added', L, 'offset: info.offset + less.k - 1 });', 'offset: info.offset + less.k });'),
-    ('what is at most a length less two may have none added', L, 'offset: info.offset + less.k - 1 });', 'offset: info.offset });'),
     ('the rest of a length is asked for as the length is', L, 'if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken || op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {\n          const eq', 'if (true) {\n          const eq'),
     ('a length that is not nothing says nothing', L, 'if (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken || op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {\n          const eq', 'if (op === K.EqualsEqualsEqualsToken || op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) {\n          const eq'),
     ('a number that is at most a length is nothing to count to', L, 'if (info && info.offset === 0 && info.offsetVar === undefined) {', 'if (info && info.offset !== 0 && info.offsetVar === undefined) {'),
@@ -4317,6 +4314,10 @@ MUTANTS = [
     ('callers delete from a prototype what nobody knows', L, 'this.emit(["delete", only(o, ["made", "prototype"], false), null], node);', 'this.emit(["delete", o, null], node);'),
     ('what stands under the names of two type parameters is one', L, ' !== 0 && this.underNames(t) === undefined && this.listOf(t) === undefined;', ' !== 0;'),
     ('what `this` is at a call is what it is at the end', L, 'this.methodUnder(named, f, i[2]) : undefined, known', 'this.methodUnder(named, f) : undefined, known'),
+    ('what is at most a length less two may have two added', L, 'offset: info.offset + less.k - 1 });', 'offset: info.offset + less.k });'),
+    ('what is at most a length less two may have none added', L, 'offset: info.offset + less.k - 1 });', 'offset: info.offset });'),
+    ('two types that stand in themselves are never one', L, 'if (a === b || within.some(([x, y]) => x === a && y === b)) return true;', 'if (a === b) return true;'),
+    ('types that never end are looked at until the stack is full', L, 'if (left.steps-- <= 0 || within.length > 24) return false;', 'if (left.steps-- <= 0) return false;'),
 ]
 
 

@@ -64,7 +64,7 @@ const makeDense = (): A[] => { const xs: A[] = []; xs.push(a); xs.push(a); retur
     return useA(list[idx]!);
   };
   console.log(g(xs));
-  for (let i = 0; i <= xs.length - 1; i++) console.log(useA(xs[i]!));
+  for (let i = 0; i <= xs.length - 1; i++) console.log(useA(xs[i]!)); for (let i = 0; i <= xs.length - 2; i++) console.log(useA(xs[i + 1]!));
 }
 
 // 5. Property receiver `this.items[i]`, >>> 0 non-neg int, dense after pop/length=0, callback after read

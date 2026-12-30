@@ -2272,11 +2272,12 @@ class Lowering {
     // (of what stands under the names of a type parameter TypeScript tells nothing: such two would seem to say the same)
     return ((t.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral)) !== 0 && this.underNames(t) === undefined && this.listOf(t) === undefined;
   }
-  /** Do the two say the same, part for part? (Not where it takes too long to see.) */
-  private sameWritten(a: ts.Type, b: ts.Type, left = { steps: 2000 }): boolean {
-    if (a === b) return true;
-    if (left.steps-- <= 0) return false;
-    const same = (x: ts.Type, y: ts.Type): boolean => this.sameWritten(x, y, left), either = (x: ts.Type | undefined, y: ts.Type | undefined): boolean => (x && y ? same(x, y) : x === y);
+  /** Do the two say the same, part for part? (Not where it takes too long to see, or there is always another type further in, as in `type Box<T> = { of: T; more?: Box<T[]> }`.
+   *  `within`: the pairs that these two stand in. Where a pair stands in itself nothing in it is different unless it is so elsewhere.) */
+  private sameWritten(a: ts.Type, b: ts.Type, left = { steps: 2000 }, within: readonly (readonly [ts.Type, ts.Type])[] = []): boolean {
+    if (a === b || within.some(([x, y]) => x === a && y === b)) return true;
+    if (left.steps-- <= 0 || within.length > 24) return false;
+    const inside = [...within, [a, b] as const], same = (x: ts.Type, y: ts.Type): boolean => this.sameWritten(x, y, left, inside), either = (x: ts.Type | undefined, y: ts.Type | undefined): boolean => (x && y ? same(x, y) : x === y);
     if (a.isUnion() && b.isUnion() || a.isIntersection() && b.isIntersection()) return a.types.length === b.types.length && a.types.every((x) => b.types.some((y) => same(x, y))) && b.types.every((y) => a.types.some((x) => same(x, y)));
     if (!(a.flags & b.flags & ts.TypeFlags.Object)) return false;
     const [to, of] = [a, b].map((t) => this.instantiated(t));
@@ -14800,7 +14801,7 @@ class Lowering {
         this.mergeWaysInto(exits, w, s, [""]);
         cur = w.get("") ?? null;
       }
-      // after `if (test) return`, the rest runs where the test came out false; and so on behind `else if (another) return`
+      // after `if (test) return`, the rest runs where the test came out false. (What an `else if (another) return` says, too, `flow` and ranges.ts know)
       const rest = ss.slice(i + 1);
       if (rest.length && ts.isVariableStatement(s)) this.declBounds(s.declarationList, [s], rest);
       if (rest.length && (ts.isForStatement(s) || ts.isForOfStatement(s))) this.fillLoopBounds(s, rest);
@@ -14813,14 +14814,12 @@ class Lowering {
       const savedFlow = this.flow;
       if (cur !== null) this.flow = cur;
       if (rest.length && ts.isExpressionStatement(s)) this.refine(this.cameBack(s.expression), [s.expression], rest);
-      for (let c: ts.Statement | undefined = s; c && ts.isIfStatement(c);) {
-        const then = this.leaves(c.thenStatement), otherwise = c.elseStatement !== undefined && this.leaves(c.elseStatement), ran: ts.Statement | undefined = then ? c.elseStatement : c.thenStatement;
-        if (then === otherwise) break;
-        const reg = ran ? [ran, ...rest] : rest;
-        this.refine(this.facts(c.expression, !then), [c.expression], reg);
-        const bs = this.boundsOf(c.expression, !then, [c.expression], reg);
+      const then = ts.isIfStatement(s) && this.leaves(s.thenStatement);
+      if (ts.isIfStatement(s) && then !== (s.elseStatement !== undefined && this.leaves(s.elseStatement))) {
+        const ran = then ? s.elseStatement : s.thenStatement, reg = ran ? [ran, ...rest] : rest;
+        this.refine(this.facts(s.expression, !then), [s.expression], reg);
+        const bs = this.boundsOf(s.expression, !then, [s.expression], reg);
         if (bs.length) this.bounds.push(...bs);
-        c = ran;
       }
       // (and behind a `switch` that has no `default` and leaves in every `case`, where it was none of them)
       if (rest.length && ts.isSwitchStatement(s)) {
