@@ -3399,7 +3399,7 @@
  "the types say nothing of what none of their parts is": "rules/parts_of_what_callers_hand_over.ts",
  "the value goes on where `then` is given no function nowhere": "rules/async_generators.ts",
  "the variable of a `for..of` is one for all rounds": "rules/settled_before_a_function_is_made.ts",
- "the way back goes round and round": "rules/holes_in_a_callers_list.ts",
+ "the way back ends where it comes round": "touchstone check --library rules/holes_in_a_callers_list.ts",
  "the way of `false` goes on where the condition fails, and is forgotten": "rules/one_way_is_false.ts",
  "the way of `true` goes on where the condition holds, and is forgotten": "rules/one_way_is_false.ts",
  "the whole of a base that comes later does not go on": "rules/a_guard_of_theirs_or_another.ts",

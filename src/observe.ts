@@ -129,7 +129,7 @@ for (const path of ${JSON.stringify(KNOWN_PATHS)}) {
 }
 function keep(v) { if (kept.length < 20000 && !knownTo(known, v)) { know(known, v); kept[kept.length] = v; } }
 // (functions beside the rest: a program may make many of them, and few hold anything)
-const functions = [], makers = new WeakSet(), firsts = new WeakSet();
+const functions = [], makers = new WeakSet(), firsts = new WeakSet(), early = new WeakSet();
 /** What the program's generator functions have for the prototype of what they give. (Node has generator functions as well.) */
 const generators = new WeakSet();
 function ours(f, at) { const p = own(f, "prototype")?.value; if (p !== undefined && (proto(p) === generatorProto || proto(p) === asyncGeneratorProto)) know(generators, p); setOf(fns, f, at); }
@@ -229,7 +229,7 @@ export function $F(f, v, name) {
 export function $G(f, v, name, soon) {
   // (the first time: later the program may have put something else there. One that gets another before anybody can look has none here, and should
   //  anybody see it, it is an object that the certificate has not)
-  if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); if (!soon) { know(firsts, p); setOf(protos, p, f); keep(p); } }
+  if (v !== undefined && !knownTo(makers, v)) { const p = own(v, "prototype").value; know(makers, v); if (soon) know(early, p); else { know(firsts, p); setOf(protos, p, f); keep(p); } }
   return $F(f, v, name);
 }
 // (what \`new\` makes of a class below the function is an instance of that)
@@ -288,7 +288,8 @@ function contents() {
   for (let i = 0; i < kept.length + functions.length; i++) {
     const o = i < kept.length ? kept[i] : functions[i - kept.length], d = name(o), ks = keys(o);
     // (what stands there from the beginning on is in no list)
-    if (knownTo(makers, o)) ks[ks.length] = "prototype";
+    // (a program that has ended before the function got another one: nobody has seen the first)
+    if (knownTo(makers, o) && !knownTo(early, own(o, "prototype")?.value)) ks[ks.length] = "prototype";
     if (knownTo(firsts, o) && !includes(json(ks), '"constructor"')) ks[ks.length] = "constructor";
     for (let j = 0; j < 2; j++) try { let n = 0; eachOf[j](o, (v, k) => { if (n++ < 300) { out[json([d, ${JSON.stringify(VALUES)}, name(v)])] = 1; if (j === 0) out[json([d, ${JSON.stringify(KEYS)}, name(k)])] = 1; } }); } catch { }
     for (let j = 0; j < ks.length && j < 300; j++) {

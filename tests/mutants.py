@@ -4580,7 +4580,7 @@ MUTANTS = [
     ('a condition holds without anything that breaks it being told', 'src/check.ts', 'gaps: once(provided), fault: undefined };', 'gaps: [], fault: undefined };'),
     ('a part of a base whose whole is there goes on by itself', P, '      if (this.isWithin(h, b)) continue;\n', ''),
     ('a whole lies in one of its own parts', P, '(this.testsOf[c] ?? []).every((t) => tests.includes(t))) return true; }', 'tests.every((t) => (this.testsOf[c] ?? []).includes(t))) return true; }'),
-    ('the way back goes round and round', P, 'if (met.has(from)) { way.pop(); continue; }', ''),
+    ('the way back ends where it comes round', P, 'if (met.has(from)) { way.pop(); continue; }', 'if (met.has(from)) return [];'),
     ('what has no end is with somebody of whom nothing is known, whatever is in it', L, 'if (this.isOfOurs(t)) this.emit(["copy", this.gone, q], node); return; }', 'this.emit(["copy", this.gone, q], node); return; }'),
     ('what they have made as one that extends a type of the library is asked as that', L, 'for (const b of above) goes(rest, b, node); }', 'for (const b of above) goes(rest === q ? rest : q, b, node); }'),
     ('what has no end is with nobody', L, 'if (this.isOfOurs(t)) this.emit(["copy", this.gone, q], node); return; }', 'return; }'),

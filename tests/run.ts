@@ -207,6 +207,8 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "--json", "commands/form/broken.ts"], 1, /"form": \[\s+\{\s+"at": "3:54",\s+"to": "3:70",\s+"kind": "any",\s+"says": "[^"]+",\s+"harm": true\s+\}[^]*"at": "6:59",\s+"to": "6:68",\s+"kind": "loosened",\s+"says": "[^"]+",\s+"harm": false\s+\}[^]*"at": "5:21",[^{]*"form": \[\s+2\s+\]/],
     [["check", "--library", "commands/form/untold.ts"], 3, /no rule for[^]*takes somebody's word for a type at 3 places, and it cannot be told here which of them matter:\n +1:42 +`x as string` is taken/], [["check", "--library", "--json", "commands/form/untold.ts"], 3, /"kind": "cast",\s+"says": "[^"]+"\s+\}/],
     [["check", "--library", "commands/from_elsewhere.ts"], 0, /has from elsewhere is what is declared of that, and keeps to its types as they do: `NAME`, `queue`;/],
+    // (every value is told with where it was made, where the way back comes round to where it has been as well)
+    [["check", "--library", "rules/holes_in_a_callers_list.ts"], 1, /^(?![^]*it can be [^\n]*\n *\n)[^]*it can be something from outside the program\n +made /],
     [["check", "--library", "commands/hands_on.ts"], 0, /has from elsewhere is what is declared of that, and keeps to its types as they do: `node:os`, `node:path`, `node:url`;/],
     [["check", "--library", "commands/form/uncalled.ts"], 1, /is taken for something[^\n]+\n\n +nobody calls these, as far as can be seen, so they were asked for whoever does, with what the types say:\n +cast 1:7, new Left 2:1, Left.twice 2:36\n\n +1:46 /],
     [["check", "--library", "commands/their_guards.ts"], 0, /is so, and stays so, and they change nothing while they look: `isBig`, `isSmall`;/],
