@@ -5809,6 +5809,8 @@ class Lowering {
     // Array and ReadonlyArray
     const sym = t.getSymbol();
     if (this.checker.isArrayType(t) || (this.isDefaultLibOnly(sym) && (sym?.name === "ReadonlyArray" || sym?.name === "TemplateStringsArray"))) {
+      // (`new Box([])`: that is what TypeScript says of an empty list of which nobody has said what comes into it. Whoever knows that puts it there)
+      if (this.checker.getTypeArguments(t as ts.TypeReference)[0]?.flags! & ts.TypeFlags.Never) return this.looseTy(t, ["arr", 0], ["arr", this.internTy(["never"], "never")]);
       const slot = this.types.length;
       this.types.push(["any"]);
       this.tsTypeIds.set(t, slot);

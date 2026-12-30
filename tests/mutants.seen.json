@@ -2050,6 +2050,8 @@
  "an element that lacks a name may have it": "rules/every_element_of_a_list_is_asked.ts",
  "an element without attributes gives an empty object": "joined/elements_as_calls_told_wrong/entry.tsx",
  "an element's number that a constant holds names a method": "rules/names_that_a_constant_holds.ts",
+ "an empty list has to stay empty": "rules/an_empty_list_that_is_filled_later.ts",
+ "an empty list is no more than a list to anybody": "rules/an_empty_list_that_is_filled_later.ts",
  "an encoding always gives a text": "rules/what_node_crypto_gives.ts",
  "an entry of a map may be anything where elements are looked into": "rules/read_beside_what_is_unknown.ts",
  "an enum has its object before its statement has run": "rules/names_of_an_enum_that_is_more.ts",
