@@ -3860,6 +3860,7 @@
  "what is inherited from a function's `prototype` the library does not look at": "rules/new_of_a_function.ts",
  "what is iterated is not asked for its class": "rules/asked_in_patterns.ts",
  "what is iterated is not told when it is left": "rules/iterated.ts",
+ "what is kept by `??=` counts what is stored where it is not": "rules/made_when_it_is_first_asked_for.ts",
  "what is known of a function of a caller's is said of it twice": "rules/the_text_of_what_they_hand_over.ts",
  "what is known of a variable is known of what a test assigns to it": "rules/what_a_test_assigns_twice.ts",
  "what is known of a variable that others may assign is forgotten at the next test": "rules/variables_that_others_leave.ts",

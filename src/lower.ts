@@ -10128,7 +10128,7 @@ class Lowering {
   /** Writes something into a function that is not the one here, or that all of it has in common: what holds where it is first
    *  needed does not hold there. */
   private writing(fn: number, write: () => void): void { const outer = this.fn, refined = this.refined, bounds = this.bounds, flow = this.flow, flowKnown = this.flowKnown; this.fn = fn; this.refined = []; this.bounds = []; this.flow = undefined; this.flowKnown = undefined; write(); this.fn = outer; this.refined = refined; this.bounds = bounds; this.flow = flow; this.flowKnown = flowKnown; }
-  /** May what happens at `n` happen between the test and the read at `at`? */
+  /** May what happens at `n` happen between the test and the read at `at`? (`skip`: what has not been worked out on this way; and of `x ??= v` that is v, and the store.) */
   private between(n: ts.Node, { from, tests, region, rounds, flow, skip }: { from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; rounds?: true; flow?: true; skip?: readonly ts.Node[] }, at: ts.Node): boolean {
     if (rounds && region.some((r) => inside(n, r))) return true;
     for (let p: ts.Node | undefined = at; p; p = p.parent) {
@@ -10145,7 +10145,7 @@ class Lowering {
     if (tests.some((t) => inside(n, t))) return n.end > from && !inside(at, n);
     // (what `for..of` does itself it does before a round, and when the loop is left)
     if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && [at, ...tests].every((t) => inside(t, n.statement)) && from >= n.statement.pos && from <= at.pos) return false;
-    return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && (n.end > from || tests.some((t) => this.runsBehind(n, t, at))))) && !skip?.some((sk) => inside(n, sk))
+    return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && (n.end > from || tests.some((t) => this.runsBehind(n, t, at))))) && !skip?.some((sk) => inside(n, sk) || n === sk.parent && asksFirst(n))
       && (n.pos < at.end ? !this.runsBehind(n, at) : this.runsBehind(at, n)) && !(inside(at, n) && after(n, at));
   }
   /** Does `n` run behind `m` though it stands in front of it? What is assigned to does behind the value that is taken apart, or gone through; what a

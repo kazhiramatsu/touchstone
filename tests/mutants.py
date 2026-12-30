@@ -4424,6 +4424,7 @@ MUTANTS = [
     ('what the program deletes from a dictionary that callers hand on is in none of its own', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', ''),
     ('a dictionary that callers hand on by another type is another', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', '        if (!isReadonly) for (const from of this.losing(has, t, node, [LOST])) cut(only(stores, ["there", from]));\n'),
     ('callers delete from a dictionary what they like', L, '        if (!isReadonly) for (const from of this.theirsDoneTo(LOST, node)) cut(only(stores, ["there", from]));\n', '        if (!isReadonly) cut(stores);\n'),
+    ('what is kept by `??=` counts what is stored where it is not', L, 'inside(n, sk) || n === sk.parent && asksFirst(n))', 'inside(n, sk))'),
 ]
 
 
