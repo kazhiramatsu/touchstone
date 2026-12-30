@@ -1757,6 +1757,8 @@ goes on with what it finds, stores what its type allows, puts into arrays, maps 
 of its own that keep to the types above them, and gives functions for functions. A stranger's function calls what it was given.
 It puts nothing in place of a method that an object has, though TypeScript lets it (`api.get = f`, where `get` is written as a method): every
 call of a method of what is exported would give no more than its type says. The report says that this is taken for granted.
+Nor does it call one on something else: `t.get.call({ x: 5 })` and `{ x: 5, get: t.get }.get()` are right by the types where `get` says nothing of its `this`, and `return this.x` gives 5
+there under the type string. The report did not say so until 2026-12-30. (Where a method says what its `this` is, it is called on whatever is that.)
 Strangers store in the elements of a tuple as well, behind its named ones too, and under any name where there is an index
 signature, and call what they find there. That was forgotten at first, and `pair[0] as Mine` wrongly "proved" for an exported
 `[A, string]`; `tests/theirs.ts` found it. They keep to the types in this too: after a stranger's call a tuple still has the

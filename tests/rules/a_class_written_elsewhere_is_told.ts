@@ -13,10 +13,11 @@ the program: 4 goals, 2 proved, 2 open from 1 cause
         made 6:14, `s` 6:23
       and so is open: what comes of `below` 6:14
 
-  as long as whoever calls it keeps to its types, puts nothing in place of a method, leaves no hole in an array, makes no tuple
-  shorter nor a list that is being gone through, hands over no function, no array and nothing of the library's where its type
-  tells of none, and hands over or gives back no object under two of them, nor one that changes or calls back when it is read, gone
-  through, made a text or stored into, or that inherits what its type says it has (a copy would not have that);
+  as long as whoever calls it keeps to its types, puts nothing in place of a method and calls none on anything else, leaves no
+  hole in an array, makes no tuple shorter nor a list that is being gone through, hands over no function, no array and nothing of
+  the library's where its type tells of none, and hands over or gives back no object under two of them, nor one that changes or
+  calls back when it is read, gone through, made a text or stored into, or that inherits what its type says it has (a copy would
+  not have that);
   they only look into what they get as `unknown` or `any`, and hand it back, catch what is
   thrown to them, and change nothing that every program has.
   Something open may give them what its type does not allow, and they may hand that on: the rest holds until then
