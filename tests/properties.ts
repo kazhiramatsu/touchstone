@@ -82,9 +82,20 @@ function lacks(a: Answer, b: Answer, of: "seen" | "nodes", same: boolean): strin
 
 const parse = (text: string): ts.SourceFile => ts.createSourceFile("program.ts", text, ts.ScriptTarget.ES2022, true);
 const printed = (f: ts.SourceFile, t: ts.TransformerFactory<ts.SourceFile>): string => ts.createPrinter().printFile(ts.transform(f, [t]).transformed[0]!);
-/** The program with `any` for every type. */
+/** The program with `any` for every type. (Of a function that gets its arguments by a spread it still says how many it takes: these are read one by one then, and the
+ *  others as any of the list. That is no evidence of what stands there.) */
 const erased = (text: string): string => printed(parse(text), (ctx) => (root) => {
-  const visit = (n: ts.Node): ts.Node => (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n) ? ctx.factory.createKeywordTypeNode(K.AnyKeyword) : ts.visitEachChild(n, visit, ctx));
+  const visit = (n: ts.Node): ts.Node => {
+    if (!ts.isTypeNode(n) || ts.isExpressionWithTypeArguments(n)) return ts.visitEachChild(n, visit, ctx);
+    let as = n.parent, of: ts.Node = n;
+    while (ts.isParenthesizedTypeNode(as)) as = as.parent;
+    while (ts.isParenthesizedTypeNode(of)) of = of.type;
+    let by: ts.Node = as;
+    while (around(by) && around(by.parent)) by = by.parent;
+    const call = by.parent;
+    if (ts.isFunctionTypeNode(of) && ts.isAsExpression(as) && ts.isCallExpression(call) && call.expression === by && call.arguments.some(ts.isSpreadElement)) return ts.visitEachChild(n, visit, ctx);
+    return ctx.factory.createKeywordTypeNode(K.AnyKeyword);
+  };
   return ts.visitNode(root, visit) as ts.SourceFile;
 });
 /** Is it a pattern on the left of an assignment, or a part of one? (Parentheses may stand there around a name only.) */

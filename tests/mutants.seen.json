@@ -4265,7 +4265,7 @@
  "what stands under a symbol is listed": "rules/names_listed_one_by_one.ts",
  "what stands under all names but some is a miss under Node": "rules/assigned_but_for_these_names.ts",
  "what stands under the name of an array's method is always the library's": "rules/library_functions_with_a_this.ts",
- "what stands under the names of two type parameters is one": "rules/what_callers_do_under_a_type_parameters_names.ts",
+ "what stands under the names of two type parameters is one": "rules/two_types_around_a_type_parameters_names.ts",
  "what stands where a guard is asked is what has the type": "rules/what_stands_where_a_guard_is_asked.ts",
  "what stands where a guard was found in another function is not looked at": "rules/a_guard_asked_within_another_alone.ts",
  "what stood there before a decorator is gone, whatever that gives": "rules/decorators.ts",
