@@ -943,6 +943,41 @@ ${Array.from({ length: 2 + r.below(2) }, () => `try { ((): void => { ${way()} })
   if (from === 1 && many === 60 && (proved !== GIVEN[0] || all !== GIVEN[1])) wrong.push(`${proved} of ${all} are proved, not ${GIVEN.join(" of ")}`);
   return wrong;
 }
+/** What is wrong with the answers for modules that list the names of what they are handed over, or of something of their own, keep that list in a variable, and read what stands under
+ *  each of them, while they and whoever calls them delete something now and then, or put another thing in its place. */
+export function wrongNames(from = 1, many = 60): string[] {
+  const r = new Random(from), wrong: string[] = [];
+  let proved = 0, all = 0;
+  for (let k = 0; k < many; k++) {
+    const pick = picks(r), of = (): string => pick("a", "a", "b", "h.d", "this.d", "this.d", "own"), word = (): string => pick('"x"', '"y"', "w()");
+    let sites = 0;
+    const act = (): string => pick("", "", "", "", "", "g();", () => `delete ${of()}[${word()}];`, () => `h.d = ${pick("a", "b")};`, () => `this.d = ${pick("a", "b")};`, () => `drop(${of()});`, "ks.sort();", "ks.reverse();", () => (r.below(3) ? "" : pick(`if (ks.length < 5) ks.push(${word()});`, `ks[0] = ${word()};`, `if (ks.length < 5) ks.sort().push(${word()});`, `more(ks);`, "ks.length = 3;")));
+    const site = (e: string): string => `{ const q${sites++}: number = ${r.below(6) ? e : of()}[k]!; }`, body = (e: string): string => `{ ${act()} ${site(e)} ${act()} ${pick("", () => site(e))} `;
+    const go = (e: string, deep = 0): string => pick(() => `for (const k of ks) ${body(e)}}`, () => `for (const k of ks) ${body(e)}}`, () => `ks.forEach((k) => ${body(e)}});`, () => `ks.forEach((k) => ${body(e)}});`, () => `ks.${pick("map", "some", "every", "filter")}((k) => ${body(e)}return c(); });`,
+      () => `ks${pick(".slice()", ".filter((k) => c())", ".filter((k) => { g(); return c(); })")}.forEach((k) => ${body(e)}});`, () => `{ const ls = ks${pick(".slice()", ".filter((k) => c())", ".sort()")}; ${act()} for (const k of ls) ${body(e)}} }`, () => `ks.forEach((k, _, all) => { all.push(${word()}); if (all.length > 9) throw 1; }); for (const k of ks) ${body(e)}}`,
+      ...(deep > 1 ? [] : [() => `for (let n = 0; n < 2; n++) { ${go(e, deep + 1)} ${act()} }`, () => `[1, 2].forEach(() => { ${act()} ${go(e, deep + 1)} });`, () => `{ const late = () => { ${go(e, deep + 1)} }; ${act()} late(); }`, () => `if (c()) { ${act()} } ${go(e, deep + 1)}`]));
+    const way = (): string => { const e = of(); return `${act().replaceAll(/.*\bks\b.*/g, "")} ${pick("const", "const", "let")} ks = Object.keys(${e})${pick("", "", "", ".sort()", ".slice()", ".filter((k) => c())", () => `.filter((k, _, all) => all.length < 5 && all.push(${word()}) > 0)`)}; ${act()} ${go(e)} ${act()} ${pick("", () => go(e))}`; };
+    const text = `const c = (): boolean => Math.random() < 0.5, w = (): string => (c() ? "x" : c() ? "y" : "z"); type D = { [k: string]: number }; const own: D = { x: 1, y: 2 };
+const drop = (d: D): void => { ${pick("", 'delete d["x"];', 'if (c()) delete d["y"];')} void d; }, more = (ks: string[]): void => { ${pick("", 'if (ks.length < 5) ks.push("z");')} void ks; };
+export class T { constructor(private d: D) { } f(a: D, b: D, h: { d: D }, g: () => void): void { "use strict"; void [a, b, h, g, w, drop, more, own];
+${Array.from({ length: 2 + r.below(2) }, () => `try { ((): void => { ${way()} })(); } catch { }`).join("\n")} } }`;
+    const { program, source } = load("names.ts", text), result = checkSource(program, source, Infinity, { library: true });
+    if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${text}`); continue; }
+    const says = new Map(result.goals.filter((g) => ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)).map((g) => [Number(g.place.name.slice(1)), g.verdict])), got = new Set<number>(), reached = new Set<number>();
+    const js = ts.transpile(text.replaceAll("export ", ""), { target: ts.ScriptTarget.ES2022 }).replace(/const q(\d+) = (.*);$/gm, "seen($1, $2);");
+    new Function("Math", "seen", "run", `${js}\nrun(T);`)({ random: () => r.next() }, (k: number, x: unknown) => { reached.add(k); if (typeof x !== "number") got.add(k); }, (T: new (d: object) => { f(...xs: unknown[]): void }) => {
+      const some = (): any => (r.below(4) ? { x: 1, y: 2 } : { x: 1 });
+      for (let n = 0; n < 300; n++) {
+        const d = some(), a = r.below(5) ? some() : d, b = r.below(3) ? some() : a, h = { d: r.below(3) ? some() : a };
+        new T(d).f(a, b, h, () => { if (r.below(3)) delete [a, b, d, h.d][r.below(4)][r.below(2) ? "x" : "y"]; else if (r.below(2)) h.d = some(); });
+      }
+    });
+    for (const at of reached) if (says.get(at) === "unreached") wrong.push(`q${at} is said never to be reached:\n${text}`); else if (got.has(at)) { if (says.get(at) !== "open") wrong.push(`q${at} is ${says.get(at)}, and has got something else:\n${text}`); } else { all++; if (says.get(at) !== "open") proved++; }
+  }
+  if (from === 1 && many === 60 && (proved !== NAMES[0] || all !== NAMES[1])) wrong.push(`${proved} of ${all} are proved, not ${NAMES.join(" of ")}`);
+  return wrong;
+}
+const NAMES = [24, 126];
 const HANDED = [41, 105];
 const BACK = [36, 102];
 const GIVEN = [29, 48];
@@ -978,4 +1013,4 @@ export function wrongNarrowed(of: keyof typeof PROVED, from = 1, many = MANY[of]
   return wrong;
 }
 // narrowed.ts [SEED [MANY [ONE...]]]: these alone, if any are named; MANY 0: as many as always
-if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["handed", "back", "given", "values", "indices", "texts", "calls", "objects", "near", "steps", "less", "told", "alike", "nested", "ranges", "elsewhere", "carried", "order", "deep", "lengths", "along", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "answers", "chosen", "truths", "taken", "parsed", "tagged", "listed", "copied", "settled"] as const) if (process.argv.length < 5 || process.argv.slice(4).includes(what)) { const from = Number(process.argv[2] ?? 1), w = what === "handed" || what === "back" || what === "given" ? (what === "given" ? wrongGiven : wrongHanded)(from, Number(process.argv[3] || (from === 1 ? 60 : 300)), what === "back") : wrongNarrowed(what, from, Number(process.argv[3] || MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }
+if (process.argv[1]?.endsWith("/narrowed.ts")) for (const what of ["handed", "back", "given", "names", "values", "indices", "texts", "calls", "objects", "near", "steps", "less", "told", "alike", "nested", "ranges", "elsewhere", "carried", "order", "deep", "lengths", "along", "held", "sent", "others", "past", "keys", "owned", "maps", "hidden", "swapped", "answers", "chosen", "truths", "taken", "parsed", "tagged", "listed", "copied", "settled"] as const) if (process.argv.length < 5 || process.argv.slice(4).includes(what)) { const from = Number(process.argv[2] ?? 1), w = what === "handed" || what === "back" || what === "given" || what === "names" ? (what === "names" ? wrongNames : what === "given" ? wrongGiven : wrongHanded)(from, Number(process.argv[3] || (from === 1 ? 60 : 300)), what === "back") : wrongNarrowed(what, from, Number(process.argv[3] || MANY[what])); console.log(what, w.length, w.sort((a, b) => a.length - b.length).slice(0, 5).join("\n\n")); if (w.length) process.exitCode = 1; }

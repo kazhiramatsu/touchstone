@@ -255,7 +255,8 @@ interface FlowSlice {
  *  was read at `from`, in one of `tests`, and then runs what stands behind that and in `region` (`rounds`: all of that, again and again). */
 interface Refined { place: number; copy: number; until: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; chosen: boolean; tells: boolean; rounds?: true; flow?: true; slices?: readonly FlowSlice[]; fromStore?: true }
 /** Since when a variable or a property has to have stayed what it was. */
-interface KeptSince { property: boolean; by: Refined }
+/** `outer`: where the list was put into a variable before a function has been called for each of its names, what has run since in the function around that. */
+interface KeptSince { property: boolean; by: Refined; outer?: Refined }
 /** A single lazy narrowing predicate applied on top of a `FlowEntry`. */
 interface FlowGuard {
   readonly split: number;
@@ -386,6 +387,10 @@ interface Stored { names: readonly string[]; rare: ReadonlySet<Rare> }
 /** And here stands what has become the prototype of something from outside. */
 /** The methods of an array that give its elements again, in a new one or the same, and those whose first argument is called with each of them. */
 const OF_THE_SAME: ReadonlySet<string> = new Set(["filter", "sort", "reverse", "slice", "toSorted", "toReversed"]);
+/** An arrow function that is not told the list itself: as the third argument it could put something else there. */
+const seesNoList = (f: ts.Expression | undefined): boolean => f !== undefined && ts.isArrowFunction(f) && f.parameters.length < 3 && !f.parameters.some((q) => q.dotDotDotToken);
+/** What else a list may be asked that is neither changed by it nor handed on. */
+const ASKED_OF_A_LIST: ReadonlySet<string> = new Set(["includes", "indexOf", "lastIndexOf", "join", "at", "concat", "keys", "values", "entries", "with", "toSpliced"]);
 const ONE_BY_ONE: ReadonlySet<string> = new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "flatMap"]);
 /** The library's classes of which every instance is something from outside here: none has a rule, and none may be extended but `String` (`UNREAD`). */
 const THEIRS_ALONE: ReadonlySet<string> = new Set(["String", "Number", "Boolean", "BigInt", "Symbol", "WeakRef", "FinalizationRegistry"]);
@@ -1294,6 +1299,8 @@ class Lowering {
   private readonly saidOfConditions = new Map<ts.Node, Map<boolean, Facts>>();
   /** Where a property has been read as a test had let it through (`settle`); what is deleted; and what each function does. */
   private readonly again: Again[] = [];
+  /** The function in which another has been written. */
+  private readonly madeIn = new Map<number, number>();
   private readonly deletes = new Map<number, { node: ts.Node; name: string | undefined }[]>();
   /** What is asked for something without an instruction that says so: the calls, and what `in`, `instanceof` and a `for`..`in` look
    *  into. */
@@ -12529,6 +12536,14 @@ class Lowering {
           this.againAt(since.by.place, e, since.by, asked, (to) => ["copy", to, all], of);
         }
         else this.again.push({ fn: this.fn, at: e, base: since.by.place, names: [], refined: since.by, to: asked, raw: (to) => ["copy", to, all] });
+        if (since.outer) {
+          const { base, names } = since.property ? this.pathOf.get(since.by.place)! : { base: since.by.place, names: [] }, changed = this.place("", "value", e, undefined, 0);
+          if (this.isKept(base)) this.kept.add(base);
+          this.again.push({ fn: this.madeIn.get(this.fn)!, at: since.outer.region[1]!, base, names, ...(this.isKept(base) ? { kept: keptName(base) } : {}), refined: since.outer, to: changed, raw: (to) => ["prim", to, "bool"] });
+          this.emit(["assume", asked, all, ["there", changed], true], e);
+          // (where nothing has, nothing stands there)
+          this.writing(0, () => { const none = this.temp(e); this.emit(["undef", none], e); this.emit(["assume", changed, none, ["truthy"], true], e); });
+        }
       }
       if (ts.isOptionalChain(e)) this.emit(["undef", asked], e); return this.alsoPut(asked, k, e); }
     else if (known) this.emitNarrowed(known, d, o, this.partOf(e)!.name, e, raw);
@@ -12558,21 +12573,21 @@ class Lowering {
     const isIt = (x: ts.Expression): boolean => { listed = x; return of !== undefined ? this.sameThere(x) === of : this.textIn(x) === part; };
     const lists = (x: ts.Expression): boolean => {
       x = bare(x);
+      const kept = this.keptList(x);
+      if (kept) return lists(kept);
       if (!ts.isCallExpression(x) || ts.isOptionalChain(x)) return false;
       const by = this.libraryPath(bare(x.expression));
       if (by === "Reflect.ownKeys" || by === "Object.getOwnPropertyNames" || by === "Object.getOwnPropertySymbols") own = "all";
       if (own === "all" || by === "Object.keys") return x.arguments.length === 1 && isIt(x.arguments[0]!);
       return ts.isPropertyAccessExpression(x.expression) && OF_THE_SAME.has(x.expression.name.text) && (x.expression.name.text !== "filter" || seesNoList(x.arguments[0])) && lists(x.expression.expression);
     };
-    // (who is told the list itself, as the third argument, may put another name there)
-    const seesNoList = (f: ts.Expression | undefined): boolean => f !== undefined && ts.isArrowFunction(f) && f.parameters.length < 3 && !f.parameters.some((q) => q.dotDotDotToken);
     if (ts.isParameter(d)) {
       const f = d.parent, call = f.parent;
       const is = ts.isIdentifier(d.name) && !d.initializer && ts.isArrowFunction(f) && seesNoList(f) && f.parameters[0] === d && ts.isCallExpression(call) && call.arguments[0] === f && !ts.isOptionalChain(call)
         && ts.isPropertyAccessExpression(call.expression) && ONE_BY_ONE.has(call.expression.name.text) && lists(call.expression.expression);
       if (!is || (of !== undefined && !this.libraryMode)) return is ? { own } : undefined;
       // (what another function of the chain does in between nobody looks at here)
-      const quiet = (x: ts.Expression): boolean => { const c = bare(x) as ts.CallExpression; return c === listed!.parent || (!c.arguments.length && quiet((c.expression as ts.PropertyAccessExpression).expression)); };
+      const quiet = (x: ts.Expression): boolean => { const c = bare(this.keptList(bare(x)) ?? x) as ts.CallExpression; return c === listed!.parent || (!c.arguments.length && quiet((c.expression as ts.PropertyAccessExpression).expression)); };
       const since = quiet((call.expression as ts.PropertyAccessExpression).expression) ? this.keptSinceListed(e.expression, listed!, f) : undefined;
       return since || of !== undefined ? { own, ...(since ? { since } : {}) } : undefined;
     }
@@ -12584,15 +12599,40 @@ class Lowering {
     const since = of !== undefined && !this.libraryMode ? undefined : this.keptSinceListed(e.expression, listed!, loop);
     return since || of !== undefined ? { own, ...(since ? { since } : {}) } : undefined;
   }
+  /** What a list was when it was put into a variable that nobody assigns, and that is only asked for what is in it: `const names = Object.keys(o)`. It has nothing
+   *  else in it wherever it is read, though it may have been sorted. */
+  private keptList(x: ts.Expression): ts.Expression | undefined {
+    const s = ts.isIdentifier(x) ? this.symbol(x) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !d.initializer || !ts.isCallExpression(bare(d.initializer)) || d.end > x.pos
+      || this.assigned.get(d)?.length || ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Export) return undefined;
+    // (what is sorted gives the list itself)
+    const asked = (e: ts.Expression): boolean => {
+      const p = e.parent;
+      if (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p)) return asked(p);
+      if (ts.isForOfStatement(p) || ts.isSpreadElement(p)) return p.expression === e;
+      const c = p.parent, called = ts.isCallExpression(c) && c.expression === p;
+      if (ts.isElementAccessExpression(p)) return p.expression === e && !called && !this.overwritten.has(p);
+      if (!ts.isPropertyAccessExpression(p) || p.expression !== e) return false;
+      const k = p.name.text;
+      if (!called) return k === "length" && !this.overwritten.has(p);
+      if (k === "sort" || k === "reverse") return ts.isExpressionStatement(c.parent) || asked(c);
+      return ASKED_OF_A_LIST.has(k) || (ONE_BY_ONE.has(k) || OF_THE_SAME.has(k)) && (!c.arguments.length || !ONE_BY_ONE.has(k) || seesNoList(c.arguments[0]));
+    };
+    return this.finding.usesOf(d.name).every((x) => x === d.name || asked(x)) ? d.initializer : undefined;
+  }
   /** A property of `this`, or of a variable that nobody assigns, whose names a loop goes through, or one after the other a function: is it the same thing at `e`?
    *  (Where something may have changed it since, or it may be another each time that it is read, whoever asks has to say what holds then.) */
   private keptSinceListed(e: ts.Expression, listed: ts.Expression, by: ts.ForInOrOfStatement | ts.ArrowFunction): KeptSince | undefined {
-    if (ts.findAncestor(e, (p) => p === by || isFunction(p)) !== by) return undefined;
+    if (ts.findAncestor(e, (p) => p === by || isFunction(p)) !== by || owner(listed) !== owner(by)) return undefined;
     const part = this.partOf(bare(e)), base = part && this.refinable(part.object);
     if (part && (base === undefined || this.pathOf.has(base) || this.assignments(base).length || isBy(part.name) || isEntry(part.name))) return undefined;
     const q = this.refinable(e);
     if (q === undefined || this.refinable(listed) !== q) return undefined;
-    return { property: part !== undefined, by: { place: q, copy: q, until: by.end, from: listed.end, chosen: false, tells: false, ...(ts.isArrowFunction(by) ? { tests: [listed], region: [by], rounds: true } : { tests: [by.expression], region: [by.statement] }) } };
+    // (where it was put into a variable, whatever stands behind that may have run)
+    const here = inside(listed, ts.isArrowFunction(by) ? by.parent : by), common = { place: q, copy: q, until: by.end, from: listed.end, chosen: false, tells: false, tests: [listed] };
+    const outer: Refined = { ...common, region: [owner(by)!, by], flow: true };
+    return ts.isArrowFunction(by) ? { property: part !== undefined, by: { ...common, region: [by], rounds: true }, ...(here ? {} : { outer }) }
+      : { property: part !== undefined, by: here ? { ...common, tests: [by.expression], region: [by.statement] } : outer };
   }
   /** What a name stands for that is always the same while it is there. (A `var` that is given something counts as written again: it is one for all rounds of a loop.) */
   private sameThere(e: ts.Expression): ts.Symbol | undefined {
@@ -13957,6 +13997,7 @@ class Lowering {
     this.fns.push(fn);
     this.at.push([]);
     this.fnOf.set(n, id);
+    this.madeIn.set(id, this.fn);
     const settled = this.settled, inherited = this.constants(n);
     const outer = { settled, fn: this.fn, self: this.self, refined: this.refined, bounds: this.bounds, known: this.known, making: this.making, above: this.above, flow: this.flow, flowLive: this.flowLive, flowRoot: this.flowRoot, flowTryStack: this.flowTryStack, flowLocalCache: this.flowLocalCache, keptCache: this.keptCache, lastCond: this.lastCond, flowLoopStart: this.flowLoopStart, flowKnown: this.flowKnown };
     this.fn = id;
