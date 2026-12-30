@@ -1848,6 +1848,13 @@ opens everything. neverthrow had 1.5 million types before it was stopped. Now a 
 one more thing that they promise, and the report says so where it matters: where `instanceof` alone tells them of a thing, they do nothing with it that has to do with its type parameters.
 What its type says besides they may do: call `clear()`, and store into a field `n: number | string`.
 
+**What a function takes, where its type says nothing of that** (2026-12-30, `takesAny` in `src/lower.ts`). `each(f: (x: T) => void)` of a `Box<T>` was asked for a function that takes anything
+at all, since a T is read as `any`: with a `Box<string>` given out, every `f: (x: string) => void` of a caller's was open, though TypeScript lets it through for a good reason. Now such a parameter
+(one whose type is `any`, or has a type parameter in it that is not the function's own; the same for `this` and for all the rest) is asked for nothing. Nothing is lost by that: what a function
+takes is asked at each call, by the function that comes there. `wrong(xs, f)`, which calls a caller's `(x: string) => string` with 1, is open at that call.
+- `unknown` says that the function takes anything, and is asked for as before. So are the parameters beside the open one, and what the function gives.
+- What callers hand over as an `(x: T) => void` still takes whatever it is given.
+
 **A thing of the module's under a type of the library's** (2026-12-30, `backAgain` in `src/lower.ts`). Callers hand over none but the library's own dates, maps, sets, lists, patterns and
 promises, which call nobody of theirs. But the module may have made the thing, with a method of its own, and have given it away: `const e = new Date(0); e.getTime = change; return e`, or an
 instance of a `class D extends Map` with a `get`. When a caller handed that back, `d.getTime()` between a test and a read was wrongly taken to run nothing, and so was the text or the number that is

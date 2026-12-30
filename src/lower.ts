@@ -1643,7 +1643,7 @@ class Lowering {
       return q;
     };
     const makeSigArgs = (sig: ts.Signature, node: ts.Node): { selfArg: number; args: number[]; more: number | undefined } => {
-      const [, onIt, taken, others] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
+      const [, onIt, taken, others] = this.signature(sig);
       const thisTy = this.contract(onIt), params = taken.map((u) => this.contract(u)), rest = others === null ? null : this.contract(others);
       // (`this: any` is anything, and what is not said is nothing)
       const said = thisOf(sig) !== undefined, selfArg = said ? this.temp(node) : this.undef(node);
@@ -1701,10 +1701,7 @@ class Lowering {
      *  class (`KEPT`), for of these they know nothing. */
     let madeFor: ts.InterfaceType | undefined;
     const untold = (t: ts.Type): boolean => {
-      const has = (u: ts.Type, deep = 0): boolean => madeFor!.typeParameters!.includes(u as ts.TypeParameter) || deep < 6 && (u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
-        : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() ? [] : [...this.checker.getPropertiesOfType(u).map((p) => this.checker.getTypeOfSymbolAtLocation(p, this.file)), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap((g) => [g.getReturnType(), ...g.getParameters().map((p) => this.checker.getTypeOfSymbolAtLocation(p, this.file))])])]
-        : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : []).some((v) => v !== u && has(v, deep + 1));
-      const is = madeFor !== undefined && has(t);
+      const is = madeFor !== undefined && this.typeIn(t, (u) => madeFor!.typeParameters!.includes(u as ts.TypeParameter));
       if (is) this.instanceOnly.add(madeFor!.symbol.name);
       return is;
     };
@@ -2600,7 +2597,7 @@ class Lowering {
   }
   /** What is handed over by somebody who keeps to the type: of the library's types all that is known of them, for what is only from
    *  outside keeps to nothing. */
-  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return this.handedAs(id) ?? (l?.whole ? l.all : this.unnamed(id) ?? this.partedIn(id)); }, this.contracts, true); }
+  private contract(tid: number): number { return this.changed(tid, (id) => { const l = this.looseBy.get(id); if (l?.of) this.plain.add(l.of); return this.handedAs(id) ?? (l?.whole ? l.all : this.takesAny.get(id) ?? this.unnamed(id) ?? this.partedIn(id)); }, this.contracts, true); }
   /** The names of the methods for which the library looks at whatever it is given: `then` where something is waited for. A caller hands over
    *  nothing with such a method that its type does not name. */
   private readonly lookedFor = new Set<string>();
@@ -2639,7 +2636,7 @@ class Lowering {
     return d;
   }
   private readonly partedAs = new Map<number, number>();
-  private handedTy(u: number): Ty { const l = this.looseBy.get(u); return this.types[this.handedAs(u) ?? (l?.whole ? l.all : u)]!; }
+  private handedTy(u: number): Ty { const l = this.looseBy.get(u); return this.types[this.handedAs(u) ?? (l?.whole ? l.all : this.takesAny.get(u) ?? u)]!; }
   private namesIt(u: number, k: string): boolean {
     // (a function has a `call`, and an `object` or a `{}` may be one)
     const v = this.handedTy(u);
@@ -4322,7 +4319,7 @@ class Lowering {
     const types = worked.map(({ node }) => this.putThere(node)), sigs = types.flatMap((all) => all ?? []), theirs: (number | undefined)[] = [], nodes: (number | undefined)[] = [undefined];
     const typed = (n: number, is: (t: ts.Type) => boolean): number | undefined => {
       const all = new Set(sigs.flatMap((sig) => {
-        const p = sig.parameters[n], [, , taken] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
+        const p = sig.parameters[n], [, , taken] = this.signature(sig);
         return p && taken[n] !== undefined && is(this.checker.getTypeOfSymbolAtLocation(p, this.file)) ? [taken[n]] : [];
       }));
       if (!all.size) return undefined;
@@ -4929,9 +4926,27 @@ class Lowering {
     const f = d.getSourceFile();
     return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && /\/@types\/node\//.test(f.fileName));
   }
+  /** Is there such a type in this one, as far as this looks? (`bound` gets the type parameters of the functions in it.) */
+  private typeIn(t: ts.Type, is: (u: ts.Type) => boolean, bound = new Set<ts.Type>()): boolean {
+    const met = new Set([t]), typed = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.file);
+    const signed = (g: ts.Signature): ts.Type[] => { for (const u of g.typeParameters ?? []) bound.add(u); return [g.getReturnType(), ...g.getParameters().map(typed)]; };
+    const inside = (u: ts.Type): readonly ts.Type[] => u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
+      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
+      : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : [];
+    for (let some: readonly ts.Type[] = [t], deep = 0; some.length && deep < 7; deep++) {
+      if (some.some(is)) return true;
+      some = some.flatMap(inside).filter((u) => !met.has(u) && met.add(u));
+    }
+    return false;
+  }
+  /** What a function type takes where the type says nothing of that, for it is `any` or has to do with a type parameter: `f: (x: T) => void`. What is asked for there takes no
+   *  more than nothing (each call is asked whether that is what the function takes), and what callers hand over by the type takes whatever it is given: that is what is here. */
+  private readonly takesAny = new Map<number, number>();
+  private signature(sig: ts.Signature): Extract<Ty, ["fn", ...unknown[]]> { const id = this.lowerCallSig(sig); return this.types[this.takesAny.get(id) ?? id] as Extract<Ty, ["fn", ...unknown[]]>; }
   private lowerCallSig(sig: ts.Signature): number {
     const th = sig.thisParameter;
-    const thisTy = th ? this.lowerType(this.checker.getTypeOfSymbolAtLocation(th, this.file)) : 0;
+    const its = new Set<ts.Type>(sig.typeParameters), untold = (t: ts.Type): boolean => this.typeIn(t, (u) => (u.flags & (ts.TypeFlags.Any | ts.TypeFlags.TypeParameter)) !== 0 && !its.has(u), its);
+    const onIt = th && this.checker.getTypeOfSymbolAtLocation(th, this.file), thisTy = onIt ? this.lowerType(onIt) : 0, open = new Set<number>();
     const params: number[] = [];
     let rest: number | null = null;
     for (const p of sig.getParameters()) {
@@ -4940,22 +4955,29 @@ class Lowering {
         const pt = this.checker.getTypeOfSymbolAtLocation(p, this.file), of = this.checker.isTupleType(pt) ? (pt as ts.TypeReference).target as ts.TupleType : undefined;
         // (the parts of a tuple are parameters one by one: `...args: [A, number]`)
         if (of?.elementFlags.every((f) => f & (ts.ElementFlags.Required | ts.ElementFlags.Optional))) {
-          for (const u of this.checker.getTypeArguments(pt as ts.TypeReference)) params.push(this.lowerType(u));
+          for (const u of this.checker.getTypeArguments(pt as ts.TypeReference)) { if (untold(u)) open.add(params.length); params.push(this.lowerType(u)); }
           continue;
         }
         const elem = pt.getNumberIndexType();
         rest = elem ? this.lowerType(elem) : 0;
+        if (untold(pt)) open.add(-1);
       } else {
         const pt = this.checker.getTypeOfSymbolAtLocation(p, this.file);
         const id = this.lowerType(pt);
         const opt = (p.flags & ts.SymbolFlags.Optional) !== 0 || (d !== undefined && ts.isParameter(d) && (d.questionToken !== undefined || d.initializer !== undefined));
+        if (untold(pt)) open.add(params.length);
         params.push(opt ? this.unionTy([id, this.internTy(["undef"], "undefined")]) : id);
       }
     }
     const ret = this.lowerType(sig.getReturnType());
     const id = this.internTy(["fn", thisTy, params, rest, ret]);
     this.sign(id, sig);
-    return id;
+    if (!open.size && !(onIt && untold(onIt))) return id;
+    const never = this.internTy(["never"], "never"), asks: Ty = ["fn", onIt && untold(onIt) ? never : thisTy, params.map((u, n) => (open.has(n) ? never : u)), open.has(-1) ? never : rest, ret], key = `${id} ${JSON.stringify(asks)}`;
+    let asked = this.typeKey.get(key);
+    if (asked === undefined) { this.typeKey.set(key, asked = this.types.push(asks) - 1); this.takesAny.set(asked, id); }
+    this.sign(asked, sig);
+    return asked;
   }
   /** Those that the type stands for, if they are all known. */
   private signsOf(id: number): ReadonlySet<ts.Signature> | undefined {
@@ -5689,7 +5711,10 @@ class Lowering {
     if (clean.length === 0) { this.types[slot] = ["any"]; return 0; }
     if (clean.length === 1) {
       this.types[slot] = this.types[clean[0]!]!;
-      if (sigs.length === 1 && !baseCls.length) this.sign(slot, sigs[0]!);
+      const any = this.takesAny.get(clean[0]!), alone = sigs.length === 1 && !baseCls.length;
+      // (it is one of its own, as this is: what callers do with what such a function is handed goes by the signatures of the type)
+      if (any !== undefined) { const its = this.types.push(this.types[any]!) - 1; this.takesAny.set(slot, its); this.typeNames.set(its, name); if (alone) this.sign(its, sigs[0]!); }
+      if (alone) this.sign(slot, sigs[0]!);
       return slot;
     }
     this.types[slot] = ["inter", [...new Set(clean)].sort((a, b) => a - b)];
