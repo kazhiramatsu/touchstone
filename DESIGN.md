@@ -2739,6 +2739,7 @@ less precise shows there.
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 | `tests/called.ts` | (the programs of the tests) | from where V8's stack says that each function was called, against `calls` |
+| `tests/brought.ts` | (written out in `brought.txt`) the ways in which a function comes to where it is called, with the ways in which it cuts a list | whether a list may be shorter than it was when its length was asked |
 | `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it, and what their own functions are handed |
 
 `tests/callers.ts` (2026-12-28) takes programs that are there already: the fixtures that are judged as libraries, or any files that are named. It

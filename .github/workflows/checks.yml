@@ -78,7 +78,7 @@ jobs:
           # (a test that fails there without a fault stops every part of mutation.yml)
           - { name: "the tests under Vitest", run: "node tests/keep.ts && npx vitest run" }
           - { name: "random programs", run: "node tests/fuzz.ts 400 $SEED && node tests/theirs.ts $SEED 200 && node tests/callers.ts --seed=$SEED --rounds=1000 && node tests/proxied.ts 400 $SEED" }
-          - { name: from where each function is called, run: "node tests/called.ts" }
+          - { name: from where each function is called, run: "node tests/called.ts && node tests/brought.ts" }
           - { name: what goes wrong first, run: "node tests/fixtures.ts --first tests/rules tests/open tests/closed" }
           - { name: "random IR (1)", run: "node tests/properties.ts 60 $SEED 750" }
           - { name: "random IR (2)", run: "node tests/properties.ts 60 $((SEED + 100000)) 750" }

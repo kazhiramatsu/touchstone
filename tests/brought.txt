@@ -1,0 +1,260 @@
+const f = [good, bad][n]; | f()
+const o = { m: good }; o.m = bad; | o.m()
+const o: any = { m: good }; Object.assign(o, { m: bad }); | o.m()
+const o: any = { m: good }; Reflect.set(o, "m", bad); | o.m()
+const o: any = { m: good }; Object.defineProperty(o, "m", { value: bad }); | o.m()
+const o: any = { m: good }; Object.defineProperty(o, "m", { get: () => bad }); | o.m()
+const o: any = { m: good }; const k = ["m", "x"][n - 1]; o[k] = bad; | o.m()
+const o: any = { m: good }; Object.setPrototypeOf(o, { m: bad }); delete o.m; | o.m()
+const o: any = { __proto__: { m: bad } }; | o.m()
+const o: any = Object.create({ m: bad }); | o.m()
+const o: any = { ...{ m: bad } }; | o.m()
+const o = { get m() { return n > 5 ? good : bad; } }; | o.m()
+const o = { m() { made.pop(); return true; } }; | o.m()
+const o: any = { m: good }; for (const k in { m: 1 }) o[k] = bad; | o.m()
+const o: any = JSON.parse('{"m":1}', (k, v) => k === "m" ? bad : v); | o.m()
+class A { m(): boolean { return bad(); } } class B extends A { m = good; } const o: any = new B(); delete o.m; | o.m()
+class A { m(): boolean { return true; } } class B extends A { m = bad; } const o: A = new B(); | o.m()
+class A { m(): boolean { return true; } } const o: A = new A(); o.m = bad; | o.m()
+class A { m(): boolean { return true; } } A.prototype.m = bad; const o = new A(); | o.m()
+class A { m(): boolean { return true; } } (A.prototype as any)[["m"][0]] = bad; const o = new A(); | o.m()
+class A { m(): boolean { return true; } } class B extends A { m(): boolean { return bad(); } } const o: A = new B(); | o.m()
+class A { static m = bad; } | A.m()
+class A { static m() { return bad(); } } | A.m()
+class A { static m() { return bad(); } } class B extends A {} | B.m()
+class A { static m() { return bad(); } } class B extends A { static m = good; } delete (B as any).m; | B.m()
+class A { #m = bad; go() { return this.#m(); } } const o = new A(); | o.go()
+class A { constructor(readonly m: () => boolean) {} } const o = new A(bad); | o.m()
+class A { constructor(readonly m: () => boolean) {} map() { return this.m(); } } const o = new A(bad); | o.map()
+class A { m: () => boolean; constructor(...a: (() => boolean)[]) { this.m = a[0]; } } const o = new A(bad); | o.m()
+class A { m!: () => boolean; } class B extends A { constructor() { super(); this.m = bad; } } const o: A = new B(); | o.m()
+class A { get m() { return bad; } } const o = new A(); | o.m()
+const f = new Proxy(good, { apply() { return bad(); } }); | f()
+const f = new Proxy(bad, {}); | f()
+const o = new Proxy({ m: good }, { get() { return bad; } }); | o.m()
+const o: any = new Proxy({}, { get(t, k) { return k === "m" ? bad : undefined; } }); | o.m()
+const f = bad.bind(null); | f()
+const f = made.pop.bind(made) as any as () => boolean; | f()
+const f = [good, made.pop.bind(made) as any][n]; | f()
+const o: any = { m: Array.prototype.pop }; Object.setPrototypeOf(o, null); | o.m.call(made)
+const o: any = made; o.m = Array.prototype.pop; | o.m()
+const m = new Map([["a", good], ["b", bad]]); | m.get("b")!()
+const m = new Map([["a", good]]); m.set("b", bad); | m.get("b")!()
+const s = new Set([good]); s.add(bad); | [...s][1]()
+const s = new Set([good]); s.add(bad); | [...s].every((f) => f())
+const fs = [good]; fs.push(bad); | fs[1]()
+const fs = [good]; fs.push(bad); | fs.pop()!()
+const fs = [good]; fs[n] = bad; | fs[1]()
+const fs = [good].concat([bad]); | fs[1]()
+const fs = Array.from([good, bad]); | fs[1]()
+const fs = [good, bad].slice(1); | fs[0]()
+const fs: (() => boolean)[] = Array(2).fill(bad); | fs[0]()
+const fs = [good]; fs.splice(0, 1, bad); | fs[0]()
+const fs = [good]; fs.length = 0; fs.unshift(bad); | fs[0]()
+const fs = [[good], [bad]]; | fs[1][0]()
+const fs = [bad].map((f) => f); | fs[0]()
+const fs = [1].map(() => bad); | fs[0]()
+const fs = [good, bad]; const [, f] = fs; | f()
+const { a: f } = { a: bad }; | f()
+const { b: f = bad } = { b: undefined as undefined | (() => boolean) }; | f()
+let f = good; ({ f } = { f: bad }); | f()
+let f = good; [f] = [bad]; | f()
+let f = good; for (f of [bad]) ; | f()
+let f = good; const set = () => { f = bad; }; set(); | f()
+let f: (() => boolean) | undefined; f ??= bad; | f()
+const f = n > 5 ? good : bad; | f()
+const f = n > 5 && good || bad; | f()
+const f = (good, bad); | f()
+function pick() { return bad; } | pick()()
+function pick(k: number) { return k > 1 ? good : bad; } const f = pick(n); | f()
+function pick() { return () => bad; } | pick()()()
+function* pick() { yield bad; } const f = pick().next().value as () => boolean; | f()
+function pick<T>(x: T): T { return x; } | pick(bad)()
+function pick<T>(...x: T[]): T { return x[0]; } | pick(bad, good)()
+function pick() { return arguments[0]; } | (pick as any)(bad)()
+function pick(f = bad) { return f(); } | pick()
+function pick(...f: (() => boolean)[]) { return f[0](); } | pick(bad)
+function pick(f: () => boolean) { return f(); } | pick(...[bad] as [() => boolean])
+function pick(f: () => boolean) { return f(); } | pick.call(null, bad)
+function pick(f: () => boolean) { return f(); } | pick.apply(null, [bad])
+function pick(f: () => boolean) { return f(); } | pick.bind(null, bad)()
+function pick(f: () => boolean) { return f(); } | Reflect.apply(pick, null, [bad])
+function pick(f: () => boolean) { return [1].some(() => f()); } | pick(bad)
+function pick(f: () => boolean) { return [1].some(f); } | pick(bad)
+function pick({ f }: { f: () => boolean }) { return f(); } | pick({ f: bad })
+function pick({ f = bad }: { f?: () => boolean }) { return f(); } | pick({})
+function pick(o: { f: () => boolean }) { return o.f(); } | pick({ f: bad })
+function pick(o: { f?: () => boolean }) { return o.f?.() ?? true; } | pick({ f: bad })
+function pick(f?: () => boolean) { return f?.() ?? true; } | pick(bad)
+function pick(this: { f: () => boolean }) { return this.f(); } | pick.call({ f: bad })
+function a(f: () => boolean) { return b(f); } function b(f: () => boolean) { return c(f); } function c(f: () => boolean) { return f(); } | a(bad)
+function a(f: () => boolean, d: number): boolean { return d > 0 ? a(() => f(), d - 1) : f(); } | a(bad, 2)
+function a(s: TemplateStringsArray, f: () => boolean) { return f(); } | a`${bad}`
+const f = { f: bad }["f"]; | f()
+const o = { m: good }; const p = o; (p as any).m = bad; | o.m()
+const o = { a: { m: good } }; o.a = { m: bad }; | o.a.m()
+const o: any = {}; o.m ||= bad; | o.m()
+const o: any = { m: good }; [o.m] = [bad]; | o.m()
+const o: any = { m: good }; ({ a: o.m } = { a: bad }); | o.m()
+const o: any = structuredClone({ a: 1 }); o.m = bad; | o.m()
+const o = Object.fromEntries([["m", bad]]); | o.m()
+const o = Object.freeze({ m: bad }); | o.m()
+const o: any = { m: good }; Object.defineProperties(o, { m: { value: bad } }); | o.m()
+const o: any = [good]; o.m = bad; | o.m()
+const o: any = good; o.m = bad; | o.m()
+const o: any = new Map(); o.m = bad; | o.m()
+const o: any = new Map(); o.get = bad; | o.get("a")
+const o: any = new Date(); o.getTime = bad; | o.getTime()
+const o: any = new Error("a"); o.toString = bad; | o.toString()
+const o: any = [1]; o.join = bad; | o.join()
+(Object.prototype as any).m = bad; const o: any = {}; | o.m()
+(Array.prototype as any).m = bad; const o: any = []; | o.m()
+(Function.prototype as any).m = bad; const o: any = good; | o.m()
+(Number.prototype as any).m = bad; const o: any = 5; | o.m()
+(String.prototype as any).m = bad; const o: any = "a"; | o.m()
+class A extends Map { m() { return bad(); } } const o = new A(); | o.m()
+class A extends Map { get() { return bad(); } } const o: Map<string, boolean> = new A(); | o.get("a")
+const o = { valueOf: bad }; | +(o as any) > -1 || true
+const o = { [Symbol.toPrimitive]: bad }; | `${o as any}` !== ""
+const o = { toString: bad }; | `${o as any}` !== ""
+const s = Symbol("s"); const o = { [s]: bad }; | o[s]()
+const k = "m"; const o = { [k]: bad }; | o[k]()
+const o: Record<string, () => boolean> = { a: good, b: bad }; const k = Object.keys(o)[1]; | o[k]()
+const o = { a: good, b: bad }; const k: "a" | "b" = n > 5 ? "a" : "b"; | o[k]()
+const o: Record<string, () => boolean> = { a: good }; o["b" + ""] = bad; | o["b"]()
+const o: any = { m: good }; globalThis.o1 = o; (globalThis as any).o1.m = bad; | o.m()
+enum E { A, B } const o = { [E.A]: good, [E.B]: bad }; const k: E = n > 5 ? E.A : E.B; | o[k]()
+namespace N { export let m = good; m = bad; } | N.m()
+const w = new WeakMap<object, () => boolean>(); const key = {}; w.set(key, bad); | w.get(key)!()
+const f = async () => bad(); | !!f()
+const f = function* () { yield bad(); }; | [...f()].length > 0
+const f = class { constructor() { bad(); } }; | !!new f()
+const make = (C: new () => object) => !!new C(); | make(class { constructor() { bad(); } })
+const make = (C: new () => object) => !!new C(); class A { x = bad(); } | make(A)
+const o = { m: good }; const { m = bad } = { ...o, m: undefined }; | m()
+const f = Object.values({ a: good, b: bad })[1]; | f()
+const f = Object.entries({ a: good, b: bad })[1][1]; | f()
+const fs = [good, bad]; | fs.find((f) => f === bad)!()
+const fs = [good, bad]; | fs.at(-1)!()
+const fs = [good, bad]; | fs.reduce((a, b) => b)()
+const fs = [good, bad]; let r = true; const each = () => { fs.forEach((f) => { r = f(); }); return r; }; | each()
+const fs = [good, bad]; const each = () => { for (const f of fs) f(); return true; }; | each()
+const fs: [() => boolean, () => boolean] = [good, bad]; | fs[1]()
+let f = () => true; const h = f; f = () => h() && bad(); | f()
+(String.prototype as any).cut = bad; const s: any = "a", k = ["cut"][n - 1]; | s[k]()
+const s: any = "a", k = ["replace"][n - 1]; | s[k]("a", bad)
+const s: any = "a", k = ["replace"][n - 1]; | s[k]("a", () => bad() + "")
+const s: any = "a", k = ["concat"][n - 1]; | s[k]({ toString: bad })
+const s: any = "a", k = ["split"][n - 1]; | s[k]({ [Symbol.split]: bad })
+const s: any = 5, k = ["toFixed"][n - 1]; | s[k]({ valueOf: bad })
+const s: any = n > 5 ? "a" : { cut: bad }, k = ["cut"][n - 1]; | s[k]()
+const s: any = n > 5 ? "a" : [bad], k = [0][n - 1]; | s[k]()
+const s: any = n > 5 ? "a" : made, k = ["pop"][n - 1]; | s[k]()
+const s: any = [made], k = ["pop"][n - 1]; | s[0][k]()
+const s: any = "a", k = { toString() { bad(); return "trim"; } }; | s[k]()
+const s: any = "a", k = { [Symbol.toPrimitive]() { bad(); return "trim"; } }; | s[k as any]()
+class A extends Map { forEach = good as any; } const o = new A([[1, 2]]); delete (o as any).forEach; | (o.forEach(bad), true)
+class A extends Array<number> { map = good as any; } const o = new A(3); delete (o as any).map; | (o.map(bad), true)
+class A extends Map { keep = good; } const o = new A([[1, 2]]); (o as any).keep = (Map.prototype as any).forEach; | (o as any).keep(bad) ?? true
+const o = { hasOwnProperty: bad }; | o.hasOwnProperty()
+const o: any = { m: good, toString: good }; delete o.toString; (Object.prototype as any).toString = bad; | !!o.toString()
+class A { m = good; } class B extends A { m = bad; } const o: A = new B(); | o.m()
+class A { static m = good; static { this.m = bad; } } | A.m()
+class A { static m = good; } class B extends A { static { super.m = bad; } } | B.m()
+class A { static m = good; } class B extends A {} (A as any).m = bad; | B.m()
+class A<T> { constructor(readonly m: T) {} } const o = new A(bad), p = new A(good); | o.m() && p.m()
+const o = { m: good, n: { m: bad } }; | o.n.m()
+const t = { a: { run: good }, b: { run: bad } }; | Object.values(t).every((x) => x.run())
+const reg = new Map<string, { run: () => boolean }>(); const add = (k: string, run: () => boolean) => { reg.set(k, { run }); }; add("a", good); add("b", bad); | reg.get("b")!.run()
+const reg: Record<string, () => boolean> = {}; const add = (k: string, run: () => boolean) => { reg[k] = run; }; add("a", good); add("b", bad); | reg["b"]()
+const ls: (() => boolean)[] = []; const on = (f: () => boolean) => { ls.push(f); return () => { ls.splice(ls.indexOf(f), 1); }; }; on(bad); | ls.every((f) => f())
+const memo = <T>(f: () => T) => { let v: T | undefined; return () => v ??= f(); }; const f = memo(bad); | f()
+const twice = (f: () => boolean) => () => f() && f(); const f = twice(bad); | f()
+const f = ((g) => () => g())(bad); | f()
+const compose = (...fs: (() => boolean)[]) => () => fs.reduceRight((a, g) => g() && a, true); const f = compose(good, bad); | f()
+
+made.pop();
+made.shift();
+made.splice(0, 1);
+made.splice(1);
+made.length = 0;
+made.length--;
+made.length -= 1;
+made.length &&= 0;
+made.length >>= 1;
+[made.length] = [0];
+({ length: made.length } = { length: 0 });
+for (made.length of [0]) ;
+Object.assign(made, { length: 0 });
+Object.assign(made, JSON.parse('{"length":0}'));
+Object.defineProperty(made, "length", { value: 0 });
+Object.defineProperties(made, { length: { value: 0 } });
+Reflect.set(made, "length", 0);
+Reflect.set({}, "length", 0, made);
+Reflect.defineProperty(made, "length", { value: 0 });
+made["length"] = 0;
+const k = "len" + (other.length > 0 ? "gth" : ""); (made as any)[k] = 0;
+const k = ["length"][0]; (made as any)[k] = 0;
+const k = { toString() { return "length"; } }; (made as any)[k] = 0;
+Array.prototype.pop.call(made);
+Array.prototype.pop.apply(made);
+Array.prototype.splice.apply(made, [0, 2]);
+Reflect.apply(Array.prototype.pop, made, []);
+const { pop } = Array.prototype; pop.call(made);
+Array.prototype.pop.bind(made)();
+const f = made.pop.bind(made); f();
+["a"].forEach(made.pop, made);
+["a"].map(Array.prototype.shift, made);
+const m = "pop"; made[m]();
+const m = ["pop", "shift"][other.length % 2] as "pop"; made[m]();
+(made as any)["p" + "op"]();
+const all = [made]; all[0].pop();
+const all = { made }; all.made.pop();
+const all = new Map([["a", made]]); all.get("a")!.pop();
+const { length } = other; made.length = length - 1;
+const by = { get x() { made.pop(); return 1; } }; other.push(by.x);
+const by = { set x(v: number) { made.pop(); } }; by.x = 1;
+[3, 1, 2].sort((a, b) => { made.pop(); return a - b; });
+`${{ toString() { made.pop(); return "a"; } }}`;
+JSON.stringify({ toJSON() { made.pop(); return 1; } });
+JSON.parse("[1]", () => { made.pop(); return 1; });
+JSON.stringify([1], () => { made.pop(); return 1; });
+"a".replace("a", () => { made.pop(); return "b"; });
+for (const x of { *[Symbol.iterator]() { made.pop(); yield 1; } }) other.push(x);
+const [x] = { *[Symbol.iterator]() { made.pop(); yield 1; } }; other.push(x);
+other.push(...{ *[Symbol.iterator]() { made.pop(); yield 1; } });
+other.push({ valueOf() { made.pop(); return 1; } } as any * 1);
+class C { static { made.pop(); } } other.push(new C() ? 1 : 0);
+class C { x = made.pop(); } other.push(new C().x ? 1 : 0);
+new (class { constructor() { made.pop(); } })();
+other[made.pop() ? 0 : 1] = 1;
+(() => { made.pop(); })();
+[1].forEach(() => { made.pop(); });
+new Set([1]).forEach(() => made.pop());
+Array.from({ length: 1 }, () => made.pop());
+const p = new Proxy(made, {}); p.pop();
+const p = new Proxy({}, { get() { made.pop(); return 1; } }) as any; other.push(p.x);
+(Array.prototype as any).cut = function (this: any[]) { this.pop(); }; (made as any).cut();
+function cut(this: string[]) { this.pop(); } cut.call(made);
+function cut(...a: string[][]) { a[0].pop(); } cut(made);
+function cut(a: { length: number }) { a.length = 0; } cut(made);
+function cut<T extends unknown[]>(a: T) { a.pop(); } cut(made);
+const cut = (a: any) => { a.pop(); }; cut(made);
+const cut = (a: any) => { a["length"] = 0; }; cut(made);
+const cut = (a: any, k: string) => { a[k] = 0; }; cut(made, "length");
+const cut = (a: any, k: string) => { a[k] = 0; }; cut(made, "x"); cut({}, "length");
+delete made[1];
+made.sort().reverse().pop();
+made.fill("z").pop();
+made.concat(["a"]).pop(); made.slice().pop();
+(made as any).__proto__.pop.call(made);
+Object.getPrototypeOf(made).pop.call(made);
+eval("made.pop()");
+structuredClone(made).pop();
+Object.setPrototypeOf(made, null); made.length = 0;
+const o = { __proto__: made } as any; o.length = 0;
+(made as any).x = 1; made.length = other.length > 99 ? 5 : 0;
+try { made.pop(); throw 1; } catch { other.push(2); }
+label: { made.pop(); break label; }
+switch (other.length) { default: made.pop(); }
+const g = (function* () { made.pop(); yield 1; })(); g.next();
