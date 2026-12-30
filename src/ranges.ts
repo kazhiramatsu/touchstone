@@ -665,6 +665,20 @@ class Ranges {
     if (q) this.below(q[1], q[0], b.off + c - a.off, why);
   }
   /** What is known where it has come out true, and where false. */
+  /** What is so where they are the same, and where they are not. */
+  private equal(l: Term | undefined, r: Term | undefined, strict: boolean): [is: State | undefined, isNot: State | undefined] {
+    const isNot = this.s, is = isNot?.copy();
+    if (!isNot || !is || !l || !r) return [is, isNot];
+    const kl = this.kind(l), kr = this.kind(r);
+    if (kl || kr) {
+      this.s = is;
+      this.below(l, r, 0); this.below(r, l, 0);
+      if (strict) for (const [t, k, m] of [[l, kl, kr], [r, kr, kl]] as const) if (m?.is === "whole" && k?.is !== "whole" && !isLength(t.at) && t.at !== ZERO && !t.off) is.kinds.set(t.at, { is: "whole", why: both(m.why, k?.why ?? NOTHING) });
+      this.s = isNot;
+    }
+    if (kl?.is === "whole" && kr?.is === "whole") for (const [a, b] of [[l, r], [r, l]] as const) { const f = this.over(a, b); if (f && f.c === 0) this.below(a, b, -1, both(both(kl.why, kr.why), f.why)); }
+    return [is, isNot];
+  }
   private test(e: ts.Expression): [State | undefined, State | undefined] {
     e = bare(e);
     if (!this.s) return [undefined, undefined];
@@ -681,23 +695,15 @@ class Ranges {
       if (compares || same || other) {
         const [l, r] = this.each([e.left, e.right]);
         if (!this.s) return [undefined, undefined];
+        if (!compares) { const [is, isNot] = this.equal(l, r, op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken); return same ? [is, isNot] : [isNot, is]; }
         const yes = this.s, no = yes.copy();
         if (!l || !r) return [yes, no];
         const on = (s: State, f: () => void): void => { const was = this.s; this.s = s; f(); this.s = was; };
         const kl = this.kind(l), kr = this.kind(r), rounded = kl !== undefined && kr !== undefined, whole = kl?.is === "whole" && kr?.is === "whole", why = both(kl?.why ?? NOTHING, kr?.why ?? NOTHING);
-        if (compares) {
-          // (two that are no numbers are compared as texts)
-          const less = op === K.LessThanToken || op === K.LessThanEqualsToken, or = op === K.LessThanEqualsToken || op === K.GreaterThanEqualsToken, [a, b] = less ? [l, r] : [r, l];
-          on(yes, () => this.compared(a, b, !or && rounded ? -1 : 0, !or && rounded ? why : NOTHING));
-          if (whole) on(no, () => this.compared(b, a, or ? -1 : 0, why));
-          return [yes, no];
-        }
-        const [is, isNot] = same ? [yes, no] : [no, yes], strict = op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken;
-        if (kl || kr) on(is, () => {
-          this.below(l, r, 0); this.below(r, l, 0);
-          if (strict) for (const [t, k, m] of [[l, kl, kr], [r, kr, kl]] as const) if (m?.is === "whole" && k?.is !== "whole" && !isLength(t.at) && t.at !== ZERO && !t.off) this.s!.kinds.set(t.at, { is: "whole", why: both(m.why, k?.why ?? NOTHING) });
-        });
-        if (whole) on(isNot, () => { for (const [a, b] of [[l, r], [r, l]] as const) { const f = this.over(a, b); if (f && f.c === 0) this.below(a, b, -1, both(why, f.why)); } });
+        // (two that are no numbers are compared as texts)
+        const less = op === K.LessThanToken || op === K.LessThanEqualsToken, or = op === K.LessThanEqualsToken || op === K.GreaterThanEqualsToken, [a, b] = less ? [l, r] : [r, l];
+        on(yes, () => this.compared(a, b, !or && rounded ? -1 : 0, !or && rounded ? why : NOTHING));
+        if (whole) on(no, () => this.compared(b, a, or ? -1 : 0, why));
         return [yes, no];
       }
     }
@@ -784,11 +790,14 @@ class Ranges {
       this.s = undefined;
     } else if (ts.isLabeledStatement(n)) { const inner = n.statement; if (ts.isIterationStatement(inner, false) || ts.isBlock(inner) || ts.isIfStatement(inner) || ts.isSwitchStatement(inner) || ts.isLabeledStatement(inner) || ts.isTryStatement(inner)) this.statement(inner, [...label, n.label.text]); else this.way([...label, n.label.text], false, () => this.statement(inner)); }
     else if (ts.isSwitchStatement(n)) this.way([...label, SWITCH], false, () => {
-      this.value(n.expression);
-      this.dropTemps();
+      const t = this.value(n.expression), at = new Map<ts.CaseOrDefaultClause, State | undefined>(), { clauses } = n.caseBlock, still = clauses.every((c) => !ts.isCaseClause(c) || isPlain(c.expression)) ? t : undefined;
       // (one is asked after the other, until it is that. Nobody gets to `default` who has not been asked all of them)
-      const at = new Map<ts.CaseOrDefaultClause, State | undefined>(), { clauses } = n.caseBlock;
-      for (const c of clauses) if (ts.isCaseClause(c)) { this.value(c.expression); this.dropTemps(); at.set(c, this.s?.copy()); }
+      for (const c of clauses) if (ts.isCaseClause(c)) {
+        const [is, isNot] = this.equal(still, this.value(c.expression), true);
+        this.s = is; this.dropTemps(); at.set(c, this.s);
+        this.s = isNot;
+      }
+      this.dropTemps();
       const none = this.s;
       this.s = undefined;
       for (const c of clauses) { this.s = joined(ts.isCaseClause(c) ? at.get(c) : none?.copy(), this.s); this.all(c.statements); }

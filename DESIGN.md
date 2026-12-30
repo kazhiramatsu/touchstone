@@ -2075,7 +2075,7 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         `this.xs.forEach((x, i) => this.xs[i])` a store under `xs` in any round counts (`rounds`), and nothing may run between the list and the first call.
         `ofTold` holds this to random functions.
         What none of these shapes covers is worked out (2026-12-30, `src/ranges.ts`): a search by halves, two indices that go towards each other, sorts, a heap,
-        `% xs.length`, `Math.floor(Math.random() * xs.length)`, `xs[++i]`, `xs[xs.length >> 1]`, the length behind `push`. The function is gone through in the order in which
+        `% xs.length`, `Math.floor(Math.random() * xs.length)`, `xs[++i]`, `xs[xs.length >> 1]`, the length behind `push`, `switch (xs.length)`. The function is gone through in the order in which
         it runs. At each place it is known how much larger one of its variables, 0 or a length may be than another one (`x <= y + c`, with all that follows from two of them),
         and which variables hold whole numbers. Where two ways meet, what is so on both of them is left. A loop is gone through until each round leaves what it has begun with:
         what it does not leave is given up (a c that grows is taken for -1, 0 or 1 first). What may be left out (`o?.f(xs.push(v))`, a default, a `case` further down) has not been done.

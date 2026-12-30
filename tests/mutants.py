@@ -4157,7 +4157,7 @@ MUTANTS = [
     ('ranges: another list is the same one by its name', 'src/ranges.ts', 'for (const l of this.lists.values()) if (l.on.includes(v)) this.s?.forget(`#${l.key}`); }', '}'),
     ('ranges: the row is the same when its number is another', 'src/ranges.ts', '    this.loseLists(v);\n    this.s!.shift(v, by);', '    this.s!.shift(v, by);'),
     ('ranges: `<=` is taken for `<`', 'src/ranges.ts', '!or && rounded ? -1 : 0, !or', 'rounded ? -1 : 0, !or'),
-    ('ranges: `<` that is not so says no more than `>=` of a number that may be none', 'src/ranges.ts', '          if (whole) on(no, () => this.compared(', '          on(no, () => this.compared('),
+    ('ranges: `<` that is not so says no more than `>=` of a number that may be none', 'src/ranges.ts', 'if (whole) on(no, () => this.compared(', 'on(no, () => this.compared('),
     ('ranges: `!==` says that it is less', 'src/ranges.ts', 'if (f && f.c === 0) this.below(a, b, -1', 'if (f) this.below(a, b, Math.min(f.c, 0) - 1'),
     ('ranges: `a || b` holds what a says', 'src/ranges.ts', 'return [joined(t, u), g]; }', 'return [t, g]; }'),
     ('ranges: `a && b` is not so by what a says', 'src/ranges.ts', 'return [u, joined(f, g)]; }', 'return [u, f]; }'),
@@ -4233,6 +4233,10 @@ MUTANTS = [
     ('ranges: nobody passes by all of them', 'src/ranges.ts', 'if (!clauses.some(ts.isDefaultClause)) this.s = joined(none, this.s);', ''),
     ('ranges: a `case` follows upon the one before it only', 'src/ranges.ts', 'this.s = joined(ts.isCaseClause(c) ? at.get(c) : none?.copy(), this.s); this.all', 'this.s ??= ts.isCaseClause(c) ? at.get(c) : none?.copy(); this.all'),
     ('observe: what `fill` answers is what it is called of', O, 'if (kind === "answer") at("value", node, false); else from(first);', 'from(first);'),
+    ('ranges: nothing is known of what a `case` has found', 'src/ranges.ts', 'this.s = is; this.dropTemps(); at.set(c, this.s);', 'at.set(c, isNot?.copy());'),
+    ('ranges: what no `case` has found is what the last one asks for', 'src/ranges.ts', '        this.s = isNot;\n      }\n      this.dropTemps();', '        this.s = is?.copy();\n      }\n      this.dropTemps();'),
+    ('ranges: what is asked for stays the same while the clauses are asked', 'src/ranges.ts', 'isPlain(c.expression)) ? t : undefined;', 'isPlain(c.expression)) ? t : t;'),
+    ('ranges: what is not the same tells nothing', 'src/ranges.ts', 'if (f && f.c === 0) this.below(a, b, -1, both(both(kl.why, kr.why), f.why)); }', 'void f; }'),
 ]
 
 
