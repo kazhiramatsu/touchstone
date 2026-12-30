@@ -12685,6 +12685,27 @@ class Lowering {
     return this.calledFrom.get(f) ?? [];
   }
 
+  /** Where what is written out has to be one of several types that a name tells apart, and what stands under that name may be the one's or the other's, it is an object for each of
+   *  them, as TypeScript has it: `{ type: a ? "add" : "del", n }`. Of these the one is made that has what stands there. (Here: where that is, and what it is asked for each.) */
+  private partedBy(e: ts.ObjectLiteralExpression): { at: ts.Node; each: Test[][] } | undefined {
+    const c = this.checker, asked = c.getContextualType(e);
+    if (asked?.isUnion()) for (const p of e.properties) {
+      if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) || isPrototype(p.name)) continue;
+      const { text } = p.name, its = asked.types.map((t) => { const of = c.getPropertyOfType(t, text); return of && c.getTypeOfSymbolAtLocation(of, e); });
+      const s = ts.isPropertyAssignment(p) ? undefined : this.symbol(p.name as ts.Identifier), is = ts.isPropertyAssignment(p) ? this.typeOf(p.initializer) : s && c.getTypeOfSymbolAtLocation(s, p.name);
+      if (!is?.isUnion() || its.filter((t) => t && isUnit(t)).length < 2) continue;
+      const by = new Map<string, Test[]>();
+      for (const u of is.types) {
+        const v = (u as ts.LiteralType).value as unknown, name = c.typeToString(u);
+        const test: Test | undefined = u.flags & ts.TypeFlags.Undefined ? ["typeof", "undefined"] : u.flags & ts.TypeFlags.Null ? ["same", this.nullVal(e)] : u.flags & ts.TypeFlags.BooleanLiteral ? ["same", this.constantAt(name === "true", e)]
+          : typeof v === "string" || typeof v === "number" ? ["same", this.constantAt(v, e)] : undefined;
+        if (!test) return undefined;
+        push(by, its.map((t) => (t && c.isTypeAssignableTo(u, t) ? 1 : 0)).join(""), test);
+      }
+      if (by.size > 1) return { at: p, each: [...by.values()] };
+    }
+    return undefined;
+  }
   private object(e: ts.ObjectLiteralExpression): number {
     const d = this.temp(e);
     this.makers.set(e, "obj");
@@ -12717,8 +12738,20 @@ class Lowering {
     for (const [k, from] of last) { born.add(k); push(sources, from, k); }
     if (into) this.assigning.set(call as ts.CallExpression, [...sources].filter(([from]) => from.parent === call).map(([from, ks]) => ({ to: d, from, ks })));
     for (const k of this.soonGiven(e)) { born.add(k); this.soon.add(spell(k)); }
-    const sh = this.shapeOf(born);
-    this.emit(["obj", d, sh], e);
+    const sh = this.shapeOf(born), parted = this.partedBy(e);
+    if (!parted) this.emit(["obj", d, sh], e);
+    const define = (k: string, v: number, p: ts.Node): void => {
+      if (parted?.at !== p) { this.emit(["define", d, k, v], p); return; }
+      // (what is nothing that its type tells of is under that name in an object of its own)
+      let rest = v;
+      const one = (of: number): void => { const o = this.temp(e); this.emit(["obj", o, sh], e); this.emit(["define", o, k, of], p); this.emit(["assume", d, o, ["there", of], true], p); };
+      for (const tests of parted.each) {
+        const of = this.temp(p);
+        for (const test of tests) { this.emit(["assume", of, v, test, true], p); const not = this.temp(p); this.emit(["assume", not, rest, test, false], p); rest = not; }
+        one(of);
+      }
+      one(rest);
+    };
     for (const p of e.properties) {
       this.take(p);
       if (ts.isSpreadAssignment(p)) {
@@ -12739,11 +12772,8 @@ class Lowering {
       if (key === undefined || ts.isPrivateIdentifier(p.name)) { this.refuse(p, "a private name in an object literal"); continue; }
       // (written so it is no property: the object inherits from what stands there, if that is one or null)
       if (ts.isPropertyAssignment(p) && isPrototype(p.name)) below(this.out(p, true), d, this.expr(p.initializer));
-      else if (ts.isPropertyAssignment(p)) this.emit(["define", d, key, this.expr(p.initializer)], p);
-      else if (ts.isShorthandPropertyAssignment(p)) {
-        const q = this.identifier(p.name);
-        this.emit(["define", d, key, q], p);
-      } else this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);
+      else if (ts.isPropertyAssignment(p)) define(key, this.expr(p.initializer), p);
+      else if (ts.isShorthandPropertyAssignment(p)) define(key, this.identifier(p.name), p); else this.itsOwn(p, d, key, this.functionOf(p, undefined, d), e.properties);
     }
     return d;
   }

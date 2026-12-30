@@ -2141,6 +2141,11 @@ The test in the certificate (`isa`) asks for a subtype, and a `{ status: number;
 let through by a second test. And what the module itself has given out as a `{ code: number }`, though it is an error, they give back as that: this is
 remembered by the types of what goes out (`heldBy`).
 
+**One object for each type of a union** (2026-12-31, `partedBy`). `{ type: c === "*" ? "wildcard" : "param", name }` is a `Wildcard | Param` to TypeScript, for it looks at each
+value that `type` may have by itself. To the certificate it was one object that may have either under `type`, and that is of neither type. Now it is an object for each of these, made
+where that is what stands under the name, and one more for what is none of them: that one is there only where the type of the value is wrong. What is stored under the name later on may
+still be the other's, and then the object is open as before.
+
 **`Record<string, unknown>`** (2026-12-29, `subTyFrom` in `kernel/Touchstone/Tables.lean`). An index signature with `unknown` or `any` behind it says of an object only that
 it is one, so whatever callers hand over as an object, an array, a function or a `Date` satisfies it (`(o as Record<string, unknown>)[k]` for an
 `o: object`), as what the program has made did before. The names that the type does tell of are asked for as ever.

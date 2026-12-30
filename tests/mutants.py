@@ -4626,6 +4626,11 @@ MUTANTS = [
     ('what is no function of theirs is not there where `typeof` asks for one', L, 'for (const q of [own, typed]) this.write(["assume", d, q, [...test] as Test, truth], node);', 'this.write(["assume", d, typed, [...test] as Test, truth], node);'),
     ('callers may hand over anything where the module makes something by a function of its own', L, 'if (t[0] === "obj" && !this.relinksTheirs) return', 'if (t[0] === "obj" && !this.relinks) return'),
     ('an object of theirs keeps its prototype', L, 'if (ts.isPropertyAccessExpression(n) && n.name.text !== "create") this.relinksTheirs = true; }', '}'),
+    ('what is written out is one object, whichever type of a union it is of', L, 'parted = this.partedBy(e);', 'parted = undefined as ReturnType<Lowering["partedBy"]>;'),
+    ('what is none of the types of a union is not made', L, '        one(of);\n      }\n      one(rest);', '        one(of);\n      }'),
+    ('each object of a union may have under the name what any of them has', L, 'this.emit(["define", o, k, of], p);', 'this.emit(["define", o, k, v], p);'),
+    ('no number tells the types of a union apart where one is written out', L, ': typeof v === "string" || typeof v === "number" ? ["same", this.constantAt(v, e)]', ': typeof v === "string" ? ["same", this.constantAt(v, e)]'),
+    ('nor does undefined', L, 'const test: Test | undefined = u.flags & ts.TypeFlags.Undefined ? ["typeof", "undefined"] :', 'const test: Test | undefined ='),
 ]
 
 
