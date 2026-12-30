@@ -9918,8 +9918,10 @@ class Lowering {
     const loop = ts.findAncestor(at, (p) => p.parent !== undefined && ts.isForStatement(p.parent) && p.parent.incrementor === p)?.parent as ts.ForStatement | undefined;
     if (loop && inside(n, loop.statement)) return true;
     if (tests.some((t) => inside(n, t))) return n.end > from && !inside(at, n);
+    // (what `for..of` does itself it does before a round, and when the loop is left)
+    if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && [at, ...tests].every((t) => inside(t, n.statement)) && from >= n.statement.pos && from <= at.pos) return false;
     return region.some((r) => inside(n, r)) && (!flow || (!region.includes(n) && (n.end > from || tests.some((t) => this.runsBehind(n, t, at))))) && !skip?.some((sk) => inside(n, sk))
-      && (n.pos < at.end || this.runsBehind(at, n)) && !(inside(at, n) && after(n, at));
+      && (n.pos < at.end ? !this.runsBehind(n, at) : this.runsBehind(at, n)) && !(inside(at, n) && after(n, at));
   }
   /** Does `n` run behind `m` though it stands in front of it? What is assigned to does behind the value that is taken apart, or gone through; what a
    *  `for` does at the end of a round behind its body; the statements of a clause behind what every `case` asks for. (`at`: where that is asked from.
@@ -10135,7 +10137,9 @@ class Lowering {
   }
   private effect(i: Instr, node: ts.Node, f: number): Effect | undefined {
     const state = this.initSettleState();
-    const is = (e: Partial<Effect>): Effect => ({ node, any: false, names: [], guards: [], calls: [], ...e });
+    // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
+    const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
+    const is = (e: Partial<Effect>): Effect => ({ node: by, any: false, names: [], guards: [], calls: [], ...e });
     /** A place for what something stands at `q` of, if the test lets it through. */
     const guard = (q: number, ...tests: [Test | (() => Test), boolean][]): Guard => {
       let g: number | undefined;

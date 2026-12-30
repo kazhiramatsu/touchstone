@@ -1937,7 +1937,7 @@ MUTANTS = [
     ("nothing has the prototype of a class by a name that is worked out", L, "[gw, go, this.protoGuardFn] : [gw, go])", "[gw, go] : [gw, go])"),
     ("what the function around has made is made anew by the one inside", L, "const cacheKey = `${fn}:${q}:${allowCallm ? 1 : 0}`;", "const cacheKey = `${q}:${allowCallm ? 1 : 0}`;"),
     ("what stands in front of a store has run before it", L, "(n.end > from || tests.some((t) => this.runsBehind(n, t, at)))", "n.end > from"),
-    ("what stands behind a read runs behind it", L, "      && (n.pos < at.end || this.runsBehind(at, n)) && ", "      && n.pos < at.end && "),
+    ('what stands behind a read runs behind it', L, '(n.pos < at.end ? !this.runsBehind(n, at) : this.runsBehind(at, n))', '(n.pos < at.end && !this.runsBehind(n, at))'),
     ("what is assigned to is worked out before what is taken apart", L, "p.operatorToken.kind === K.EqualsToken && isTakenApart(p.left) && are([p.left], [p.right])", "false"),
     ("a pattern is worked out before what it takes apart", L, " ? are([p.name], [p.initializer])", " ? false"),
     ("what a loop goes through is worked out behind what it assigns to", L, "? are([p.initializer], [p.expression])", "? false"),
@@ -4341,6 +4341,12 @@ MUTANTS = [
     ("another list that was read is not told from the module's own", B, 'o.shape([lacks("", every), ...born])', 'o.shape([lacks("", every)])'),
     ('a list is not asked what it was made with', T, 'return (a[0] === "obj" || a[0] === "arr" || a[0] === "inst" ||', 'return (a[0] === "obj" || a[0] === "inst" ||'),
     ('what was read has not changed when it inherits from something else', C, '["delete", "shrink", "relink", "assign", "spread", "putNamed", "preset"]);', '["delete", "shrink", "assign", "spread", "putNamed", "preset"]);'),
+    ('what is assigned to under a name is stored into before the rest is worked out', L, 'const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;', 'const by = i[0] === "setIndex" ? assignEndOf(node) : node;'),
+    ('what is assigned to under a worked-out name is stored into before the rest is worked out', L, 'const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;', 'const by = i[0] === "set" ? assignEndOf(node) : node;'),
+    ('a pattern stores before what it takes apart is read', L, '(n.pos < at.end ? !this.runsBehind(n, at) : this.runsBehind(at, n))', '(n.pos < at.end || this.runsBehind(at, n))'),
+    ('whatever a pattern stores is stored behind every read of the assignment', L, '(n.pos < at.end ? !this.runsBehind(n, at) : this.runsBehind(at, n))', '(n.pos < at.end ? !ts.findAncestor(n, (p) => ts.isBinaryExpression(p) && isTakenApart(p.left) && inside(at, p)) : this.runsBehind(at, n))'),
+    ('`for..of` asks for the next one between a test and a read of one round', L, '    if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && [at, ...tests].every((t) => inside(t, n.statement)) && from >= n.statement.pos && from <= at.pos) return false;\n', ''),
+    ('`for..of` asks for nothing between a test in front of it and a read behind it', L, '    if ((ts.isForOfStatement(n) || ts.isForInStatement(n)) && [at, ...tests].every((t) => inside(t, n.statement)) && from >= n.statement.pos && from <= at.pos) return false;\n', '    if (ts.isForOfStatement(n) || ts.isForInStatement(n)) return false;\n'),
 ]
 
 

@@ -2550,6 +2550,10 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
   - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and what a function that asks itself finds in the parts of parts say nothing yet.
+- **When an assignment stores (2026-12-30).** `if (from.a !== undefined) to.a = from.a.trim();` was open where the two may be one object, for the store was taken to happen where its target stands, in
+  front of what is read. It happens when the rest has been worked out (`effect` in `src/lower.ts`), and what a pattern stores when that has been read which it takes apart (`runsBehind`). What a loop does with an iterator
+  it does before a round and when it is left: `for (const v of m.values()) if (v.n !== undefined) return v.n;` was open, because `next` of a caller's iterator was taken to run between the two. `ofCopied` in
+  `tests/narrowed.ts` holds this to random functions.
 - **A part that was asked for before the thing itself (2026-12-30, `askedSince` in `src/lower.ts`).** `if (!e.by) return 0; if (e.type === "c") return e.by.at.x;` was open: what is known of
   `e.by` was read of `e` as it was when that was asked, and the later test of `e` did not come to it. Where `e` has been asked for something since, the same tests are now put to what stands under
   the name in what is left of `e`. That they still hold is asked as before (`settle`), from where each of them stands. Only a test of what `e` is counts, and not what has been found of its
