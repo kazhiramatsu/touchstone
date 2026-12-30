@@ -903,7 +903,7 @@ MUTANTS = [
     ("a generator inherits from its class's prototype", L, "...(hidden && { hidden }) };", "};"),
     ("the prototypes of the library's errors have no texts", L, '      if (texts.length) {\n', '      if (texts.length && false) {\n'),
     ("what is read from the library's prototypes has no rule", L, ' && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);', ' && !isKnownClass(of) || this.isValue(lib);'),
-    ("a method of the library's prototypes is called by its path", L, 'if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner)) {', 'if (lib !== undefined && !this.isValue(owner)) {'),
+    ("a method of the library's prototypes is called by its path", L, 'if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner) && !this.ofEnvironment(owner)) {', 'if (lib !== undefined && !this.isValue(owner) && !this.ofEnvironment(owner)) {'),
     ("`finally` takes for a promise what is none", B, "      refusedWhere(o, thenable, \"Promise.prototype.finally of something that is no promise\");\n", ""),
     ("one of the library's prototypes takes an accessor of the program's", T, 'case "proto": return k !== "__proto__" && !this.p.classes[a[1]]!.library;', 'case "proto": return k !== "__proto__";'),
     ("one of the library's prototypes takes a store", T, 'return k === "__proto__" || this.p.classes[a[1]]!.library ? "unknown" : this.member(', 'return k === "__proto__" ? "unknown" : this.member('),
@@ -4739,6 +4739,16 @@ MUTANTS = [
     ('callers find anything in an array of numbers under a text', L, 'this.emit(["index", own, noNumbers(), k], node);', 'this.emit(["index", own, o, k], node);'),
     ('callers find nothing in an array of numbers under any name', L, 'its = this.numbersHave(k) ? ours : noNumbers();', 'its = noNumbers();'),
     ('an array of numbers has no name of its own but `parent`', L, 'objectMembers.has(k) || its.has(k);', 'objectMembers.has(k);'),
+    ('nothing is told of the environment by its declaration', L, 'if (path === undefined || !this.libraryMode || OF_THE_LANGUAGE', 'if (true || path === undefined || !this.libraryMode || OF_THE_LANGUAGE'),
+    ('what has a rule for its arguments alone is anything', L, '|| !BY_TYPE.has(path) && (MODELLED', '|| (MODELLED'),
+    ('what has rules is told by its declaration alone', L, '(MODELLED.some((all) => all.has(path)) || kindThere(path) !== "undefined" && isKnown(path))', '(kindThere(path) !== "undefined" && isKnown(path))'),
+    ('a module that is one thing has nothing by a declaration', L, 'whole = as(of ? of.exports?.get(ts.InternalSymbolName.ExportEquals) : undefined);', 'whole = as(undefined as ts.Symbol | undefined);'),
+    ('of the environment a function is never called by one of its signatures', L, 'this.emitCall(["call", d, this.givenHere(e, d, f, undefined, args), this.undef(c), ...args], e);', 'this.emitCall(["call", d, f, this.undef(c), ...args], e);'),
+    ('`new` of what is told by its declaration gives anything', L, ' && !isKnownClass(lib) && !this.ofEnvironment(lib)) {', ' && !isKnownClass(lib)) {'),
+    ('what is in a thing of the environment is as its declaration says whatever is put there', L, 'if (this.isPartOf(of, lib) && !this.ofEnvironment(of)) {', 'if (this.isPartOf(of, lib)) {'),
+    ('a method of a thing of the environment is called for nothing', L, '&& !isTheirs(owner) && !this.ofEnvironment(owner)) {', '&& !isTheirs(owner)) {'),
+    ('what the environment gives is asked for nothing', L, 'if (by && !this.ofEnvironment(this.libraryPath(e.expression)) && this', 'if (by && this'),
+    ('what has the whole language in it is taken for what is declared of it', L, ' || ALL_IN_ONE.test(path)', ''),
 ]
 
 

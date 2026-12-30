@@ -1915,6 +1915,10 @@ nearly all of it was open. Yet whoever calls the module is already taken at the 
 `--library` it is what its declaration says, and keeps to its types as callers do; the same for what `declare const`, `declare function` and `declare class` say is there. The report names each module and
 each name, for now the answer rests on them too. Without `--library` nothing is believed, as before: there the packages run with the program.
 - The module is asked at each call that what it hands over is of the type which the package declares, also where a cast hides that.
+- What the environment has and no rule here tells of (`crypto.subtle`, `statfsSync`, `document`, `new BroadcastChannel()`) is told by its declaration in the same way (2026-12-31, `ofEnvironment`), and
+  the report names it. Not what belongs to the language, whose functions do what no type tells of (`Object.assign`), nor what has all of that in it (`window`, `self`), nor what runs a text as a program
+  (`node:vm`). What is in such a thing is read there, for the program may have changed it: `(screen as any).width = "wide"` is found by `screen.width`. A few functions had a rule for what they are given
+  and none for what they give (`path.parse`, `os.cpus`): these give what their declaration says (`BY_TYPE` in `src/node.ts`).
 - What the package gets it may do with what its type allows: `clear(box)`, declared as `(x: { n?: number }) => void`, may take the `n` out of a `{ n: number }`, and that is reported at `box`.
 - A call may run what it is handed, and does something nobody sees: what a test has said before it is asked again behind it.
 - What `new` makes of a class of theirs with several signatures, or with type parameters, is told for each call by the one that TypeScript has chosen, as the result of a call has been.

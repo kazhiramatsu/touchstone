@@ -159,6 +159,7 @@ place of a method that an object has, that they take nothing out of an array or 
 they hand over neither changes nor calls back by being read or made a text, that it has itself what its type says, and does not inherit it
 (`{ ...o }` would leave that out), that it is no function, no array and nothing of the library's where the type tells of none (`{ a: number }` is none), and that
 a `Map` or a `Promise` is one of the library's own. What the module imports from a package, or `declare` says is there, is what its declaration says,
+and so is what the environment has and no rule here tells of (`crypto.subtle`, `document`),
 and keeps to its types as callers do; the report names where it has something from. A function of theirs whose type says `x is T` or `asserts x` is right about that, and
 changes nothing while it looks; those that are asked are named too. Where the module looks into something that they hand over or give back as `unknown`
 (`typeof x.name === "string"`), what it has found must stay so: nobody changes that thing afterwards. Where something

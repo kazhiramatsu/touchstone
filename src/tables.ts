@@ -88,6 +88,15 @@ export const arrayTakes = (k: string): boolean => k !== "length" && k !== "__pro
  *  knows to call where it is told of it; for one of the language's symbols there is no rule. */
 export const asksArrays = (k: string): "member" | "symbol" | undefined => (k === "length" ? undefined : k === ITERATOR || /^\ue001\D/.test(k) ? "symbol" : arrayMembers.has(k) || objectMembers.has(k) ? "member" : undefined);
 
+type Named = readonly (readonly [string, boolean, number])[];
+const byName = new WeakMap<Named, Map<string, Named[number]>>();
+/** What an object's type says of the name. (Some of the library's have hundreds, and are held against each other.) */
+const named = (all: Named, k: string): Named[number] | undefined => {
+  if (all.length < 9) return all.find(([k1]) => k1 === k);
+  let by = byName.get(all);
+  if (by === undefined) { by = new Map(); for (const one of all) if (!by.has(one[0])) by.set(one[0], one); byName.set(all, by); }
+  return by.get(k);
+};
 export class Tables {
   private readonly p: Program;
   private readonly chains: number[][];
@@ -533,7 +542,7 @@ export class Tables {
       if (tx[0] === "obj" && ty[0] === "obj") {
         const ps1 = tx[1], idx1 = tx[2], ps2 = ty[1], idx2 = ty[2];
         const propsOk = ps2.every(([k, opt2, t2]) => {
-          const found = ps1.find(([k1]) => k1 === k);
+          const found = named(ps1, k);
           if (found) return (!found[1] || opt2) && sub(found[2], t2);
           return asksNothing(opt2, t2) || idx1 !== null && opt2 && sub(idx1, t2);
         });

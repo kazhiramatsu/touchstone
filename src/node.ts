@@ -47,6 +47,8 @@ const watches = (...gives: Gives[]): LibraryCall => (o, args, d) => {
   return true;
 };
 const listens: LibraryCall = (o, [event, f], d) => { if (event !== undefined) o.emit(["coerce", event]); if (f !== undefined) listener(o, event!, f); theirOwn(o, d); return true; };
+/** It asks what it is given to be plain, and what it gives is said by its declaration alone. */
+const unsaid = asks("outside");
 const all = (f: LibraryCall, ...names: string[]): Record<string, LibraryCall> => Object.fromEntries(names.map((n) => [n, f]));
 const of = (module: string, calls: Record<string, LibraryCall>): [string, LibraryCall][] => Object.entries(calls).map(([k, f]) => [`${module}.${k}`, f]);
 /** Makes a value and everything that it reaches immutable, and gives it back. (What is stored there later throws: that it
@@ -545,10 +547,10 @@ const inPromises = ["readFile", "writeFile", "appendFile", "unlink", "rm", "rmdi
 export const nodeCalls = new Map<string, LibraryCall>([
   ...of("node:fs", { ...files, watch: watches("outside"), watchFile: watches("outside") }),
   ...["node:fs/promises", "node:fs.promises"].flatMap((m) => of(m, { ...Object.fromEntries(inPromises.map((k) => [k, inPromise(files[`${k}Sync`]!)])), access: inPromise(asks("undef")) })),
-  ...of("node:path", { ...all(asks("str"), "dirname", "basename", "extname", "join", "normalize", "resolve", "relative"), isAbsolute: asks("bool"), parse: asks("outside") }),
+  ...of("node:path", { ...all(asks("str"), "dirname", "basename", "extname", "join", "normalize", "resolve", "relative"), isAbsolute: asks("bool"), parse: unsaid }),
   ...of("node:os", {
     ...all(asks("num"), "availableParallelism", "totalmem", "freemem", "uptime"), ...all(asks("str"), "homedir", "tmpdir", "platform", "arch", "hostname", "type", "release"),
-    ...all(asks("outside"), "cpus", "loadavg"),
+    ...all(unsaid, "cpus", "loadavg"),
   }),
   ...of("node:url", { fileURLToPath: asks("str"), pathToFileURL: (o, args, d) => { data(o, args); o.emit(["new", d, o.classOf("URL"), []]); return true; } }),
   ...of("node:crypto", {
@@ -589,7 +591,7 @@ export const nodeCalls = new Map<string, LibraryCall>([
   ...of("process", {
     ...all(exits, "exit", "abort", "reallyExit"),
     ...all(asks("undef"), "chdir", "emitWarning"), cwd: asks("str"), ...all(asks("num"), "uptime", "umask", "constrainedMemory", "availableMemory", "memoryUsage.rss"),
-    ...all(asks("outside"), "hrtime", "resourceUsage"), "hrtime.bigint": asks("big"),
+    ...all(unsaid, "hrtime", "resourceUsage"), "hrtime.bigint": asks("big"),
     cpuUsage: numbersObject(["user", "system"]),
     threadCpuUsage: numbersObject(["user", "system"]),
     memoryUsage: numbersObject(["rss", "heapTotal", "heapUsed", "external", "arrayBuffers"]),
@@ -666,6 +668,8 @@ export const NODE = new Set(["process", "Buffer", "setImmediate", "clearImmediat
 /** Node's modules, and those of others with something here. What another has is something of which nobody knows anything. */
 export const MODULES = new Set([...nodeCalls.keys(), ...nodeNews.keys(), ...nodeConstants.keys(), ...nodeClasses.keys()].flatMap((k) => { const m = /^(node:\w+|@?[\w:/]+)\.\w/.exec(k)?.[1]; return m && /[:/]/.test(m) ? [m] : []; }));
 for (const m of builtinModules) MODULES.add(moduleName(m));
+/** What is told here by nothing but its declaration, though there is a rule for what is above it or for what it does with its arguments. */
+export const BY_TYPE: ReadonlySet<string> = new Set([...[...nodeCalls].flatMap(([path, f]) => (f === unsaid ? [path] : [])), "process.versions", "process.release", "process.features", "process.stdin", "node:worker_threads.parentPort"]);
 /** What stands under the path here in Node: a text, since the observer runs it too, in the process of the program. */
 export const STANDING = `(path) => {
   const m = /^(node:[\\w/]+)(?:\\.(.*))?$/.exec(path), of = m ? process.getBuiltinModule(m[1]) : globalThis;

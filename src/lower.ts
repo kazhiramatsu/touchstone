@@ -13,7 +13,7 @@ import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { CLONED_WHOLE, LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ownNames, ownValues, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, ofLists, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo, shownByCallers } from "./library.ts";
-import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
+import { BY_TYPE, hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
 import type { Provided } from "./provided.ts";
@@ -943,6 +943,9 @@ const isKnownClass = (name: string | undefined): boolean => name !== undefined &
 /** Is it the name of an array of numbers, or of bigints? */
 const BIGINTS = ["BigInt64Array", "BigUint64Array"], isNumbers = (name: string): boolean => name === "Buffer" || NUMBERS.includes(name) || BIGINTS.includes(name);
 /** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
+const MODELLED: readonly ReadonlyMap<string, unknown>[] = [libraryCalls, alsoCalled, nodeCalls, libraryNews, nodeNews, libraryConstants, nodeConstants, borrowed, libraryClasses, nodeClasses];
+/** What has the whole language in it as well, or everything that a program has. */
+const ALL_IN_ONE = /^(?:global|globalThis|self|window|frames|parent|top|module|exports|require)(?:\.|$)|^process$/;
 const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && isKnownClass(path.slice(0, -".prototype".length));
 /** Is it one of the language's that is no class's here, to which nothing leads as if it came from outside? What stands under `prototype` in
  *  a function without a rule does, and what a program puts there would not be found here. */
@@ -12319,8 +12322,9 @@ class Lowering {
     if (this.givenAsAnything(e)) return d;
     const s = this.checker.getResolvedSignature(e), by = s?.declaration, t = s?.getReturnType();
     if (!t || (by && !ts.isJSDocSignature(by) && this.runs(by, e) && !by.typeParameters)) return d;
-    // (the library's own functions give what they say. What is in one of its things the program has put there)
-    if (by && this.program.isSourceFileDefaultLibrary(by.getSourceFile()) && !this.typeArgumentsOf(this.typeOf(ts.isPropertyAccessExpression(e.expression) ? e.expression.expression : e.expression)).length) return d;
+    // (the library's own functions give what they say. What is in one of its things the program has put there. And of what a library knows by its declaration alone it may have changed
+    //  what is given)
+    if (by && !this.ofEnvironment(this.libraryPath(e.expression)) && this.program.isSourceFileDefaultLibrary(by.getSourceFile()) && !this.typeArgumentsOf(this.typeOf(ts.isPropertyAccessExpression(e.expression) ? e.expression.expression : e.expression)).length) return d;
     const goal = this.goalOf(t);
     if (goal === undefined || goal === this.places[d]!.goal) return d;
     const q = this.place(this.textOf(e), "answer", e, ts.isOptionalChain(e) ? this.unionTy([goal, this.internTy(["undef"], "undefined")]) : goal);
@@ -12460,7 +12464,7 @@ class Lowering {
       case K.NewExpression: {
         const c = e as ts.NewExpression;
         const lib = this.libraryPath(bare(c.expression));
-        if (lib !== undefined && !isKnownClass(lib)) {
+        if (lib !== undefined && !isKnownClass(lib) && !this.ofEnvironment(lib)) {
           const f = libraryNews.get(lib), its = nodeNews.get(lib);
           this.takeAll(c.expression);
           const d = this.temp(e);
@@ -12639,6 +12643,8 @@ class Lowering {
       this.prototypeAt ??= e;
       return this.libraryOwn(e);
     }
+    const told = this.ofEnvironment(path), its = told && this.byDeclaration(e, told, path);
+    if (its !== undefined) return its;
     // (what a function has there of which nothing is known is as little known as what any other name of it gives)
     const of = /^(\w+)\.prototype$/.exec(path)?.[1];
     if (of !== undefined && of !== "Symbol" && kindThere(of) === "function" && !isKnownClass(of) && !isKnown(of)) return this.stranger(e);
@@ -12736,8 +12742,9 @@ class Lowering {
     return joinOf(this.file)?.spaces.has(i.getStart(this.file)) === true || module !== undefined && ts.isSourceFile(module) && !module.isDeclarationFile;
   }
   /** What a library has from elsewhere is what is declared of it, if something is: another module, or what `declare` speaks of, keeps to its types as those do who call (`KEPT`). */
-  private byDeclaration(e: ts.Identifier, s: ts.Symbol, from: string): number | undefined {
-    const is = s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s, type = this.libraryMode && is.flags & ts.SymbolFlags.Value ? this.checker.getTypeOfSymbolAtLocation(is, e) : undefined;
+  private byDeclaration(e: ts.Node, s: ts.Symbol, from: string): number | undefined {
+    // (not what TypeScript takes it for where it is read: it is one for all places)
+    const is = s.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(s) : s, type = this.libraryMode && is.flags & ts.SymbolFlags.Value ? this.checker.getTypeOfSymbol(is) : undefined;
     if (!type) return undefined;
     let all = this.fromElsewhere.get(is)?.all;
     if (all === undefined) this.fromElsewhere.set(is, { all: all = this.place("", "value", e, undefined, 0), type, node: e, from });
@@ -12745,6 +12752,22 @@ class Lowering {
     this.emit(["copy", d, all], e);
     return d;
   }
+  /** What the environment has under the path, if a library is to be told of it by its declaration: something of which nothing else is known here (`crypto.subtle`, `statfsSync`). What
+   *  belongs to the language is no such thing, nor is what has all of that in it, or runs what it is given as a program. */
+  private ofEnvironment(path: string | undefined): ts.Symbol | undefined {
+    if (path === undefined || !this.libraryMode || OF_THE_LANGUAGE.test(path) || UNLIKE.test(path) || ALL_IN_ONE.test(path) || /\.prototype(\.|$)/.test(path) || !BY_TYPE.has(path) && (MODELLED.some((all) => all.has(path)) || kindThere(path) !== "undefined" && isKnown(path))) return undefined;
+    const had = this.inEnvironment.get(path);
+    if (had !== undefined) return had ?? undefined;
+    const C = this.checker, [, module, names] = /^(node:[\w/]+)?\.?(.*)$/.exec(path)!, [first, ...rest] = names!.split(".");
+    const as = (x: ts.Symbol | undefined): ts.Symbol | undefined => (x && x.flags & ts.SymbolFlags.Alias ? C.getAliasedSymbol(x) : x);
+    const of = module ? C.getAmbientModules().find((m) => m.name === `"${module}"`) : undefined, whole = as(of ? of.exports?.get(ts.InternalSymbolName.ExportEquals) : undefined);
+    let s = as(!module ? C.resolveName(first!, undefined, ts.SymbolFlags.Value, false) : (of && C.getExportsOfModule(of).find((x) => x.name === first)) ?? (whole && C.getPropertyOfType(C.getTypeOfSymbol(whole), first!)));
+    for (const k of rest) s &&= C.getPropertyOfType(C.getTypeOfSymbol(s), k);
+    const is = s && s.flags & ts.SymbolFlags.Value ? s : undefined;
+    this.inEnvironment.set(path, is ?? null);
+    return is;
+  }
+  private readonly inEnvironment = new Map<string, ts.Symbol | null>();
   private readonly fromElsewhere = new Map<ts.Symbol, { all: number; type: ts.Type; node: ts.Node; from: string }>();
   /** Something that code has made of which nobody knows anything. */
   private stranger(n: ts.Node): number { this.strange = true; const d = this.temp(n); this.emit(["outside", d], n); return d; }
@@ -13376,8 +13399,9 @@ class Lowering {
       this.takeAll(e);
       return this.libraryOwn(e);
     }
-    // (what one of the library's classes has itself it has as any class does, and so has its prototype)
-    if (this.isPartOf(of, lib)) {
+    // (what one of the library's classes has itself it has as any class does, and so has its prototype. What is in a thing that a library is told of by its declaration is
+    //  looked for in there: the program may have changed it)
+    if (this.isPartOf(of, lib) && !this.ofEnvironment(of)) {
       this.takeAll(e);
       return this.libraryPart(lib, e);
     }
@@ -13400,7 +13424,7 @@ class Lowering {
     return lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib) || nodeCalls.has(lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);
   }
   private libraryPart(lib: string, e: ts.Node): number {
-    const v = this.libraryValue(lib, e);
+    const v = this.ofEnvironment(lib) ? undefined : this.libraryValue(lib, e);
     return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e, true);
   }
   /** `const { log, table: t } = console`: where each name takes one of these things it is what `console.log` is, and nobody gets hold of what it
@@ -14012,7 +14036,7 @@ class Lowering {
       const d = this.temp(e), [args, more] = this.oneByOne(this.given(e), e);
       return hashing.get(hash)!(this.out(e), args, d, this.saidOf(e), more) ? d : this.refuse(e, `this use of ${hash}`);
     }
-    const lib = this.libraryPath(c), known = lib === undefined || ts.isTaggedTemplateExpression(e) ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
+    const lib = this.libraryPath(c), known = lib === undefined || ts.isTaggedTemplateExpression(e) || this.ofEnvironment(lib) ? undefined : libraryCalls.get(lib) ?? alsoCalled.get(lib) ?? nodeCalls.get(lib);
     if (lib === "String.raw" && ts.isTaggedTemplateExpression(e)) {      // (it makes texts of the values, in their order)
       this.takeAll(c);
       const [[, ...values]] = this.given(e);
@@ -14058,7 +14082,14 @@ class Lowering {
     }
     // (a method of a value that the library has is asked of that, and one of a class's prototype)
     const owner = ts.isPropertyAccessExpression(c) ? this.libraryPath(c.expression) : undefined;
-    if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner)) {
+    if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner) && !this.ofEnvironment(owner)) {
+      if (this.ofEnvironment(lib)) {
+        this.takeAll(c);
+        const d = this.temp(e), f = this.asItIs(lib, c), args = this.given(e);
+        this.emitCall(["call", d, this.givenHere(e, d, f, undefined, args), this.undef(c), ...args], e);
+        if (ts.isOptionalChain(e)) this.emit(["undef", d], e);
+        return d;
+      }
       this.takeAll(c);
       // (`Array.prototype.push(1)` puts it on what every array inherits from)
       if (owner !== undefined && isSharedPrototype(owner)) {
