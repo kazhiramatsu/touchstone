@@ -2074,6 +2074,18 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         handed over and has no name. The list has to be a real one whose method is the library's, and always the one that is in its variable. In
         `this.xs.forEach((x, i) => this.xs[i])` a store under `xs` in any round counts (`rounds`), and nothing may run between the list and the first call.
         `ofTold` holds this to random functions.
+        What none of these shapes covers is worked out (2026-12-30, `src/ranges.ts`): a search by halves, two indices that go towards each other, sorts, a heap,
+        `% xs.length`, `Math.floor(Math.random() * xs.length)`, `xs[++i]`, `xs[xs.length >> 1]`, the length behind `push`. The function is gone through in the order in which
+        it runs. At each place it is known how much larger one of its variables, 0 or a length may be than another one (`x <= y + c`, with all that follows from two of them),
+        and which variables hold whole numbers. Where two ways meet, what is so on both of them is left. A loop is gone through until each round leaves what it has begun with:
+        what it does not leave is given up (a c that grows is taken for -1, 0 or 1 first). What may be left out (`o?.f(xs.push(v))`, a default, a `case` further down) has not been done.
+        A fact is kept together with the places that it is from, because what it takes for granted has to be asked: that a variable holds a number, that a list is
+        a real one whose methods are the library's, and that nothing makes the list shorter from there on in any round (`Bound.region`, `rounds`).
+        `xs.length = n` is no more than a cut where n is known not to be larger, and tells how long the list is from then on (`cut`).
+        That no list has 2^30 elements none of which is missing is taken for granted (V8 has no room for so many): so `low + high` is what it says, and `>> 1` of it is not below 0.
+        Nothing is said of a function with more than 40 variables that count, of a very long one, of variables that another function assigns, of `var` in another function, of
+        parameters (only a caller knows that `low` is not below 0: a sort that calls itself), nor of fields (`this.at`).
+        All of tsc-ts takes 0.2 s. `ofRanges` in `tests/narrowed.ts` holds it to random functions: the first ones found that a `case` further down was taken to have been asked.
         What makes a list says how long it is (2026-12-30, `madeAsLong`, `filledForEach`): as long as the one that it is made of (`xs.map(f)`, `toSorted`,
         `toReversed`, `slice()`, `[...xs]`, `Array.from(xs, f)`: an index of the one is one of the other, both ways), as long at least (`[a, ...xs]`,
         `for (const x of xs) ys.push(x)` without a `break`), or as long as a number says (`new Array(n + 1).fill(v)`, `Array.from({ length: n }, f)`).

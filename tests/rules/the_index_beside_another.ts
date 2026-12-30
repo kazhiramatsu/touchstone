@@ -1,4 +1,4 @@
-// open: 7:51, 8:76, 10:65, 11:62, 14:66, 15:63, 16:51, 17:27, 23:55, 25:33, 30:32, 31:30, 33:9, 37:84, 40:26, 43:9, 43:30, 47:29, 48:27
+// open: 7:51, 8:76, 10:65, 11:62, 14:66, 15:63, 16:51, 17:27, 23:55, 25:33, 30:32, 33:9, 37:84, 40:26, 43:9, 43:30, 47:29, 48:27
 // An index that is known to be one of an array's says something of the one beside it, and of the last; and what `indexOf` gives is
 // one of them where it is not -1.
 const c = (): boolean => Math.random() < 0.5;

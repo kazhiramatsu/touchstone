@@ -97,15 +97,12 @@ same_layout_v4_wrong_downcast_param.ts
   12:33 claim p as A: B
 
 sibling_store_past_the_end.ts
-  13:16 parameter a: undefined, B (a consequence)
-  14:31 receiver .g5 =: undefined, B (a consequence)
-  24:9 claim keep[keep.length - 2] as A: undefined, B
-  25:9 variable victim: undefined
-  26:23 receiver .count(): undefined (a consequence)
+  13:16 parameter a: B (a consequence)
+  14:31 receiver .g5 =: B (a consequence)
+  24:9 claim keep[keep.length - 2] as A: B
   26:61 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   26:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   26:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol
-  28:23 receiver .first(): undefined (a consequence)
   28:61 receiver .constructor: undefined, null, a number, a string, a boolean, a bigint, a symbol (a consequence)
   28:61 receiver .name: undefined, null, a number, a string, a boolean, a bigint, a symbol
   28:62 claim e as Error: undefined, null, a number, a string, a boolean, a bigint, a symbol

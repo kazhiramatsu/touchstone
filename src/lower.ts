@@ -6,6 +6,7 @@
 //    form nobody thought of stops the program instead of passing as if it were not there.
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
+import { ranges, span, type Host, type Known, type List } from "./ranges.ts";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, isElsewhere, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
@@ -328,10 +329,13 @@ type BoundKind =
 interface Natural { guards: readonly Guard[]; needsProtoSafe: boolean; min: number }
 /** (how far up the least of them is counted) */
 const COUNTED = 32;
+/** What tells how long a list is, or where something stands in it. */
+const MEASURED: ReadonlySet<string> = new Set(["push", "unshift", "indexOf", "lastIndexOf", "findIndex", "findLastIndex"]);
 /** (what a bound says that is of no list) */
 const OF_NONE: ArrRef = { base: -1, names: [], key: "" };
 /** A runtime length bound proved by a condition or `const len = arr.length` / `Math.min(...)` declaration. */
-interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number; making?: ts.Node }; mayBeNaN?: true; rounds?: true; spec: BoundKind }
+interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number; making?: ts.Node }; mayBeNaN?: true; rounds?: true; cut?: readonly ts.Node[]; spec: BoundKind }
+// (`cut`: the `xs.length` of `xs.length = n`, from which on it is known how long the list is: that store is none in between)
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.ElementAccessExpression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
@@ -1147,6 +1151,8 @@ class Lowering {
   /** Region for each local `const` array declaration that may be checked as a fresh unescaped array. */
   private readonly declRegion = new Map<ts.Declaration, { tests: readonly ts.Node[]; region: readonly ts.Node[] }>();
   /** Cached per-function map of local `let`/`const` declarations proved to hold only non-negative integers (with any required guards). */
+  /** What each index is known to be, by the function that it stands in. */
+  private readonly ranged = new Map<ts.Node, ReadonlyMap<ts.Expression, Known>>();
   private readonly nonNegIntCache = new Map<string, ReadonlyMap<ts.Declaration, Natural>>();
   /** Memoized interprocedural summary: parameter indices required to be non-negative integers so every return of `fn` is a non-negative integer. */
   private readonly fnNonNegReturnCache = new Map<ts.FunctionLikeDeclaration, { reqParams: readonly number[] } | null>();
@@ -8685,6 +8691,60 @@ class Lowering {
     }
     return undefined;
   }
+  /** The same where what is known of the index is not found by the shape of a test, but by going through all of the function (src/ranges.ts). */
+  private inRange(e: ts.ElementAccessExpression | ts.PropertyAccessExpression, what: "read" | "write"): Bound | undefined {
+    const scope = owner(e);
+    if (!scope || ts.isElementAccessExpression(e) && !this.counts(e.argumentExpression)) return undefined;
+    let all = this.ranged.get(scope);
+    if (!all) this.ranged.set(scope, all = ranges(scope, this.numbersIn(scope)));
+    const why = all.get(e)?.[what], arr = why && this.arrRefOf(e.expression);
+    if (!why || !arr) return undefined;
+    const guards: Guard[] = [];
+    for (const n of why.keys()) {
+      const gs = ts.isIdentifier(n) ? [this.nonNumGuard(this.fn, n, n)] : ts.isPropertyAccessExpression(n) ? this.realArrayGuards(this.fn, n.expression, n, undefined, true)
+        : ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && MEASURED.has(n.expression.name.text) ? this.realArrayGuards(this.fn, n.expression.expression, n, n.expression.name.text) : [];
+      if (!gs) return undefined;
+      guards.push(...gs);
+    }
+    const region = span(e, why), cut = [...why.keys()].filter((n) => ts.isPropertyAccessExpression(n) && this.storeOf(n) !== undefined);
+    return { arr, arrUntil: Infinity, from: region[0]!.pos, tests: [], region, rounds: true, ...(cut.length ? { cut } : {}), guards, spec: { kind: "minLen", min: 0 } };
+  }
+  private cutInRange(t: ts.PropertyAccessExpression | ts.ElementAccessExpression): { storeAt: ts.Node; bound: Bound } | undefined {
+    const p = this.storeOf(t), bound = p && this.parseConstNonNegInt(p.right) !== 0 ? this.inRange(t, "write") : undefined;
+    return bound && { storeAt: p!, bound };
+  }
+  /** `t = x`, of t. */
+  private storeOf(t: ts.Expression): ts.BinaryExpression | undefined {
+    let up: ts.Node = t;
+    while (isAround(up.parent)) up = up.parent;
+    const p = up.parent;
+    return ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind === K.EqualsToken ? p : undefined;
+  }
+  /** Whether it is a number by its type. */
+  private counts(e: ts.Expression): boolean { const t = this.typeOf(e); return (t.isUnion() ? t.types : [t]).every((u) => (u.flags & ts.TypeFlags.NumberLike) !== 0); }
+  /** What is a variable of the function's own, and which list something is: by their declarations, for the places of what stands further below are not there yet. */
+  private numbersIn(scope: ts.Node): Host {
+    const variable = (e: ts.Identifier): string | undefined => {
+      const s = this.symbol(e), d = s && this.inProgram(s) ? key(s) : undefined;
+      if (!d || d.getSourceFile() !== this.file || !ts.isVariableDeclaration(d) && !ts.isParameter(d) && !ts.isBindingElement(d)) return undefined;
+      const sets = this.assigned.get(d) ?? [];
+      if (owner(d) === scope ? sets.some((a) => owner(a) !== scope) : sets.length || !ts.isParameter(d) && !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped)) return undefined;
+      return `${d.pos}`;
+    };
+    const counts = (e: ts.Expression): boolean => this.counts(e);
+    const list = (e: ts.Expression): List | undefined => {
+      e = this.nonNullUnwrap(e);
+      if (e.kind === K.ThisKeyword) return { key: "this", on: [] };
+      if (ts.isIdentifier(e)) { const v = variable(e); return v === undefined ? undefined : { key: v, on: [v] }; }
+      if (!ts.isPropertyAccessExpression(e) && !ts.isElementAccessExpression(e) || ts.isOptionalChain(e)) return undefined;
+      const of = list(e.expression), i = ts.isElementAccessExpression(e) ? bare(e.argumentExpression) : undefined, name = ts.isPropertyAccessExpression(e) ? this.nameOf(e.name) : this.named(e.argumentExpression);
+      if (!of) return undefined;
+      if (name !== undefined) return { key: `${of.key}.${JSON.stringify(name)}`, on: [...of.on, `.${ts.isPropertyAccessExpression(e) ? e.name.text : name}`] };
+      const by = i && ts.isIdentifier(i) && counts(i) ? variable(i) : undefined;
+      return by === undefined ? undefined : { key: `${of.key}[${by}]`, on: [...of.on, by] };
+    };
+    return { variable, counts, list, library: (e) => this.libraryPath(e), kept: (name) => !this.everywhere.has(name), constant: (e) => { const c = this.constantOf(e); return typeof c === "number" ? c : undefined; } };
+  }
   /** Finds a live bound proving `idx <= arr.length` (so `arr[idx] = ...` never creates holes), or `"zero"` for constant `0`. */
   private matchWriteBound(t: ts.ElementAccessExpression, storeAt: ts.Node | undefined): "zero" | Bound | undefined {
     const idx = bare(t.argumentExpression);
@@ -9418,7 +9478,7 @@ class Lowering {
       }
       for (const e of this.effects(fn)) {
         if (changed) break;
-        if (selfSet !== undefined && e.selfSet === selfSet) continue;
+        if (selfSet !== undefined && e.selfSet === selfSet || e.selfSet !== undefined && chain.some((b) => b.cut?.includes(e.selfSet!))) continue;
         const hitSelf = selfSet !== undefined && e.node === at;
         let hit = hitSelf;
         if (!hit) for (const b of chain) if (this.between(e.node, b, at)) { hit = true; break; }
@@ -11983,7 +12043,7 @@ class Lowering {
     const raw = (to: number, of: number): Instr => (k !== undefined ? ["get", to, this.methodsOf(of, k, to, e), k] : ["index", to, of, known ? i : this.byName(e.expression, i, d, e)]);
     // (a list of theirs has what its type says up to its end, and a tuple has it by its number)
     const at = bare(e.argumentExpression), nth = this.libraryMode && k === undefined && ts.isNumericLiteral(at) && namesElement(at.text) ? at.text : undefined;
-    const bound = !ts.isOptionalChain(e) && k === undefined && !known && !taken ? this.matchBound(e) : undefined;
+    const bound = !ts.isOptionalChain(e) && k === undefined && !known && !taken ? this.matchBound(e) ?? this.inRange(e, "read") : undefined;
     const itsOwn = k === undefined && !known && !taken && !bound ? this.keyOfItself(e) : undefined;
     if (k === "__proto__") this.inherited(d, o, e);
     else if (itsOwn) {
@@ -13099,7 +13159,7 @@ class Lowering {
   private put(o: number, k: string, v: number, t: ts.Expression): void {
     if (k === "__proto__") { this.inherit(o, v, t); return; }
     if (k === "length" && (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t))) {
-      const lb = this.matchLengthBound(t);
+      const lb = this.matchLengthBound(t) ?? this.cutInRange(t);
       if (lb) {
         const isArr = this.temp(t), arr = this.temp(t), other = this.temp(t), nonNum = this.temp(t), num = this.temp(t), shrunkArr = this.temp(t);
         const { theirs, rest } = this.libraryMode ? this.byWhose(o, t) : { theirs: undefined, rest: o };
@@ -13203,13 +13263,13 @@ class Lowering {
         const storeAt = (ts.isBinaryExpression(p) && p.left === up && p.operatorToken.kind >= K.FirstAssignment && p.operatorToken.kind <= K.LastAssignment) ||
           ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && p.operand === up && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken))
           ? p : undefined;
-        const wb = !ts.isOptionalChain(t) ? this.matchWriteBound(t, storeAt) : undefined;
+        const wb = !ts.isOptionalChain(t) ? this.matchWriteBound(t, storeAt) ?? this.inRange(t, "write") : undefined;
         if (wb === "zero") {
           this.emit(["setIndex", o, i, s, true], t);
         } else if (wb) {
           this.emit(["setIndex", o, i, s, true], t);
           for (const list of this.otherLists(t.expression, wb.arr, t)) this.emit(["setIndex", list, i, s], t);
-          this.boundedWrites.push({ fn: this.fn, at: storeAt!, target: t, of: o, idx: i, val: s, bound: wb });
+          this.boundedWrites.push({ fn: this.fn, at: storeAt ?? t, target: t, of: o, idx: i, val: s, bound: wb });
         } else {
           this.emit(["setIndex", o, i, s], t);
         }
