@@ -3052,7 +3052,7 @@
  "the marks of what a thing has not are names of it": "touchstone check --library rules/written_out_and_nothing_else_known.ts",
  "the members of an enum do not come through its test": "rules/casts_to_enums_tested.ts",
  "the memory is enough": "the memory that it takes",
- "the method of an array asks what it is given as bytes do": "rules/what_an_array_is_asked.ts",
+ "the method of an array asks what it is given as bytes do": "rules/what_one_of_two_methods_is_given.ts",
  "the methods of a collection are the library's whatever it has been given": "rules/methods_put_on_a_collection.ts",
  "the methods of an object have no `super`": "rules/super_in_an_object.ts",
  "the module's `URL` is not the global one": "rules/addresses.ts",
