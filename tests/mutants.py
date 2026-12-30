@@ -4709,6 +4709,7 @@ MUTANTS = [
     ('what is in a list that is cloned is taken for the list', B, '  cloned(within, copies);', '  cloned(all, copies);'),
     ('a clone has what an instance finds in its class', L, '!p.declarations?.some((d) => ts.isClassLike(d.parent) || this.ofLibrary(d))', '!p.declarations?.some((d) => ts.isParameter(d) || this.ofLibrary(d))'),
     ('a clone of an error has what has been put on it', L, 'ts.isClassLike(d.parent) || this.ofLibrary(d))', 'ts.isClassLike(d.parent))'),
+    ('what is the same as another thing is none of that', L, '{ return !saysNothing(this.checker, t) && (saysNothing(this.checker, than)', '{ return isUnit(t) && (saysNothing(this.checker, than)'),
 ]
 
 

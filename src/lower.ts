@@ -7145,8 +7145,8 @@ class Lowering {
     this.emit(["assume", nan, num, ["value", ...NAN], false], c);
     return new Map([[q, [[same], [said(["typeof", "number"], true), said(["value", ...NAN], false), said(["there", nan], true)]]]]);
   }
-  /** Does the one type tell of single values, and the other of more than these? */
-  private saysMore(t: ts.Type, than: ts.Type): boolean { return isUnit(t) && (saysNothing(this.checker, than) || !this.checker.isTypeAssignableTo(than, t)); }
+  /** Does the one type leave out some of what the other lets be there? */
+  private saysMore(t: ts.Type, than: ts.Type): boolean { return !saysNothing(this.checker, t) && (saysNothing(this.checker, than) || !this.checker.isTypeAssignableTo(than, t)); }
   /** What the expression has given, for what is asked of it: also where that is asked of a function, wherever this is called. */
   private valueFor<T>(e: ts.Expression, c: ts.Node, f: (o: number, by: ts.Expression) => T): T | undefined {
     return this.meant(e, (e) => {
@@ -7178,7 +7178,7 @@ class Lowering {
   }
   /** What the list, the set or the map keeps, and `it` where it may be none of these, or have another method there. */
   private keptThere(of: ts.Expression, method: string, sought: ts.Type, it: () => number, c: ts.Node): number | undefined {
-    const says = (t: ts.Type | undefined): boolean => t !== undefined && (this.saysMore(t, sought) || saysNothing(this.checker, sought) && !saysNothing(this.checker, t)), all = this.temp(c);
+    const says = (t: ts.Type | undefined): boolean => t !== undefined && (isUnit(t) && this.saysMore(t, sought) || saysNothing(this.checker, sought) && !saysNothing(this.checker, t)), all = this.temp(c);
     if (method !== "has") {
       const own = this.meant(of, (of) => {
         const x = bare(of), lib = ts.isCallExpression(x) && !ts.isOptionalChain(x) && x.arguments.length === 1 && !ts.isSpreadElement(x.arguments[0]!) ? this.libraryPath(bare(x.expression)) : undefined;
@@ -7343,7 +7343,7 @@ class Lowering {
     // (what it has been compared with is what stands there)
     const own = c === undefined ? undefined : this.readAgain(a, from) ?? this.choice(a) ?? this.elementAsked(a);
     if (own !== undefined) out.set(own, [[{ test: ["same", this.constantAt(c!, v)], truth, from }]]);
-    // (and where that is no constant, one of those that its type tells of)
+    // (and where that is no constant, it is that all the same, of which its type may tell more)
     if (c === undefined && truth && this.saysMore(this.typeOf(v), this.typeOf(a))) {
       const q = this.readAgain(a, from) ?? this.choice(a) ?? this.elementAsked(a), one = q === undefined ? undefined : this.valueFor(v, v, (o) => o);
       if (q !== undefined && one !== undefined) out.set(q, [[{ test: ["same", one], truth, from }]]);
