@@ -1,7 +1,8 @@
-// The tests.    node tests/run.ts [--write] [--first] [--names=JSON] [--kept]
+// The tests.    node tests/run.ts [--write] [--first] [--names=JSON] [--kept] [--again | --once]
 //
 // (--first: stop at the first failure. --names: only the pieces of these names. --kept: what the programs do under Node is taken from files that checker.setup.ts has
-// written, for whoever runs this again and again with another checker.)
+// written, for whoever runs this again and again with another checker. --again: only the programs in a function that is called many times; --once: all but those.
+// The two together are all the tests, for two machines.)
 //
 // tests/open     programs whose types say something else than what stands there (garnet's open cases, and what was found
 //                since): each is reported as tests/open/expected.txt has it. --write writes that file anew.
@@ -46,7 +47,8 @@ let wrong: string[] = [];
 const fail = (name: string, what: string): void => { wrong.push(`${name}: ${what}`); };
 const flags = process.argv.slice(2), write = flags.includes("--write"), first = flags.includes("--first"), names = namesIn(flags), want = expected();
 const pieces: [name: string, does: () => Omit<Made, "wrong"> | void][] = [];
-const piece = (name: string, does: () => Omit<Made, "wrong"> | void): void => { if (!names || names.has(name)) pieces.push([name, does]); };
+const again = flags.includes("--again"), once = flags.includes("--once");
+const piece = (name: string, does: () => Omit<Made, "wrong"> | void, many = false): void => { if ((!names || names.has(name)) && !(many ? once : again)) pieces.push([name, does]); };
 
 for (const h of held("open", "closed", "rules", "joined", "refused")) piece(h.name, () => {
   const { result: r, wrong: ws } = judge(h, h.kind === "refused" ? undefined : flags.includes("--kept") ? found(h) : shown(h), write && h.kind === "open" ? undefined : want.get(h.name));
@@ -58,7 +60,7 @@ for (const h of held("open", "closed", "rules", "joined", "refused")) piece(h.na
 for (const h of held("open", "closed", "rules")) piece(`${h.name}, ten times`, () => {
   const { program, source } = load("again.ts", `const all = (): void => {\n${h.text.replace(/^export /gm, "")}\n};\n${"all(); ".repeat(10)}`), { fault } = checkSource(program, source);
   if (fault) fail(h.name, `in a function that is called ten times: ${fault}`);
-});
+}, true);
 /** Is every refusal of the lowering met by one of the programs? */
 function refusals(met: ReadonlySet<string>): void {
   // what the lowering says when it refuses, as patterns: its calls of `refuse`, the instructions it writes itself, and what
@@ -330,9 +332,10 @@ const made = await shared(pieces.length, (k): Made => {
 });
 for (const m of made) { for (const w of m.met ?? []) met.add(w); if (m.line) lines.push(m.line); }
 wrong = [];
-if (!names) refusals(met);
+if (!names && !again) refusals(met);
 // (tests/mutants.py names the test that has seen a fault: one that is not there would see none, and all the others are asked then)
 for (const n of names ?? []) if (!pieces.some(([name]) => name === n)) fail(n, "there is no test of this name");
+if (pieces.length === 0) fail("tests/run.ts", "there is nothing to be done");
 say(wrong);
 if (write) writeFileSync(here("open/expected.txt"), lines.join("\n"));
 forget();
