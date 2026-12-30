@@ -2528,6 +2528,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     this one (`matchName`), and so may an accessor of any class; an object as `k` may say another name each time, so what it is of is read anew.
     An element that is stored under a number, and a property that is stored under a name, leave it if what they are stored in is not `x` (`sameArray`).
     Nothing is known where more than instances of classes may have an accessor (`looseAccessors`), and nothing of `x[k].a` beyond the value that `x[k]` had. `ofKeys` in `tests/narrowed.ts` holds it to random functions.
+    What a `for` counts (2026-12-31, `isOneValue`) is such a variable in what the loop runs, where only the head puts something into it: each round has one of its own, which
+    gets what it has before the round begins, for the functions that the round makes as well. In the head itself `xs[i]` is one element before `i++` and another behind it.
   - What is stored two names deep is known as well (since 2026-12-29, `followedBase`): after `x.a.k = v`, `x.a.k` is v until something may have
     changed the one or the other, and where `x.a` may have become another thing before the store was done it is whatever that has (`storedThere`).
     So `if (!Array.isArray(this.lists[k])) this.lists[k] = []; this.lists[k].push(v);` is proved. Three names deep nothing is followed.

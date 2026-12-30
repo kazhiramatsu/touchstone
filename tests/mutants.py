@@ -3005,7 +3005,7 @@ MUTANTS = [
     ("an arrow function's `arguments` are its own when a parameter changes", L, 'if (isFunction(n) && !ts.isArrowFunction(n)) return ts.forEachChild(n, (c) => (c !== n.name ?', 'if (isFunction(n)) return ts.forEachChild(n, (c) => (c !== n.name ?'),
     ('what `arguments[0]()` is given as its `this` is not `arguments`', L, 'ts.isElementAccessExpression(p) && !(ts.isCallExpression(p.parent) && p.parent.expression === p)) && p.expression === on', 'ts.isElementAccessExpression(p)) && p.expression === on'),
     ('a store into `arguments` only reads them', L, 'p.expression === on && !this.overwritten.has(p));', 'p.expression === on);'),
-    ('a variable that a name is in says the same after it is assigned', L, 'if (!d || this.assigned.get(d)?.length || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d))) return undefined;\n      const name = `${BY}', 'if (!d || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d))) return undefined;\n      const name = `${BY}'),
+    ('a variable that a name is in says the same after it is assigned', L, 'if (!d || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d)) || !this.isOneValue(d, k)) return undefined;\n      const name = `${BY}', 'if (!d || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d))) return undefined;\n      const name = `${BY}'),
     ('`x[k]` is known where anything may have an accessor', L, '    if (this.looseAccessors.size) return undefined;\n    return this.meant(k,', '    return this.meant(k,'),
     ('an object says the same name each time', L, 'there(part(["has", "toString"], k));', ''),
     ('`x[k]` of an instance is read of no accessor', L, 'if (all.length) out.push(part(["inst", this.placeOfAny(all, e)], o));', ''),
@@ -4647,6 +4647,10 @@ MUTANTS = [
     ('a case that names its kind by a constant tells nothing', L, 'const q = this.refinable(a.expression), t = this.constantOf(bare(v));', 'const q = this.refinable(a.expression), t = ts.isStringLiteralLike(bare(v)) ? this.constantOf(bare(v)) : undefined;'),
     ('what callers hand over as a dictionary has nothing under a text that is no name of what every object has', L, '      this.emit(["copy", d, own], e);\n      o = test(o, ["made", "typed"], false);', '      o = test(o, ["made", "typed"], false);'),
     ('what callers hand over is asked by a text together with an object of the program', L, '      this.emit(["copy", d, own], e);\n      o = test(o, ["made", "typed"], false);', '      this.emit(["copy", d, own], e);'),
+    ('what a loop counts is the same in its head as in the round before', L, 'return head !== undefined && inside(k, (by as ts.ForStatement).statement) && sets', 'return head !== undefined && sets'),
+    ('what a function puts into what a loop counts comes in no round', L, 'sets.every((a) => inside(a, head) && owner(a) === owner(by));', 'sets.every((a) => inside(a, head));'),
+    ('what a round puts into what the loop counts is there from its beginning', L, 'sets.every((a) => inside(a, head) && owner(a) === owner(by));', 'sets.every((a) => owner(a) === owner(by));'),
+    ('what a loop counts is another one each time that it is asked', L, '    return head !== undefined && inside(k,', '    return false && head !== undefined && inside(k,'),
 ]
 
 

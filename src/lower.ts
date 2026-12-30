@@ -6105,13 +6105,22 @@ class Lowering {
   private isFollowed(name: string | undefined): name is string { return name !== undefined && name !== "__proto__" && !this.looseAccessors.has(name); }
   /** The name of the property that `x[k]` stands for. */
   private nameBetween(k: ts.Expression): string | undefined { return ts.isNumericLiteral(k) ? String(Number(k.text)) : this.named(k) ?? this.byVariable(k); }
+  /** Does the variable have one value for as long as it is there, as far as `k` can see, which names it? In what a `for` runs the one that it counts has: each
+   *  round has another, which gets what it has before the round begins, and that is so for the functions that a round makes as well. */
+  private isOneValue(d: ts.Declaration, k: ts.Node): boolean {
+    const sets = this.assigned.get(d);
+    if (!sets?.length) return true;
+    // (a `var` is assigned where it is declared as well)
+    const by = d.parent.parent, head = ts.isForStatement(by) && by.initializer === d.parent ? by.incrementor : undefined;
+    return head !== undefined && inside(k, (by as ts.ForStatement).statement) && sets.every((a) => inside(a, head) && owner(a) === owner(by));
+  }
   /** The name for what stands between the brackets, if that is a variable that has one value for as long as it is there. (`assigned` has every `var`,
    *  where it is declared. And where more than instances may have an accessor nobody follows what `x[k]` gives.) */
   private byVariable(k: ts.Expression): string | undefined {
     if (this.looseAccessors.size) return undefined;
     return this.meant(k, (k) => {
       const s = ts.isIdentifier(k) && !this.asking ? this.symbol(k) : undefined, d = s && this.inProgram(s) ? key(s) : undefined;
-      if (!d || this.assigned.get(d)?.length || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d))) return undefined;
+      if (!d || !(ts.isParameter(d) || ts.isVariableDeclaration(d) || ts.isBindingElement(d)) || !this.isOneValue(d, k)) return undefined;
       const name = `${BY}${d.pos} ${s!.name}`;
       if (!this.variablesBy.has(name)) this.variablesBy.set(name, { s: s!, k });
       return name;
