@@ -1119,7 +1119,7 @@ def Program.HasTyN (p : Program) : Nat → TypeId → Value → Prop
     | .object => v.sort.noThing = false
     -- (what whoever calls the module hands over is what the type says by which it came)
     | .made m => isMade p v.sort m = true ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
-    | .ctor cs => v.sort.isOneOf cs = true
+    | .ctor cs => v.sort.isOneOf cs = true ∨ ∃ tid' i, v = .typed tid' i ∧ subTy p tid' tid = true
     | .prim k => ∃ q, v = .prim q ∧ q.kind = k
     | .lit q => v = .prim q ∧ q.kind ≠ .sym
     | .like ts => ∃ q, v = .prim q ∧ q.kind = .num ∧ ∀ t ∈ ts, q.says t.1 = t.2

@@ -1892,6 +1892,15 @@ one now, with those above it (`unusedClass`). So is each that is written elsewhe
 instances says which class that is, which ones are above it, and with which parameters, under names that no program has. What a class makes of its own parameters for the
 one above (`class Pile<T> extends Box<T[]>`) is not worked out: a `Pile<string>` is open as a `Box<string[]>`.
 
+**What a class of theirs says** (2026-12-30). What a caller hands over as a class that is only declared has what the class says of its instances (`v.a` for
+`declare class A { a: string }`), as with an interface; what `new A()` gives is from outside, and nothing is taken for granted of that. A constructor that they hand
+over (`by: new () => C`, `by: typeof C`) makes what its type says: the type of what they hand over has a function with that signature under a name of its own (`MAKES`),
+and `new by()` calls it, with all that is asked of such a call: what it is handed, and that it may do whatever they can do. Of several signatures nothing is said, nor of a
+constructor of the library's own: `typeof IncomingMessage` tells of half of Node, and the kernel, which keeps no answers while it compares two types, did not come to an end. The
+statics that the type names are there too, and `prototype` is not, for what the program puts there is on the class of its own that they may have handed back. That is so
+of the statics as well: `by.mark = 1` with `by: typeof C` is asked for where `by` came in (`makesAsSaid`), or `C.mark` was wrongly "proved" to be a string behind it while this was
+written. The rules let a thing of theirs be a class of the program's now where its type is one of that type, as they did for an instance.
+
 What was in a collection of theirs was asked for where the collection itself was given back, and nowhere else: `{ of: Set<number> }`, `Set<number>[]` and
 `() => Promise<number>` were wrongly "proved" as the same things of `string`, and an `Iterable<number>` as one of `string`. The type that a goal stands for (`whole`) goes into
 all of these now, so they are "proved in part" at most: "a Set", which it is, and no `Set<string>`. Of a collection that is made here it is still asked where something is put there

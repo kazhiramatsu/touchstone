@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ranges, span, type Host, type Known, type List } from "./ranges.ts";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, isElsewhere, HAS_INSTANCE, ITERATOR, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
@@ -4576,6 +4576,26 @@ class Lowering {
     if (all === undefined || all !== least && JSON.stringify(all) !== JSON.stringify(least)) this.looseBy.set(id, { all: all === undefined ? this.internTy(["never"], "never") : this.internTy(all, name), whole: all !== undefined, name });
     return id;
   }
+  /** What `new` makes of a constructor that callers hand over is what the type of that says. What the program stores in one has to keep to it. */
+  private makesAsSaid(t: ts.Type, id: number, is: number): void {
+    const [makes, ...more] = t.getConstructSignatures(), loose = this.looseBy.get(id), said = this.types[id]!;
+    // (the library's own constructors tell of the whole library, and nobody asks them for it)
+    if (!this.libraryMode || more.length || makes!.typeParameters || makes!.declaration && this.ofLibrary(makes!.declaration)) return;
+    const slot = (): number => { const n = this.types.push(["never"]) - 1; this.typeNames.set(n, this.typeNames.get(id)!); return n; }, all = slot(), handed = slot();
+    if (said[0] === "ctor") { this.types[id] = ["inter", [is]]; this.typeNames.set(is, this.typeNames.get(id)!); }
+    let known = false;
+    this.madeOf.set(handed, id);
+    const has = (): number => {
+      if (known) return handed;
+      known = true;
+      const parts = (this.handedParts(t, "") ?? []).filter(([k]) => k !== "prototype"), its = this.internTy(["obj", parts, null]);
+      this.types[handed] = ["inter", [is, this.internTy(["obj", [[MAKES, false, this.lowerCallSig(makes!)], ...parts], null])]];
+      if (said[0] === "ctor") { if (parts.length) this.types[id] = ["inter", [is, its]]; }
+      else this.types[all] = ["union", [handed, ...(loose && this.types[loose.all]![0] !== "never" ? [parts.length ? this.interTy([loose.all, its]) : loose.all] : [])]];
+      return handed;
+    };
+    this.looseBy.set(id, { all: said[0] === "ctor" ? id : all, whole: loose?.whole ?? true, name: this.typeNames.get(id)!, has });
+  }
   private madeTy(m: Made): number { return this.internTy(["made", m]); }
   /** Which class an instance is of whose code is not here, and which ones are above it: a type of no class at all would be every such type. */
   private namedElsewhere(t: ts.Type): Extract<Ty, ["obj", ...unknown[]]> {
@@ -5152,7 +5172,10 @@ class Lowering {
         const cls = this.types.push(["cls", this.elsewhereClasses]) - 1;
         this.typeNames.set(cls, this.typeNames.get(slot)!);
         this.writtenElsewhere.set(cls, t);
-        this.types[slot] = ["inter", [cls, this.internTy(this.namedElsewhere(t))]];
+        const by = sym!.valueDeclaration, [, named] = this.namedElsewhere(t);
+        // (what callers hand over is one, with what the class says of its instances: what the program stores in it has to keep to that)
+        const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ? this.buildObjTy(t) as Extract<Ty, ["obj", ...unknown[]]> : undefined;
+        this.types[slot] = ["inter", [cls, this.internTy(["obj", [...named, ...its?.[1] ?? []], its?.[2] ?? null])]];
       }
       return slot;
     }
@@ -5167,11 +5190,13 @@ class Lowering {
           this.everyCtor.push(every);
           this.looseBy.set(least, { all: this.unionTy([ctor, this.madeTy("maker")]), whole: false, name: this.typeNames.get(least)! });
         }
+        this.makesAsSaid(t, least, this.madeTy("maker"));
         return least;
       }
       // (the class itself, and those below it: which these are is known at the end)
-      const cs: number[] = [], id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);
+      const cs: number[] = [], is = this.types.push(["ctor", cs]) - 1, id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);
       this.ctorsOf.push([c, cs]);
+      this.makesAsSaid(t, id, is);
       return id;
     }
     // (what the library makes of these is one object whose parts are not told apart by each other: they are asked where they are used)
@@ -11257,9 +11282,19 @@ class Lowering {
           this.emit(["assume", d, some, ["has", "toString"], true], e);
           return d;
         }
-        const f = this.expr(c.expression);
+        let f = this.expr(c.expression);
         const d = this.temp(e);
         const args = this.given(c);
+        if (this.libraryMode && this.classNamed(c.expression) === undefined) {
+          const [theirs, made, other] = [this.temp(e), this.temp(e), this.temp(e)], has = this.temp(e);
+          this.emit(["assume", theirs, f, ["made", "typed"], true], e);
+          this.emit(["assume", has, theirs, ["unsaid", MAKES], false], e);
+          this.emit(["get", made, has, MAKES], e);
+          this.emit(args[1] === undefined ? ["call", d, made, this.undef(e), args[0]] : ["call", d, made, this.undef(e), args[0], args[1]], e);
+          this.emit(["assume", other, f, ["made", "typed"], false], e);
+          this.emit(["assume", other, theirs, ["unsaid", MAKES], true], e);
+          f = other;
+        }
         this.itself(true, () => { construct(this.out(e, true), d, f, args); });
         this.instead(d, f, e);
         return d;

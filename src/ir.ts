@@ -285,6 +285,8 @@ export const CUSTOM = "\ue001custom";
 export const ABOVE = "\ue001above";
 /** Where a class keeps what its constructor has returned. */
 export const RETURNS = "\ue001returns";
+/** What `new` does with a constructor that a caller hands over: a function by its type. */
+export const MAKES = "\ue001makes";
 /** What only an object has that the lowering hands over for `this` where what `bind` gives is called with `new`. */
 export const ANEW = "\ue001anew";
 /** And what it has besides where code from outside does that. */

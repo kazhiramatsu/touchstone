@@ -33,7 +33,7 @@ const SAID: Readonly<Record<string, readonly string[]>> = {
 };
 /** So many parts, and how many of those that TypeScript allows are proved in each. */
 export const PARTS = 10;
-const PROVED: readonly number[] = [40, 45, 39, 31, 30, 29, 23, 36, 34, 33];
+const PROVED: readonly number[] = [43, 45, 41, 33, 32, 32, 23, 36, 37, 33];
 
 export function wrongRetyped(part: number): string[] {
   const out: string[] = []; let proved = 0;

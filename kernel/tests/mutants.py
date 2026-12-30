@@ -471,6 +471,7 @@ MUTANTS = [
     ('what has another prototype still finds what it did', '    some (absent k ++ (a :: found p c a).flatMap fun b => (readSet p c b k).getD [])', '    some ((a :: found p c a).flatMap fun b => (readSet p c b k).getD [])'),
     ('whatever a caller hands over is what the library makes', "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .made m => isMade p a.sort m || match a with | .typed tid' => true | _ => false\n"),
     ('anything is what the library makes', "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .made m => isMade p a.sort m || match a with | .typed tid' => subTy p tid' tid | _ => true\n"),
+    ('whatever a caller hands over is a class of the program', "  | .ctor cs => a.sort.isOneOf cs || match a with | .typed tid' => subTy p tid' tid | _ => false\n", "  | .ctor cs => a.sort.isOneOf cs || match a with | .typed tid' => true | _ => false\n"),
     ('no array has a hole', "  | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty\n", "  | .sparse => !b\n"),
     ('only an array with a hole is one without', "  | .sparse => !b || a.sort.isArr && !(c.deletedOf a).isEmpty\n", "  | .sparse => a.sort.isArr && !(c.deletedOf a).isEmpty\n"),
     ("what is deleted of what somebody hands over is there all the same", " ++ typedLost p c a tid k)", ")"),

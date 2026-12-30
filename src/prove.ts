@@ -656,7 +656,7 @@ class Prover {
           case "null": return a[0] === "null";
           case "object": return !noThing(a);
           case "made": return this.isMade(a, t[1]) || (a[0] === "typed" && this.t.subTy(a[1], tid));
-          case "ctor": return a[0] === "cls" && t[1].includes(a[1]);
+          case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.subTy(a[1], tid);
           case "prim": return (a[0] === "prim" || a[0] === "const") && a[1] === t[1];
           case "lit": return a[0] === "const" && a[1] === t[1] && a[2] === t[2] && t[1] !== "sym";
           case "like": return t[1].length > 0 && covers(["prim", "num", ...t[1]] as unknown as AVal, a);

@@ -1656,7 +1656,7 @@ MUTANTS = [
     ('a type literal has an end', 'src/lower.ts', '    if (!(t.flags & ts.TypeFlags.Object)) return this.lowerNew(t);\n', '    if (!(t.flags & ts.TypeFlags.Object) || !((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference)) return this.lowerNew(t);\n'),
     ('a date that is no time gives undefined for its text of JSON', B, '"toISOString", []]); o.emit(["null", d]);', '"toISOString", []]); o.emit(["undef", d]);'),
     ("the name of a class is there in its static blocks also where it is assigned", 'src/lower.ts', """!ts.findAncestor(e, (p) => p === by)) return q;""", """true) return q;"""),
-    ('a class for a type is any class', 'src/lower.ts', 'const cs: number[] = [], id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);', 'const cs: number[] = [], id = this.looseTy(t, ["any"]);'),
+    ('a class for a type is any class', 'src/lower.ts', 'id = this.looseTy(t, ["ctor", cs], ["ctor", cs]);', 'id = this.looseTy(t, ["any"]);'),
     ('`typeof` says nothing of functions', 'src/lower.ts', '"undefined", "object", "function"]) this.emit(["const", d, "str", k], e);', '"undefined", "object"]) this.emit(["const", d, "str", k], e);'),
     ("the program's `target` is taken from its tsconfig", 'src/check.ts', 'const TAKEN = ["baseUrl",', 'const TAKEN = ["target", "lib", "baseUrl",'),
     ('a proxy of an instance does not pass for one', 'src/prove.ts', '(isOutside(v) && handed.has(c))', 'false'),
@@ -4264,6 +4264,13 @@ MUTANTS = [
     ('what an object has itself under the name of a method is any function', L, 'plainly && !this.methodsNamed(i[3]).length ? { runs', 'false ? { runs'),
     ('which function it is, is not asked', P, 'case "body": return (a[0] === "fn" && a[1] === t[1]) === truth;', 'case "body": return (a[0] === "fn") === truth;'),
     ('a function with other code is one all the same', P, 'case "body": return (a[0] === "fn" && a[1] === t[1]) === truth;', 'case "body": return truth;'),
+    ('what `new` makes of a constructor of theirs is nothing that anybody knows', L, 'if (!this.libraryMode || more.length || makes!.typeParameters ||', 'if (makes ||'),
+    ('nobody asks what the program puts on a constructor of theirs', L, 'if (parts.length) this.types[id] = ["inter", [is, its]];', ''),
+    ('what the program puts on a constructor of theirs in place of a method is with nobody', L, '    this.madeOf.set(handed, id);\n    const has = (): number => {', '    const has = (): number => {'),
+    ('a constructor of theirs that says it in several ways makes nothing', L, '          this.emit(["assume", other, theirs, ["unsaid", MAKES], true], e);\n', ''),
+    ('what a constructor of theirs says of what it inherits from is what stands there', L, '(this.handedParts(t, "") ?? []).filter(([k]) => k !== "prototype")', '(this.handedParts(t, "") ?? [])'),
+    ('a class that only a type names has none of what callers hand over', P, 'case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.subTy(a[1], tid);', 'case "ctor": return a[0] === "cls" && t[1].includes(a[1]);'),
+    ('nothing is known of what callers hand over as a class that is only declared', L, 'const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ? ', 'const its = by && false ? '),
 ]
 
 
