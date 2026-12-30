@@ -2618,6 +2618,7 @@
  "numbersObject skips data on arguments": "rules/node_return_objects_open.ts",
  "numsFrom drops SharedArrayBuffer backing": "rules/typed_array_buffers_open.ts",
  "numsFrom omits outside SharedArrayBuffer": "rules/typed_array_buffers_open.ts",
+ "observe: what `fill` answers is what it is called of": "rules/a_fill_of_its_own.ts",
  "of `(x!).k` nobody sees that it throws": "rules/throws_by_itself_where_there_is_nothing.ts",
  "of `Record<string, unknown>` only what has such names is one": "rules/of_anything_whatever_its_names.ts",
  "of `x!!.k` nobody sees that it throws": "rules/throws_by_itself_where_there_is_nothing.ts",

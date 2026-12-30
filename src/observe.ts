@@ -583,10 +583,12 @@ function stopsOf({ lowered: l }: Result, spots: ReadonlyMap<string, number>): [s
   for (const [f, fn] of fns.entries()) for (const [n, i] of fn.code.entries()) if (i[0] === "copy" || i[0] === "assume") push(copied, i[1], [[i[2], l.at[f]![n]!]]);
   for (const [first, { behind, ways }] of l.stops) {
     const told = ways.map((w) => w.map((t) => (t[0] === "inst" ? ["inst", names.get(t[1]) ?? classes[t[1]]!.name] : t))), at = (what: "value" | "parameter", n: ts.Node, back: boolean): void => { const s = spots.get(`${what} ${where(n)}`); if (s !== undefined) out.push([s, back, told, first]); };
-    if (l.places[first]!.kind === "parameter") at("parameter", l.places[first]!.node, false);
+    const { kind, node } = l.places[first]!;
+    if (kind === "parameter") at("parameter", node, false);
     for (const n of nodes.get(behind) ?? []) at("value", n, true);
     const met = new Set<number>(), from = (q: number, by?: ts.Node): void => { const ns = nodes.get(q); if (ns) for (const n of nearest(ns, by)) at("value", n, false); else if (!met.has(q)) { met.add(q); for (const [x, n] of copied.get(q) ?? []) from(x, n); } };
-    from(first);
+    // (what the library answers is what the call gives, though it be the list that `fill` has been called of: that one may be something else, too)
+    if (kind === "answer") at("value", node, false); else from(first);
   }
   return out;
 }

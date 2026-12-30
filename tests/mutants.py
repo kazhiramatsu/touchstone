@@ -4232,6 +4232,7 @@ MUTANTS = [
     ('ranges: whoever gets to a `case` has been asked all of them', 'src/ranges.ts', 'this.s = joined(ts.isCaseClause(c) ? at.get(c) : none?.copy(), this.s)', 'this.s = joined(none?.copy(), this.s)'),
     ('ranges: nobody passes by all of them', 'src/ranges.ts', 'if (!clauses.some(ts.isDefaultClause)) this.s = joined(none, this.s);', ''),
     ('ranges: a `case` follows upon the one before it only', 'src/ranges.ts', 'this.s = joined(ts.isCaseClause(c) ? at.get(c) : none?.copy(), this.s); this.all', 'this.s ??= ts.isCaseClause(c) ? at.get(c) : none?.copy(); this.all'),
+    ('observe: what `fill` answers is what it is called of', O, 'if (kind === "answer") at("value", node, false); else from(first);', 'from(first);'),
 ]
 
 
