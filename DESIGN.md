@@ -2550,6 +2550,15 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     fit. What the elements are is what callers are taken to leave as it is: they change no such list afterwards, which the report says. If the module itself puts
     something into a caller's list that has the same type (`elements` in `src/check.ts`), nothing is told apart: `keep(xs)` and `add(xs)` may get the same one.
   - A rest parameter, a list under a name of a declared type (`x.items` with `x: { items: unknown[] }`), and what a function that asks itself finds in the parts of parts say nothing yet.
+- **What callers show (2026-12-30, `shownByCallers`).** With `--library`, whatever is thrown and not caught was taken to be anything that callers have, for they may throw that themselves, and Node shows it. So one
+  `throw` in a module had all of its things shown, and where one of these holds what callers have put there (`Object.assign(it, change)`), nothing was known any more: 431 of 437 goals of a small class around a `Map` were
+  open, now 22 are, all of them rightly (`{ id: next++, ...input }` gets the `id` of an `input` that has one). On the other hand a module without a `throw` was wrongly told that `[inspect.custom]()` and
+  `get [Symbol.toStringTag]()` never run, though callers may write `console.log(x)` with whatever they have. Now only what the module throws is shown as thrown, and what callers have is always shown.
+  - Who says how he is shown is called by callers with what he says that he takes, and by Node with a number for the depth (null only from `inspect` and `console.dir`, which can be told so; never undefined, as was taken
+    before), with `InspectOptions` and `inspect` where the function names these types of Node's, and with something from outside otherwise.
+  - A symbol that the program makes by `Symbol(...)` or `Symbol.for("...")` is not the one under which Node asks, nor one of the language's (`ofItsOwn`, `symbolMade`).
+  - Not followed: callers who show something by `inspect(x, { depth: null })` give null to a function that says `depth: number`, as Node's own types do. That is taken to be against the types.
+  - Each class with a `static [Symbol.hasInstance]` is asked about everything that callers have, not only about its instances: no test of the kernel's says whose instance something is where the class answers itself.
 - **When an assignment stores (2026-12-30).** `if (from.a !== undefined) to.a = from.a.trim();` was open where the two may be one object, for the store was taken to happen where its target stands, in
   front of what is read. It happens when the rest has been worked out (`effect` in `src/lower.ts`), and what a pattern stores when that has been read which it takes apart (`runsBehind`). What a loop does with an iterator
   it does before a round and when it is left: `for (const v of m.values()) if (v.n !== undefined) return v.n;` was open, because `next` of a caller's iterator was taken to run between the two. `ofCopied` in

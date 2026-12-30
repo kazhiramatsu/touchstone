@@ -12,7 +12,7 @@ import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, object
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
-import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo } from "./library.ts";
+import { LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo, shownByCallers } from "./library.ts";
 import { hashing, LATER, LISTENS, MODULES, NODE, PRINTS, QUIET, SHOWS, WHENEVER, globalName, isKnown, moduleName, kindThere, nodeCalls, nodeConstants, nodeNews, oneName, BIGINT_STATS, NEVER_RETURNS, NODE_THEIR_NAMES, nodeClasses } from "./node.ts";
 import type { Apart } from "./prove.ts";
 import type { Stop } from "./first.ts";
@@ -1204,6 +1204,8 @@ class Lowering {
   private readonly theirs: { fn: number; node: ts.Node; v: number; d: number }[] = [];
   /** What puts something under a name that is worked out; and what Node shows. */
   private readonly worked: { fn: number; node: ts.Node; i: Instr }[] = [];
+  /** What callers have shown of what they have. */
+  private shownBy: readonly number[] = [];
   private readonly shown: { fn: number; node: ts.Node; vs: readonly number[]; stand: number | undefined }[] = [];
   /** Has one of them an index for its name? */
   private numbered: boolean | undefined;
@@ -1415,13 +1417,25 @@ class Lowering {
     if (this.throws) {
       // what nobody catches is shown, and whoever reports it may ask for its text: Node does, outside an ES module
       let v = this.temp(this.file);
-      this.emit(["catch", v], this.file);
+      // (but for what callers throw themselves: that has gone nowhere where they could not have shown it)
+      this.write(["catch", v], this.file);
       // (whoever calls a module catches that, and a copy of something of theirs, which they may have thrown themselves, has their methods.
       //  Of an error they ask what Node asks)
       if (this.libraryMode) for (const t of [["made", "literal"], ["made", "outside"], ["arr"]] as Test[]) { const rest = this.temp(this.file); this.emit(["assume", rest, v, t, false], this.file); v = rest; }
       this.coerce(v, this.file);
       this.unfollowed(this.file, [v]);
       uncaught(this.out(this.file), v);
+    }
+    if (this.libraryMode) {
+      const of = (q: number, t: Test, truth: boolean): number => { const d = this.temp(this.file); this.emit(["assume", d, q, t, truth], this.file); return d; };
+      const own = of(of(of(this.handedBack, ["made", "typed"], false), ["made", "outside"], false), ["made", "shared"], false);
+      shownByCallers(this.out(this.file), this.shownBy = [own]);
+      // (Node asks the class of what it shows whether that is its instance: here each class is asked of everything)
+      if (this.symbols.has(HAS_INSTANCE)) for (const [d, c] of this.classOf) if (ts.isClassLike(d) && d.members.some((m) => m.name !== undefined && modified(m, K.StaticKeyword) && this.nameOf(m.name) === HAS_INSTANCE)) {
+        const q = this.classPlace(c, d), asks = this.temp(this.file);
+        this.emit(["own", asks, q, HAS_INSTANCE], this.file);
+        this.emit(["call", this.temp(this.file), asks, q, [own]], this.file);
+      }
     }
     // (a borrowed shift, splice or reverse can delete an index, including a field
     //  that a class gives every instance before the program can see it)
@@ -3952,8 +3966,8 @@ class Lowering {
     const by = !this.libraryMode || this.heard === "stored" ? undefined : STORING_BY_NAME.has(i[0]) ? "stored" : i[0] === "index" && !this.heard && this.symbols.size ? "read" : undefined;
     if (by) {
       const key = i[by === "read" ? 3 : 2] as number, n = this.places[key]!.node;
-      // (a type that is one symbol's lets no other through)
-      if (ts.isSourceFile(n) || !(this.typeOf(n).flags & ts.TypeFlags.UniqueESSymbol)) this.namedBy[by].push(key);
+      // (a type that is one symbol's lets no other through, and what `Symbol` makes is none of the library's)
+      if (ts.isSourceFile(n) || !(this.typeOf(n).flags & ts.TypeFlags.UniqueESSymbol || this.symbolMade(n))) this.namedBy[by].push(key);
     }
     if (this.aliased.size && (i[0] === "index" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex")) {
       const at = i[0] === "index" ? 3 : 2, key = i[at], as = this.temp(node), symbol = this.temp(node);
@@ -4127,7 +4141,7 @@ class Lowering {
     // (what is only ever a text, or a number, is no symbol)
     const other = new Set<number>();
     for (const { code } of this.fns) for (const i of code) { const d = instrTarget(i); if (d !== undefined && !((i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other.add(d); }
-    const worked = every.filter(({ i }) => other.has(i[2] as number));
+    const worked = every.filter(({ i, node }) => other.has(i[2] as number) && !this.ofItsOwn(node));
     if (!worked.length) return;
     const symbols = place(), arrays = place();
     for (const { fn, node, i } of worked) this.writing(fn, () => {
@@ -4138,7 +4152,46 @@ class Lowering {
       const key = test(this.constant("str", CUSTOM, node), ["there", symbol], true);
       this.emit((i as readonly unknown[]).with(1, test(test(on, ["arr"], false), ["made", "numbers"], false)).with(2, key) as unknown as Instr, node);
     });
-    for (const { fn, node, vs, stand } of this.shown) this.writing(fn, () => shownByItself(this.out(node, true), vs, stand, symbols, arrays));
+    // (callers who have it shown are taken to hand over what the functions say that they take, and Node what its own types say of the options and of
+    //  `inspect`, where one of the functions names these)
+    const types = worked.map(({ node }) => this.putThere(node)), sigs = types.flatMap((all) => all ?? []), theirs: (number | undefined)[] = [], nodes: (number | undefined)[] = [undefined];
+    const typed = (n: number, is: (t: ts.Type) => boolean): number | undefined => {
+      const all = new Set(sigs.flatMap((sig) => {
+        const p = sig.parameters[n], [, , taken] = this.types[this.lowerCallSig(sig)] as Extract<Ty, ["fn", ...unknown[]]>;
+        return p && taken[n] !== undefined && is(this.checker.getTypeOfSymbolAtLocation(p, this.file)) ? [taken[n]] : [];
+      }));
+      if (!all.size) return undefined;
+      const q = place();
+      this.writing(0, () => { for (const t of all) this.emit(["typed", q, this.contract(t)], this.file); });
+      return q;
+    };
+    if (this.libraryMode && types.every((all) => all !== undefined)) for (const n of [0, 1, 2]) theirs[n] = typed(n, () => true);
+    for (const n of [1, 2]) nodes[n] = typed(n, (t) => this.ofNodesUtil(t));
+    for (const { fn, node, vs, stand } of this.shown) this.writing(fn, () => {
+      const path = ts.isCallExpression(node) ? this.libraryPath(bare(node.expression)) : undefined;
+      shownByItself(this.out(node, true), vs, stand, symbols, arrays, vs === this.shownBy ? theirs : nodes, !path?.startsWith("console.") || path === "console.dir");
+    });
+  }
+  /** Is it a type that Node's own declarations of `util` give a name? */
+  private ofNodesUtil(t: ts.Type): boolean { return (t.aliasSymbol ?? t.symbol)?.declarations?.every((d) => d.getSourceFile().fileName.endsWith("/@types/node/util.d.ts")) ?? false; }
+  /** Is it put there under a symbol that the program has made for itself? Under that one Node asks nothing. */
+  private ofItsOwn(n: ts.Node): boolean {
+    const name = ts.isClassElement(n) || ts.isObjectLiteralElement(n) ? n.name : undefined, key = name && ts.isComputedPropertyName(name) ? name.expression : ts.isElementAccessExpression(n) ? n.argumentExpression : undefined;
+    const t = key && this.checker.getTypeAtLocation(key), d = t && t.flags & ts.TypeFlags.UniqueESSymbol ? t.symbol.valueDeclaration : undefined;
+    if (d === undefined || !ts.isVariableDeclaration(d) || !d.initializer || !(ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const)) return false;
+    const by = this.symbolMade(d.initializer), [text] = by ? (bare(d.initializer) as ts.CallExpression).arguments : [];
+    return by === "Symbol" || (by === "Symbol.for" && text !== undefined && ts.isStringLiteralLike(text) && text.text !== "nodejs.util.inspect.custom");
+  }
+  /** Is a symbol made there, and by which function? */
+  private symbolMade(n: ts.Node): "Symbol" | "Symbol.for" | undefined {
+    const call = ts.isExpression(n) ? bare(n) : undefined, by = call && ts.isCallExpression(call) ? this.libraryPath(bare(call.expression)) : undefined;
+    return by === "Symbol" || by === "Symbol.for" ? by : undefined;
+  }
+  /** The signatures of the function that is put there, where it is written there. */
+  private putThere(n: ts.Node): readonly ts.Signature[] | undefined {
+    if (ts.isMethodDeclaration(n)) { const sig = this.checker.getSignatureFromDeclaration(n); return sig && [sig]; }
+    const v = ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n) ? n.initializer : ts.isElementAccessExpression(n) && ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === K.EqualsToken ? n.parent.right : undefined;
+    return v && (ts.isArrowFunction(bare(v)) || ts.isFunctionExpression(bare(v))) ? this.checker.getTypeAtLocation(bare(v)).getCallSignatures() : undefined;
   }
   /** What the program puts anywhere under a symbol that it was told it puts on one more object here: that has it under the symbol's
    *  name, and has nothing under names that nobody knows, as what has gone out does. */

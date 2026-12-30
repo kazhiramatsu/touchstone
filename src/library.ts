@@ -462,9 +462,10 @@ function allWithin(o: Out, all: number, stand: number | undefined): void {
 /** What Node shows may say itself how: a function that it has under `inspect.custom` is called for it, with how deep that may go,
  *  with options and with `inspect`, and what it gives is shown. `symbols`: those among the names that the program has worked out
  *  and has put something under, each of which may be that one: where there is none nobody is asked. An array does not tell what
- *  it has under a symbol from its elements: `arrays` are those that have been given something so. */
-export function shownByItself(o: Out, vs: readonly number[], stand: number | undefined, symbols: number, arrays: number): void {
-  const all = copied(o, ...vs), list = o.temp(), other = o.temp(), f = o.temp(), shown = o.temp(), depth = prim(o, "num"), given = [depth, foreign(o), foreign(o)];
+ *  it has under a symbol from its elements: `arrays` are those that have been given something so. `typed`: these it is given, where
+ *  that is known. `any`: it may be told to go as deep as there is something. */
+export function shownByItself(o: Out, vs: readonly number[], stand: number | undefined, symbols: number, arrays: number, typed: readonly (number | undefined)[], any: boolean): void {
+  const all = copied(o, ...vs), list = o.temp(), other = o.temp(), f = o.temp(), shown = o.temp(), depth = prim(o, "num"), given = [typed[0] ?? depth, typed[1] ?? foreign(o), typed[2] ?? foreign(o)];
   allWithin(o, all, stand);
   // (the function that is found so is called for the proxy)
   if (stand !== undefined) {
@@ -473,8 +474,7 @@ export function shownByItself(o: Out, vs: readonly number[], stand: number | und
     o.emit(["index", says, where(o, stand, symbols), prim(o, "sym")]);
     refusedWhere(o, says, "what a proxy stands for and says itself how it is shown");
   }
-  o.emit(["undef", depth]);
-  o.emit(["null", depth]);
+  if (any) o.emit(["null", depth]);
   // (what comes from outside is asked by code from there)
   const asked = where(o, programs(o, all), symbols);
   o.emit(["assume", other, asked, ["arr"], false]);
@@ -525,6 +525,21 @@ export function uncaught(o: Out, v: number): void {
   const own = o.temp();
   o.emit(["assume", own, v, ["made", "outside"], false]);
   o.emit(["set", own, "message", prim(o, "str")]);
+}
+
+/** Callers of a module have shown what it has made and they have got hold of (`own`, with all that can be reached from there): what `show` runs
+ *  of the program's code for it. */
+export function shownByCallers(o: Out, vs: readonly number[]): void {
+  const own = vs[0]!;
+  o.shown(vs, undefined);
+  for (const k of PRINTED) if (o.accessors.has(k)) o.emit(["coerce", read(o, own, k)]);
+  if (o.accessors.has(TO_STRING_TAG)) read(o, own, TO_STRING_TAG);
+  if (ERRORS.some((k) => o.names(k)) && [...UNCAUGHT, ...OF_AN_ERROR].some((k) => o.accessors.has(k))) {
+    const e = o.temp();
+    o.emit(["assume", e, own, ["inst", o.classOf("Error")], true]);
+    for (const k of UNCAUGHT) o.emit(["coerce", read(o, e, k)]);
+    for (const k of OF_AN_ERROR) read(o, e, k);
+  }
 }
 
 /** All that can be reached from these through objects and arrays, with what their accessors give on the way. `ours`: not

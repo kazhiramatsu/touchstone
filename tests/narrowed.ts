@@ -890,7 +890,7 @@ export function wrongHanded(from = 1, many = 60, back = false): string[] {
   let proved = 0, all = 0;
   for (let k = 0; k < many; k++) {
     let sites = 0;
-    const how = HANDS[back ? r.below(3) ? 0 : r.below(HANDS.length) : k % HANDS.length]!, reads = MAKES[r.below(MAKES.length)]!;
+    const how = HANDS[back ? r.below(3) ? 0 : r.below(HANDS.length) : k % HANDS.length]!, reads = MAKES[back ? r.below(MAKES.length) : 0]!;
     const text = `const c = (): boolean => Math.random() < 0.5;\nexport const make = ${back ? reads.text : '(): any => (c() ? { a: "s", b: 1 } : c() ? { a: 1 } : ["s"])'};\n${ofParsed(r, "f", (e) => `{ const q${sites++}: string = ${e}; }`, from, how)}`, { program, source } = load("handed.ts", text), result = checkSource(program, source, Infinity, { library: true });
     if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}\n${text}`); continue; }
     const says = new Map(result.goals.filter((g) => ts.isVariableDeclaration(g.place.node) && /^q\d+$/.test(g.place.name)).map((g) => [Number(g.place.name.slice(1)), g.verdict])), got = new Map<number, unknown>(), reached = new Set<number>();
