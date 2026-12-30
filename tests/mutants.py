@@ -1643,7 +1643,7 @@ MUTANTS = [
     ('a function of theirs gives nothing', 'src/lower.ts', '            o.emit(["copy", fn.ret, theirs(g.getReturnType(), node)]);\n', ''),
     ('who extends a class has no methods of their own', L, '    instead(below, its);\n', '\n'),
     ('whoever imports it stores nothing in a field', L, 'if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration))))', 'if (setter)'),
-    ('whoever imports it puts nothing into an array', L, '          this.emit(["putElem", ours, theirs(args[0]!, node)], node);\n          for (const from', '          for (const from'),
+    ('whoever imports it puts nothing into an array', L, 'this.emit(["putElem", stores, theirs(args[0]!, node)], node);', ''),
     ('what a module gives to whoever imports it is not asked', L, '      if (goal !== undefined) this.emit(["copy", asked((name ?', '      if (goal === -1) this.emit(["copy", asked((name ?'),
     ('what is protected nobody gets at', 'src/lower.ts', 'd !== undefined && modified(d, K.PrivateKeyword);', 'd !== undefined && (modified(d, K.PrivateKeyword) || modified(d, K.ProtectedKeyword));'),
     ('what is asked for less than its type says is proved', 'src/check.ts', '&& lowered.whole.has(tid) && !wholly.has(id) ?', '&& false ?'),
@@ -2553,7 +2553,7 @@ MUTANTS = [
     ('callers find nothing in what they have', L, '      this.emit(["values", all, all], this.file);\n', ''),
     ('`instanceof` tells callers nothing', L, '      if (!(s.flags & ts.SymbolFlags.Class)) return;\n', '      return;\n'),
     ('a class is looked at as its instances by whoever has no name for it', L, 'else goes(its, is, by);', ''),
-    ('callers store in the functions that every program has', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);', 'const stores = ours;'),
+    ('callers store in the functions that every program has', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);', 'const stores = ours;'),
     ('callers store in their own things', L, 'const ours = only(q, ["made", "typed"], false);', 'const ours = q;'),
     ('nobody asks for an optional method of an exported object', L, 'sigs = this.checker.getNonNullableType(pt).getCallSignatures();', 'sigs = pt.getCallSignatures();'),
     ("a caller's map that is shown is asked by its iterator", B, 'if (own !== m) { o.emit(["assume", own, m, ["made", "outside"], false]); o.emit(["copy", x, read(o, m, "0")]); }', 'if (own !== m) o.emit(["copy", own, m]);'),
@@ -4611,6 +4611,7 @@ MUTANTS = [
     ('what stands under one of several names is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.IndexedAccess) {\n      const of =', '    if (false) {\n      const of ='),
     ("what `bind` has made may stand for a class of the library's", L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args);'),
     ('nothing that `new` makes is made by what `bind` has made', L, 'construct(this.out(e, true), d, f, args, undefined, this.libraryPlaceNames.has(f));', 'construct(this.out(e, true), d, f, args, undefined, true);'),
+    ('what callers store goes into lists of which nothing is known as well', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);', 'const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);'),
 ]
 
 

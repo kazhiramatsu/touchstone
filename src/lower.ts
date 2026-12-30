@@ -1944,7 +1944,9 @@ class Lowering {
       let typed: number | undefined;
       const ofIt = (o: number): number => (o === has ? typed ??= this.ofItsType(has, t, node) : o);
       // (what every program has they do not change, though an object may give a method of it under a name that has no type)
-      const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);
+      // (and what is from outside is no thing of the type: where it comes to stand for one that is open, or it stands for an `unknown`, of which all may be so
+      //  already. A store there would give away whatever the type lets them put in)
+      const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);
       // (whatever is there under a text they may delete. For the prototype of a class that extends nothing there is no rule but by name: it then has what every
       //  object has. What has been put on one may be missing at every read)
       const cut = (o: number): void => {
@@ -2084,7 +2086,7 @@ class Lowering {
         // (`pop`, `shift`, `splice` and a smaller `length` are in the type as well. That they do not use them on what they have got from here, and
         //  leave no hole, is taken for granted: `KEPT`. But what they hand on to the program may be made shorter there, by whatever type it says)
         if (name === "Array") {
-          this.emit(["putElem", ours, theirs(args[0]!, node)], node);
+          this.emit(["putElem", stores, theirs(args[0]!, node)], node);
           for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);
         }
         else alikeIn((from, to) => { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); });

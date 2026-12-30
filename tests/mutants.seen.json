@@ -3814,6 +3814,7 @@
  "what callers have put under a symbol of theirs is a function of the module's to them": "rules/under_a_type_parameters_names.ts",
  "what callers read in a thing of theirs may be one of the library's own": "rules/what_stands_under_a_number.ts",
  "what callers read under a number may be one of the library's own things": "rules/what_stands_under_a_number.ts",
+ "what callers store goes into lists of which nothing is known as well": "rules/what_callers_store_in_lists_of_their_own.ts",
  "what callers store into JSON may have stood there from the beginning": "rules/parts_of_json_that_callers_store_into.ts",
  "what calls a method of a hash is not known": "rules/a_hash_that_was_changed.ts",
  "what came before is not asked again": "rules/accessors.ts",
