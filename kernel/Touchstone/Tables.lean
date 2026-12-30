@@ -833,6 +833,9 @@ def saysNothing (p : Program) : Option TypeId → Bool
   | none => true
   | some i => match p.tyOf i with | .any => true | _ => false
 
+/-- Is it asked of a property only that it may be there, whatever it is? (`{ name?: unknown }`: everything that has properties has that.) -/
+def asksNothing (p : Program) (opt : Bool) (t : TypeId) : Bool := opt && match p.tyOf t with | .any => true | _ => false
+
 /-- Coinductive structural subtyping between two declared types `a <: b`, with contravariant function parameters
 and covariant returns. -/
 def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId → TypeId → Bool
@@ -870,13 +873,14 @@ def subTyFrom (p : Program) (seen : List (TypeId × TypeId)) : Nat → TypeId �
           (ps2.all fun (k, opt2, t2) =>
             match ps1.lookup k with
             | some (opt1, t1) => (!opt1 || opt2) && sub t1 t2
-            | none => match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
+            | none => asksNothing p opt2 t2 || match idx1 with | some i1 => opt2 && sub i1 t2 | none => false) &&
           (saysNothing p idx2 || match idx1, idx2 with
               | some i1, some i2 => sub i1 i2 && ps1.all fun (_, _, t1) => sub t1 i2
               | _, _ => false)
       -- (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
-      | .arr _, .obj ps idx | .tuple _ _, .obj ps idx => saysNothing p idx && ps.all fun (k, _, t) => k = "length" && takesNum p t
-      | .object, .obj [] idx | .cls _ none, .obj [] idx | .fn _ _ _ _ _, .obj [] idx => saysNothing p idx
+      | .arr _, .obj ps idx | .tuple _ _, .obj ps idx => saysNothing p idx && ps.all fun (k, opt, t) => (k = "length" && takesNum p t) || asksNothing p opt t
+      | .object, .obj ps idx | .cls _ none, .obj ps idx | .fn _ _ _ _ _, .obj ps idx =>
+          saysNothing p idx && ps.all fun (_, opt, t) => asksNothing p opt t
       | .fn th1 ps1 r1 ret1 _, .fn th2 ps2 r2 ret2 _ =>
           sub th2 th1 && sub ret1 ret2 &&
           (ps1.zipIdx.all fun (t1, i) =>

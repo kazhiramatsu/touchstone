@@ -487,6 +487,8 @@ export class Tables {
   subTy(a: number, b: number): boolean {
     // (what may stand under the other names: of `Record<string, unknown>` every object is one)
     const saysNothing = (idx: number | null): boolean => idx === null || this.tyOf(idx)[0] === "any";
+    // (`{ name?: unknown }`: everything that has properties has that)
+    const asksNothing = (opt: boolean, t: number): boolean => opt && this.tyOf(t)[0] === "any";
     // (what is being asked already holds for as long as nothing speaks against it. `first`: the outermost of these on which the answer rests)
     const asked = new Map<number, number>();
     let first = Infinity;
@@ -533,7 +535,7 @@ export class Tables {
         const propsOk = ps2.every(([k, opt2, t2]) => {
           const found = ps1.find(([k1]) => k1 === k);
           if (found) return (!found[1] || opt2) && sub(found[2], t2);
-          return idx1 !== null && opt2 && sub(idx1, t2);
+          return asksNothing(opt2, t2) || idx1 !== null && opt2 && sub(idx1, t2);
         });
         if (!propsOk) return false;
         if (saysNothing(idx2)) return true;
@@ -541,8 +543,8 @@ export class Tables {
       }
       // (of what an array has besides its elements nothing is said here but its length, and of the others nothing)
       if (ty[0] === "obj" && saysNothing(ty[2])) {
-        if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, , t]) => k === "length" && this.takesNum(t));
-        if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return !ty[1].length;
+        if (tx[0] === "arr" || tx[0] === "tuple") return ty[1].every(([k, opt, t]) => (k === "length" && this.takesNum(t)) || asksNothing(opt, t));
+        if (tx[0] === "object" || (tx[0] === "cls" && tx[2] === undefined) || tx[0] === "fn") return ty[1].every(([, opt, t]) => asksNothing(opt, t));
       }
       if (tx[0] === "fn" && ty[0] === "fn") {
         const [th1, ps1, r1, ret1] = [tx[1], tx[2], tx[3], tx[4]], [th2, ps2, r2, ret2] = [ty[1], ty[2], ty[3], ty[4]];

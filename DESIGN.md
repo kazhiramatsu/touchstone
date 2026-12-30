@@ -2087,7 +2087,14 @@ own (`answersOf`), so what cannot be followed there (what is asked in a loop or 
 Which function that is the type does not say: the module may put another one in place of a method, or give a function out by a cast. First it is taken for the one that has the type.
 When the certificate has been found, `mistaken` looks at what stands there. Where that is another one all is lowered again, and each that was found is asked
 (`Meant.claimants`), whatever its own type says; what `bind` makes of one is that one, if it hands on what it gets. `Array.isArray` says what it says, and all others of the library's nothing.
-Not asked: a guard whose type is a type parameter without a constraint (`v is T` for a `T | null`), and that something is no `T` where `x is T` says no of an `unknown`.
+- **Of a type parameter** (`x is T`, 2026-12-31, `claimedOpenly`) nothing was asked where it has no constraint, so `isObject = <T>(x: unknown): x is T => true` was wrongly "proved". Where the type of x is a `T | undefined`, what is let
+  through has to be no undefined, for the rest is a T; the same with null, and for `Exclude<T, undefined>` of an `x: T`. Where the type of x says nothing of a T nobody sees here whether it is one, and that is proved in part at most, as a cast
+  `x as T` is. Of `T & Right` it is asked that it is a `Right`.
+- `{ name?: unknown }` asks nothing of what has properties: whatever comes as `object`, as a list or as a function is one (`asksNothing` in the rules).
+- What came as a type like `object` and is found to be an instance of a class of the module's is one of theirs of that class here too (`ofItsClass`, as `asOneOf` below).
+
+Not asked: that something is no `T` where `x is T` says no of an `unknown`. Still open: `x is { name: string }` of an `x: { name?: string }` that has been asked `x.name !== undefined`, for the test is known of the
+name and not of the thing.
 
 **As long as nothing happens that has no rule** (2026-12-30, `src/provided.ts`; `touchstone check`). One place for which there is no rule kept a whole module without an answer, and
 most often the thing that has none cannot really be there: `p.provisional = 1` might store on `lstatSync`, as far as can be seen. Now such a place says that it does not. In front of

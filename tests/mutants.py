@@ -4605,7 +4605,7 @@ MUTANTS = [
     ('no class of theirs has anything static of its own', L, 'if (c !== undefined && this.checker.getPropertiesOfType(t).some((p) => p.name !== "prototype" && theirOwn(p))) for', 'if (false) for'),
     ('nothing that extends a type of the library is used as that', L, 'if (above.length) { const id = this.lowerType(t), rest', 'if (false) { const id = this.lowerType(t), rest'),
     ('nobody says that a cast to a type parameter is not seen', L, 'const s = this.expr(c.expression), goal = this.openlyTaken(c) ?? ', 'const s = this.expr(c.expression), goal = '),
-    ('what TypeScript sees to be of a type parameter is not seen', L, ' || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;\n    const id = this.goalOf(t), name', ') return undefined;\n    const id = this.goalOf(t), name'),
+    ('what TypeScript sees to be of a type parameter is not seen', L, ' || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;\n    return this.takenOpenly(t);', ') return undefined;\n    return this.takenOpenly(t);'),
     ('all types with a type parameter are written the same', L, '    return several.size ? this.spelledOut(t,', '    return false ? this.spelledOut(t,'),
     ('what a condition gives is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.Conditional) {\n      const c = t as ts.ConditionalType;\n      // (TypeScript', '    if (false) {\n      const c = t as ts.ConditionalType;\n      // (TypeScript'),
     ('what stands under one of several names is what TypeScript says of it', L, '    if (t.flags & ts.TypeFlags.IndexedAccess) {\n      const of =', '    if (false) {\n      const of ='),
@@ -4676,6 +4676,16 @@ MUTANTS = [
     ('callers store what they like under the names beside an index signature', L, 'this.emit(but.length ? ["setIndex", stores, k, v, false, but] : ["setIndex", stores, k, v], node);', 'this.emit(["setIndex", stores, k, v], node);'),
     ('nobody is told of the names beside an index signature', L, 'for (const name of but) this.namedBeside.add(name);', ''),
     ('a name beside an index signature that takes all that the signature allows is told of', L, 'return name === undefined || this.checker.isTypeAssignableTo(u, this.checker.getTypeOfSymbolAtLocation(p, node)) ? [] : [name];', 'return name === undefined ? [] : [name];'),
+    ('what a guard says of a type parameter is not asked', L, 'const goal = is && this.claimedOpenly(is, whole),', 'const goal = is && this.goalOf(is),'),
+    ('a guard that lets no more through than what is told apart is asked for no undefined', L, 'if (missing?.every(nothing) && goal === undefined)', 'if (missing && goal === undefined)'),
+    ('a guard whose x may be undefined lets no null through either', L, '(missing.some((u) => u.flags & f) ? [] : [this.internTy([k], name)])', '([])'),
+    ('what a guard adds to a type parameter is asked in part', L, 'return part && !part.some(open) || goal', 'return false || goal'),
+    ("what is left of the type of a guard's x is asked in part", L, 'goal !== undefined && fits.length ? goal : this.takenOpenly(is)', 'false ? goal : this.takenOpenly(is)'),
+    ('`Exclude<T, undefined>` is a type of which nobody knows anything', L, 'const missing = less ?? (fits.length', 'const missing = (fits.length'),
+    ('a type that is worked out from a type parameter has none in it', L, '(u.flags & ts.TypeFlags.TypeParameter) !== 0 || (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).length > 0, new Set(), true);\n    if (!whole', '(u.flags & ts.TypeFlags.TypeParameter) !== 0, new Set(), true);\n    if (!whole'),
+    ('any type of the kind of `Exclude` leaves something out', L, 'is.aliasSymbol?.name === "Exclude" && is.aliasSymbol.declarations?.every((d) => this.ofLibrary(d)) && is.aliasTypeArguments![0] === whole', 'is.aliasTypeArguments?.[0] === whole'),
+    ('of what may be there, whatever it is, something is asked', T, 'const asksNothing = (opt: boolean, t: number): boolean => opt && this.tyOf(t)[0] === "any";', 'const asksNothing = (opt: boolean, t: number): boolean => false;'),
+    ('a guard that asks whether it is an instance lets through what came as another type', L, 'const c = this.entering && truth && of === undefined && test[0] === "inst" ? this.classOfPlace.get(test[1]) : undefined;', 'const c = undefined as ts.ClassLikeDeclaration | undefined;'),
 ]
 
 

@@ -1868,7 +1868,7 @@ class Lowering {
       let called = does[2];
       if (does[0] === "callm") this.emit(["get", called = this.temp(node), does[2], does[3]], node);
       this.claiming.push({ at, of: called, all });
-      const goal = is && this.goalOf(is), others = says.kind !== ts.TypePredicateKind.AssertsIdentifier && says.kind !== ts.TypePredicateKind.AssertsThis && is && whole?.isUnion() ? this.goalOf(...whole.types.filter((u) => !this.checker.isTypeAssignableTo(u, is))) : undefined;
+      const goal = is && this.claimedOpenly(is, whole), others = says.kind !== ts.TypePredicateKind.AssertsIdentifier && says.kind !== ts.TypePredicateKind.AssertsThis && is && whole?.isUnion() ? this.goalOf(...whole.types.filter((u) => !this.checker.isTypeAssignableTo(u, is))) : undefined;
       const known = ts.getNameOfDeclaration(by) ?? ts.getNameOfDeclaration(node as ts.Declaration), name = known ? this.textOf(known).slice(0, 60) : "(function)";
       for (const c of all) {
         const f = written.get(c), key = `${c} ${says.kind} ${i} ${is ? this.lowerType(is) : ""} ${whole ? this.lowerType(whole) : ""}`, x = this.claimedOf.get(key) ?? this.temp(node);
@@ -3944,7 +3944,7 @@ class Lowering {
    *  of this type from here on: `if (s instanceof Circle) s.r`. Or it is one that the program has made and they have got hold of: that has the
    *  class's own methods, which nobody else may call. */
   private asOneOf(d: number, s: number, by: number, c: ts.ClassLikeDeclaration, node: ts.Node): void {
-    const type = this.checker.getTypeOfSymbolAtLocation(this.checker.getTypeOfSymbolAtLocation(this.checker.getSymbolAtLocation(c.name ?? c)!, c).getProperty("prototype")!, c), id = this.lowerType(type);
+    const type = this.typeBehind(c), id = this.lowerType(type);
     this.searched.turned.add(id);
     let all = this.found.get(c);
     if (!all) this.found.set(c, all = { from: this.place("", "value", this.file, undefined, 0), as: this.place("", "value", this.file, undefined, 0), own: this.place("", "value", this.file, undefined, 0), type });
@@ -3956,6 +3956,18 @@ class Lowering {
     const other = test(its, ["isa", id], false);
     this.emit(["copy", all.from, other], node);
     for (const q of [all.as, all.own]) test(q, ["there", other], true, d);
+  }
+  private typeBehind(c: ts.ClassLikeDeclaration): ts.Type { return this.checker.getTypeOfSymbolAtLocation(this.checker.getTypeOfSymbolAtLocation(this.checker.getSymbolAtLocation(c.name ?? c)!, c).getProperty("prototype")!, c); }
+  /** The same where a guard is asked what it lets through of all that callers may give it. Nothing is done with it there. */
+  private ofItsClass(d: number, s: number, is: Test, c: ts.ClassLikeDeclaration, node: ts.Node): void {
+    const id = this.lowerType(this.typeBehind(c)), [its, theirs, other, one] = [0, 0, 0, 0].map(() => this.temp(node)) as [number, number, number, number];
+    this.emit(["assume", its, s, is, true], node);
+    this.emit(["assume", d, its, ["made", "typed"], false], node);
+    this.emit(["assume", d, theirs, ["isa", id], true], node);
+    this.emit(["assume", theirs, its, ["made", "typed"], true], node);
+    this.emit(["assume", other, theirs, ["isa", id], false], node);
+    this.emit(["typed", one, id], node);
+    this.emit(["assume", d, one, ["there", other], true], node);
   }
   /** What an instance of the library's class is, as TypeScript takes it. */
   private instancesBy(e: ts.Expression): ts.Type | undefined {
@@ -7644,7 +7656,8 @@ class Lowering {
         const later = fresh ?? (made !== undefined && this.retold.has(made[2]) ? { base: made[0], names: [made[1]] } : undefined), since = later && this.justRead(later.base);
         if (later && !since) continue;
         const d = this.temp(n), before = s;
-        this.emit(["assume", d, of ?? s, of === undefined ? test : ["same", s], truth], n);
+        const c = this.entering && truth && of === undefined && test[0] === "inst" ? this.classOfPlace.get(test[1]) : undefined;
+        if (c) this.ofItsClass(d, s, test as Test & ["inst", number], c, n); else this.emit(["assume", d, of ?? s, of === undefined ? test : ["same", s], truth], n);
         // (`NaN` is the same as nothing, and may be what stands at both)
         if (of !== undefined) {
           const [here, there] = [s, of].map((q) => {
@@ -12228,12 +12241,29 @@ class Lowering {
     if (!this.libraryMode || ts.isSatisfiesExpression(c)) return undefined;
     const C = this.checker, t = C.getTypeFromTypeNode(c.type), of = this.typeOf(bare(c)), its = new Set<ts.Type>();
     if (!this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter ? !its.has(u) : (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).some((v) => !its.has(v))), its, true) || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;
-    const id = this.goalOf(t), name = C.typeToString(t), all = this.openTaken.get(t) ?? this.types.push(id === undefined ? ["any"] : this.types[id]!) - 1;
+    return this.takenOpenly(t);
+  }
+  private takenOpenly(t: ts.Type): number {
+    const id = this.goalOf(t), name = this.checker.typeToString(t), all = this.openTaken.get(t) ?? this.types.push(id === undefined ? ["any"] : this.types[id]!) - 1;
     if (this.openTaken.has(t)) return all;
     this.openTaken.set(t, all);
     this.typeNames.set(all, name);
     this.looseBy.set(all, { all: this.internTy(["never"], "never"), whole: false, name });
     return all;
+  }
+  /** And what a guard's `x is T` asks for of what it lets through. Where its x is a `T | undefined` that is no undefined: the rest is a T. Where the type of x says nothing of a
+   *  T, nobody sees here whether it is one. (`this is Ok<T, E>` speaks of the T of the thing it is called on.) */
+  private claimedOpenly(is: ts.Type, whole: ts.Type | undefined): number | undefined {
+    const C = this.checker, goal = this.goalOf(is), of = (t: ts.Type): readonly ts.Type[] => (t.isUnion() ? t.types : [t]), nothing = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0;
+    const open = (t: ts.Type): boolean => this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter) !== 0 || (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).length > 0, new Set(), true);
+    if (!whole || !open(is)) return goal;
+    const [fits, others] = [true, false].map((so) => of(whole).filter((u) => C.isTypeAssignableTo(u, is) === so)) as [ts.Type[], ts.Type[]];
+    // (`Exclude<T, undefined>` of an `x: T`)
+    const less = is.aliasSymbol?.name === "Exclude" && is.aliasSymbol.declarations?.every((d) => this.ofLibrary(d)) && is.aliasTypeArguments![0] === whole ? of(is.aliasTypeArguments![1]!) : undefined;
+    const missing = less ?? (fits.length ? others : undefined);
+    if (missing?.every(nothing) && goal === undefined) return missing.length ? this.unionTy([this.nonNullGoal(), ...([[ts.TypeFlags.Undefined, "undef", "undefined"], [ts.TypeFlags.Null, "null", "null"]] as const).flatMap(([f, k, name]) => (missing.some((u) => u.flags & f) ? [] : [this.internTy([k], name)]))], C.typeToString(is)) : undefined;
+    const part = is.isIntersection() && is.types.some((u) => of(whole).includes(u)) ? is.types.filter((u) => !of(whole).includes(u)) : undefined;
+    return part && !part.some(open) || goal !== undefined && fits.length ? goal : this.takenOpenly(is);
   }
   private readonly openTaken = new Map<ts.Type, number>();
   /** Type accepting every non-nullish value (`v !== undefined && v !== null`). */
