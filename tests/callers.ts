@@ -131,8 +131,10 @@ export function wrongCalled(path: string, seed = 1, rounds = 200, tsconfig?: str
   const verdict = (f: number): string | undefined => all.get(`${fns[f]!.at} ${fns[f]!.name}`)?.verdict ?? [...all.values()].find((p) => p.at === fns[f]!.at)?.verdict;
   for (const f of entered) if (verdict(f) === "unreached") wrong.push(`${fns[f]!.name} ${fns[f]!.at} is said never to be called, and is`);
   for (const [f, p, what] of bad) if (verdict(f) === "holds") wrong.push(`the premise of ${fns[f]!.name} ${fns[f]!.at} is said to hold, and ${p} is ${what}`);
-  // (and their functions are handed what their types say. What is in a map that one is handed is asked where they take it out)
-  for (const [at, what] of amid) if (!/^(\S+ )*?\.(get|values) /.test(what) && !result.goals.some((g) => (g.verdict === "open" || g.verdict === "in part") && `${position(g.place.node)} ${g.place.name}` === at)) wrong.push(`${at} of theirs is said to be handed what its type says, and is handed ${what}`);
+  // (and their functions are handed what their types say. What is in a map that one is handed is asked where they take it out. One that has been given back
+  //  as another type, which is open, they call by that)
+  const within = (n: ts.Node, at: string): boolean => { const [l = 0, c = 0] = at.split(" ")[0]!.split(":").map(Number); if (!l || !c) return false; const p = source.getPositionOfLineAndCharacter(l - 1, c - 1); return n.getStart(source) <= p && p < n.end; };
+  for (const [at, what] of amid) if (!result.goals.some((g) => g.verdict === "open" && ts.isFunctionLike(g.place.node) && within(g.place.node, at)) && !/^(\S+ )*?\.(get|values) /.test(what) && !result.goals.some((g) => (g.verdict === "open" || g.verdict === "in part") && `${position(g.place.node)} ${g.place.name}` === at)) wrong.push(`${at} of theirs is said to be handed what its type says, and is handed ${what}`);
   return { functions: fns.length, entered: entered.length, wrong };
 }
 
