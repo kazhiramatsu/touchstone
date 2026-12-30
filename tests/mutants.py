@@ -3372,7 +3372,7 @@ MUTANTS = [
     ('nothing of which nobody knows is a map', L, '    test(test(given(type), is, true), ["there", test(strange, is, true)], true, d);\n', ''),
     ("a caller's map does something with a key", L, 'this.checker.getTypeFromTypeNode(d.type).flags & ts.TypeFlags.TypeParameter) hand(', 'this.checker.getTypeFromTypeNode(d.type).flags & 0) hand('),
     ('whoever calls the module is code of which nobody knows', L, '          o.emit(["throw", thrown]);\n', '          o.emit(["throw", thrown]);\n          this.strange = true;\n'),
-    ('what callers hand over as an error is one', L, 'this.unionTy([this.interTy([cls, this.internTy(["obj", parts, null])]), looks])', 'this.interTy([cls, this.internTy(["obj", parts, null])])'),
+    ('what callers hand over as an error is one', L, 'handed: looks === undefined ? its : this.unionTy([its, looks])', 'handed: its'),
     ("what stands on the program's own thing is put there by itself alone", L, 'only !== "below") for (const theirs of [true, false]) {', 'only !== "below") for (const theirs of [true]) {'),
     ("what the program puts on a caller's thing is nowhere", L, 'only !== "below") for (const theirs of [true, false]) {', 'only !== "below") for (const theirs of [false]) {'),
     ('whatever has no `toJSON` may have been changed by it', B, 'o.emit(["assume", calls, v, ["prop", "toJSON", ["typeof", "function"]], true]);', 'o.emit(["copy", calls, v]);'),
@@ -4697,6 +4697,8 @@ MUTANTS = [
     ('callers store by a worked-out name into an array of numbers that they have as a dictionary', L, 'into = texts ? only(stores, ["made", "numbers"], false) : stores;', 'into = stores;'),
     ('nobody is told of an array of numbers that callers have as a dictionary', L, 'if (texts) this.numbersHeld.push(only(stores, ["made", "numbers"]));', ''),
     ('whoever has a dictionary is told of arrays of numbers that nobody can have as one', 'src/report.ts', 'l.numbersHeld.some((q) => r.proof.at(q).length)', 'l.numbersHeld.length'),
+    ('a copy of an Error that callers hand over as such has its message', L, 'for (const [id, t] of this.handedClass) push(by, id, t);', ''),
+    ('a copy of what only looks like an error has no message', L, 'if (its !== undefined) this.handedClass.set(its, t);', 'if (its !== undefined) { this.handedClass.set(its, t); if (looks !== undefined) this.handedClass.set(looks, t); }'),
 ]
 
 

@@ -591,6 +591,7 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   (`other`, and in `apart` the names that it does not stand under), and a reader of a name that is not listed there gets it: so
   `{ y: 1n, ...src }` is still not proved to have a bigint `y`, and `const m: { more?: bigint } = { ...src }` stays open. What the caller's
   object only inherits a copy would not have. That it has everything itself is one more promise, and the report says so.
+  What the library gives an error, its message among it, is not listed, and nobody can promise that it is: a copy of an `Error` of theirs has none of it (`handedClass`), though TypeScript says so.
 
 ## The library, Node, and names that nobody knows
 

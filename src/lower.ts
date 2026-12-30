@@ -2427,6 +2427,7 @@ class Lowering {
       }
       const by = new Map<number, ts.Type[]>();
       for (const [t, id] of this.tsTypeIds) push(by, id, t);
+      for (const [id, t] of this.handedClass) push(by, id, t);
       const whole = [...this.typesOfTheirs()];
       for (const [k, slot] of this.byClass) this.types[slot] = ["union", whole.filter((id) => by.get(this.madeFirst(id))?.some((t) => this.hasByClass(t, k)))];
       for (const [kind, to] of under) for (const { fn, node, o, k, v } of this.putIn) if (typeof k === "number" || kind === "number") this.writing(fn, () => {
@@ -5285,7 +5286,9 @@ class Lowering {
       const parts = this.handedParts(t, n), inside = parts?.filter(([k]) => k === KEYS || k === VALUES || k === "next");
       // (what is in one that callers hand over has to be what this type says too. In one that is made here it is asked where it is put, or taken out)
       if (inside?.length) all[0] = this.interTy([all[0]!, this.unionTy([this.internTy(["obj", inside, null]), this.internTy(["obj", [[HERE, false, 0]], null])])], name);
-      this.looseBy.set(id, { all: this.internTy(["union", all], name), whole: true, name, of: n, ...(parts && { handed: looks === undefined ? this.interTy([cls, this.internTy(["obj", parts, null])], name) : this.unionTy([this.interTy([cls, this.internTy(["obj", parts, null])]), looks]) }) });
+      const its = parts && this.interTy([cls, this.internTy(["obj", parts, null])], looks === undefined ? name : undefined);
+      if (its !== undefined) this.handedClass.set(its, t);
+      this.looseBy.set(id, { all: this.internTy(["union", all], name), whole: true, name, of: n, ...(its !== undefined && { handed: looks === undefined ? its : this.unionTy([its, looks]) }) });
       return id;
     }
     if (n === "ArrayBufferView") {
@@ -5609,6 +5612,8 @@ class Lowering {
   private merged = 0;
   /** Which types have something that is not said of them; which are asked for less than they say, with the whole of it. */
   private readonly unsaid = new Set<ts.Type>();
+  /** What callers hand over of a class of the library's, but for what only looks like that: which type it is. */
+  private readonly handedClass = new Map<number, ts.Type>();
   private readonly looseBy = new Map<number, { all: number; whole: boolean; name: string; handed?: number; has?: () => number; of?: string }>();
   /** What it is where a caller hands it over, if its type says more of that than is known of others: worked out where it is asked, for it may lead to all the types of a library. */
   private handedAs(id: number): number | undefined { const l = this.looseBy.get(id); if (l?.has) { const has = l.has; delete l.has; l.handed = has(); } return l?.handed; }
