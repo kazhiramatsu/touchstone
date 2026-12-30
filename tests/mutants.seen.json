@@ -501,6 +501,8 @@
  "a cast that is called asks for nothing": "refused/called_as_a_class.ts",
  "a cast that is tested lets no proxy through": "rules/followed_instances_in_casts.ts",
  "a cast that may throw is proved": "open/generic_load_as_T.ts",
+ "a cast to a list asks for a type parameter of a method of lists": "rules/as_a_library_and_a_function_with_more_on_it.ts",
+ "a cast to a tuple asks for a type parameter of a method of lists": "rules/what_the_module_gave_comes_back_by_its_own_type.ts",
  "a cast to an enum is no test": "rules/casts_to_enums_tested.ts",
  "a cast to what it may be takes nobody's word": "the places where the form is not kept",
  "a certificate that is refused is accepted": "a kernel that answers otherwise",

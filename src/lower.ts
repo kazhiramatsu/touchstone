@@ -5079,12 +5079,13 @@ class Lowering {
     const f = d.getSourceFile();
     return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && /\/@types\/node\//.test(f.fileName));
   }
-  /** Is there such a type in this one, as far as this looks? (`bound` gets the type parameters of the functions in it.) */
-  private typeIn(t: ts.Type, is: (u: ts.Type) => boolean, bound = new Set<ts.Type>()): boolean {
+  /** Is there such a type in this one, as far as this looks? (`bound` gets the type parameters of the functions in it. With `closed` nothing is looked for in what the library
+   *  says that its own have: what is a type parameter there is one of a method's, or stands for what is said beside the name.) */
+  private typeIn(t: ts.Type, is: (u: ts.Type) => boolean, bound = new Set<ts.Type>(), closed = false): boolean {
     const met = new Set([t]), typed = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.file);
     const signed = (g: ts.Signature): ts.Type[] => { for (const u of g.typeParameters ?? []) bound.add(u); return [g.getReturnType(), ...g.getParameters().map(typed)]; };
     const inside = (u: ts.Type): readonly ts.Type[] => u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
-      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
+      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(u.isClassOrInterface() || closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
       : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : [];
     for (let some: readonly ts.Type[] = [t], deep = 0; some.length && deep < 7; deep++) {
       if (some.some(is)) return true;
@@ -12135,7 +12136,7 @@ class Lowering {
   private openlyTaken(c: ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression): number | undefined {
     if (!this.libraryMode || ts.isSatisfiesExpression(c)) return undefined;
     const C = this.checker, t = C.getTypeFromTypeNode(c.type), of = this.typeOf(bare(c)), its = new Set<ts.Type>();
-    if (!this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter ? !its.has(u) : (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).some((v) => !its.has(v))), its) || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;
+    if (!this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter ? !its.has(u) : (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).some((v) => !its.has(v))), its, true) || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;
     const id = this.goalOf(t), name = C.typeToString(t), all = this.openTaken.get(t) ?? this.types.push(id === undefined ? ["any"] : this.types[id]!) - 1;
     if (this.openTaken.has(t)) return all;
     this.openTaken.set(t, all);
