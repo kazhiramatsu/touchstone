@@ -178,7 +178,7 @@ console.log(badParam(makeDense(), 0.5));
 function badCallback(xs: A[], cb: () => void): void {
   if (xs.length > 0) { cb(); const x: A = xs[0]!; console.log(x); }
 }
-badCallback(makeDense(), () => {});
+const emptied = makeDense(); badCallback(emptied, () => { emptied.length = 0; });
 {
   const xs = makeDense();
   let fn: () => A = () => a;

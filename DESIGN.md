@@ -2145,7 +2145,16 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         kernel). Without that `log.push(s)` in a call took away what was known of every other array. The arrays that a call may make shorter are kept
         apart from those that it only puts something into (since 2026-12-30: `Summary.cuts`; until then a call that filled one list and popped
         another had cut both), and so are the things that it stores into under a name that a text spells (`Summary.spelt`), each with the place where
-        that text would stand (`ofElsewhere` in `tests/narrowed.ts`). Fresh unescaped
+        that text would stand (`ofElsewhere` in `tests/narrowed.ts`).
+        What is called is often not written there: `f()` with a parameter, `this.says()` with a function in a field, `rules[k]()`,
+        `handlers.get(k)()`. Until 2026-12-30 anything might happen then, and `if (keep(xs[i])) ... xs[i]!` was a test at run time. Now the lowering looks
+        for the functions that come there (`likely`: through arguments, stores under the name, what is put into a list or a map, results), and takes what
+        these do for what the call does, each where it does stand there (the test `["body", f]` of the rules: is this a function with that code?).
+        Nobody has to believe that it found them all: anything else that can be called and stands there ends what is known (`Runs.others`), and that is
+        the prover's to answer. So a rest parameter, which `likely` does not follow, or what `bind` made costs a proof and gives no wrong one. What a
+        class has lost by `delete` is looked for in the class above it, so a static method is asked for as before where one class is below another.
+        One answer had been right only because such calls ended everything: `this.all[k]` for `k` of `Object.keys(this.all)`, where `all` is a getter that
+        gives another object each time. That is asked for by itself now (`unsteady`, fixture `names_listed_of_a_getter`). Fresh unescaped
         local arrays (`[...]` or `realArr.slice(...)` with no closure references and no escape/mutation before `storeAt`, checked by
         `freshUnescaped`) ignore external calls' length effects while still checking real-array guards and dynamic-key `noNumber` guards.
         For array/library callback calls (`xs.findIndex((x) => ...)`), `resolveSingleFn` resolves single-writer IR callee places (forbidding

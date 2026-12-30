@@ -997,6 +997,7 @@ def isMade (p : Program) (v : VSort) : Made → Bool
     | _ => false
   | .isa t => match v with | .typed tid => subTy p tid t | _ => false
   | .born k => match v with | .obj _ | .inst _ | .cls _ => readOf p v k = .born | _ => false
+  | .body f => v = .fn f
 
 /-- May `"k" in v` come out as `truth`, whatever the object's own properties are? (What an object is born with it has, unless it is
 deleted: `assumeHasDeleted`.) -/

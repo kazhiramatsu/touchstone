@@ -414,6 +414,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what random programs know of a list that stands in another one"() { return wrongNarrowed("nested"); },
   "what random programs know of an index that is worked out"() { return wrongNarrowed("ranges"); },
   "what random programs do to one thing while another is read"() { return wrongNarrowed("elsewhere"); },
+  "what random programs do by a function that is handed over while something is read"() { return wrongNarrowed("carried"); },
   "what random programs do in another order"() { return wrongNarrowed("order"); },
   "what random objects have two steps down"() { return wrongNarrowed("deep"); },
   "what random programs know of a length"() { return wrongNarrowed("lengths"); },

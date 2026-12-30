@@ -314,8 +314,8 @@ interface Again { fn: number; at: ts.Node; base: number; names: readonly string[
 interface ArrRef { base: number; names: readonly string[]; key: string }
 type BoundKind =
   | { kind: "lt"; idx: number; offset: number; offsetVar?: number; idxUntil: number }
-  /** (`by`: and by so many below the length at least; `strict`: by more than that) */
-  | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true; by?: number; strict?: true }
+  /** (`by`: and by so many below the length at least) */
+  | { kind: "le"; varPlace: number; varUntil: number; isInt?: true; nonNeg?: true; by?: number }
   | { kind: "writeLe"; idx: number; idxUntil: number }
   /** (a whole number, below the length, and by `by` where that is said: as an index it is one of the array's if it is not negative; `low`: and not
    *  below -1) */
@@ -354,11 +354,14 @@ type Guard = () => number;
  *  `elems` under a name that a text spells: any. */
 /** `by`: it is called by these names, and what the program has put there under one of them runs. */
 interface LookedAt { q: number; read: boolean; by?: readonly string[] }
+/** A call of what stands at a place, which may be any function: the places from which that comes, or the name under which it is read, and what stands there
+ *  if it `is` that function, or is callable and none of these. (`but`: the guards of all the rest, where the place is a property of something.) */
+interface Runs { but?: readonly Guard[]; from: { q: number } | { name: string }; args: readonly number[]; hasMore: boolean; is: (fn: number) => Guard; others: (fns: readonly number[]) => Guard }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
 interface ResolvedFns { fns: readonly number[]; params: readonly { fn: number; idx: number }[] }
 interface FreshInfo { fresh: boolean; allocs: ReadonlySet<Instr | "SELF">; guards: readonly Guard[] }
-interface Effect { node: ts.Node; any: boolean; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
+interface Effect { node: ts.Node; any: boolean; runs?: Runs; names: readonly string[]; elems?: Touched; writes?: readonly WriteSite[]; guards: readonly Guard[]; calls: readonly CallEdge[]; paramCalls?: readonly number[]; paramFallback?: Guard; may?: { of: (classes: readonly number[]) => Guard; classes: readonly { id: number; calls: number | undefined }[] }; theirs?: Guard; rare?: readonly Rare[]; texts?: Guard; selfSet?: ts.Node; elemTarget?: number; keyGuard?: Guard }
 /** The arrays that something is put into, taken out of, or cut: the functions where that is done, and the places that they stand at (where
  *  something stands `by`, if that is said). */
 type Touched = readonly { fn: number; q: number; by?: Guard }[];
@@ -413,6 +416,8 @@ const READING: ReadonlySet<Instr[0]> = new Set(["get", "own", "accessor", "proto
 const LISTING: ReadonlySet<string> = new Set(["Object.keys", "Object.values", "Object.entries", "Object.getOwnPropertyNames", "Object.hasOwn"]);
 /** What all objects have to be asked for themselves. */
 const LOOKING = ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "toLocaleString", "valueOf"];
+/** Of more functions than these that may be called at a place it is not asked what they do. */
+const MOST_CALLED = 12;
 const INDEX = "[]", isIndexed = (k: string): boolean => k === "length" || namesElement(k);
 /** Can a JavaScript number convert to this property name (`String(n) === k`), or is it the sentinel for computed/symbol numeric keys? */
 const isNumberKey = (k: string): boolean => k === NUMBERED || (k !== "" && String(Number(k)) === k);
@@ -1134,6 +1139,8 @@ class Lowering {
   private readonly kept = new Set<number>();
   /** The instructions that only ask what a field holds, and may call a getter for it: nothing of that happens where the program runs. */
   private readonly onlyAsks = new Set<Instr>();
+  /** The calls of what a text, a number or a truth value has: given nothing but plain things, they change nothing that is there. */
+  private readonly ofPlain = new Set<Instr>();
   /** The calls of what a timer, a promise or an event calls: they stand where it is handed over, and run when all that runs there is over (`Out.waits`). */
   private readonly postponed = new Set<Instr>();
   /** Condition split `{ t, f }` produced by lowering a boolean expression (`!`, `&&`, `||`, `?:`, `,`, parens). */
@@ -8208,7 +8215,7 @@ class Lowering {
           if (!low) return;
           for (const parent of [...this.bounds]) {
             const { spec } = parent, more = spec.kind === "decLt" && spec.varPlace === u ? (spec.by ?? 1) - 1 : spec.kind === "lt" && spec.idx === u && spec.offsetVar === undefined ? spec.offset
-              : spec.kind === "le" && spec.varPlace === u ? (spec.by ?? 0) - (spec.strict ? 0 : 1) : undefined;
+              : spec.kind === "le" && spec.varPlace === u ? (spec.by ?? 0) - 1 : undefined;
             if (more !== undefined && more >= 0 && this.boundLive(parent, larger.end)) addLt(parent.arr, larger.end, low.offsetVar === undefined ? { ...low, offset: low.offset + more } : low, parent);
           }
         };
@@ -8485,7 +8492,7 @@ class Lowering {
       const here = { arr, arrUntil: until, from: at.end, tests, region, guards: [this.nonNumGuard(this.fn, of, at), ...(n?.guards ?? [])], ...(n?.needsProtoSafe ? { needsProtoSafe: true as const } : {}) };
       // (`n + 1` may be a whole number where `n` is a little more, or less, than one)
       const spec: BoundKind = { kind: "le", varPlace: q!, varUntil };
-      this.bounds.push(n || whole && !by ? { ...here, spec: { ...spec, isInt: true, nonNeg: true, by } } : { ...here, mayBeNaN: true, spec: { ...spec, by: by - 1, strict: true } });
+      this.bounds.push(n || whole && !by ? { ...here, spec: { ...spec, isInt: true, nonNeg: true, by } } : { ...here, mayBeNaN: true, spec: { ...spec, by: by - 1 } });
       if (n && by) this.bounds.push({ ...here, spec: { kind: "lt", idx: q!, offset: by - 1, idxUntil: varUntil } });
     };
     if (ts.isArrayLiteralExpression(init)) {
@@ -9711,11 +9718,13 @@ class Lowering {
         // (nor does it where something is handed over that is called later: whoever waits for that, with `await` or `yield`, knows nothing any more. Code that nobody
         //  knows may have put timers of its own in the place of the library's)
         if (this.onlyAsks.has(i) || (this.postponed.has(i) && !this.strangers)) return;
+        // (what is handed to code that nobody knows may be a function, which `replace` calls)
+        if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;
         const node = at[n]!, e = this.effect(i, node, f), to = instrTarget(i);
         if (e) all!.push(e);
         // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
         if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
-        if (e?.any) return;
+        if (e?.any && !e.runs) return;
         // (`instanceof` hands something to code from outside where that has the class, and calls nobody else)
         if (i[0] === "lib" && !ts.isBinaryExpression(node) && !this.quietly(node)) called.add(node);
         const looked = looksInto(i, !ts.isCallExpression(node));
@@ -9855,6 +9864,15 @@ class Lowering {
         if (g === undefined) this.writing(f, () => { let s = q; for (const [test, truth] of tests) { const d = this.temp(node); this.emit(["assume", d, s, typeof test === "function" ? test() : test, truth], node); s = d; } g = s; });
         return g!;
       };
+    };
+    /** What calls the value at a place does whatever one of the program's functions does, if nothing else stands there. */
+    const comes = (from: Runs["from"], at: Guard, args: readonly number[], hasMore: boolean, but?: readonly Guard[]): Runs => {
+      const each = new Map<string, Guard>(), one = (key: string, tests: readonly [Test, boolean][]): Guard => {
+        let g = each.get(key), q: number | undefined;
+        if (!g) each.set(key, g = () => { if (q === undefined) { const from = at(); q = guard(from, ...tests)(); } return q; });
+        return g;
+      };
+      return { from, args, hasMore, ...(but ? { but } : {}), is: (fn) => one(`${fn}`, [[["body", fn], true]]), others: (fns) => one(`but ${fns.join()}`, [...fns.map((fn): [Test, boolean] => [["body", fn], false]), [["typeof", "function"], true]]) };
     };
     const own = (q: number, k: string): Guard => { let g: number | undefined; return () => { if (g === undefined) this.writing(f, () => this.besideAll(() => this.emit(["own", g = this.temp(node), q, k], node))); return g!; }; };
     const object: [Test, boolean][] = [[["has", "toString"], true], [["made", "outside"], false]], noNumber: [Test, boolean] = [["typeof", "number"], false];
@@ -10077,7 +10095,7 @@ class Lowering {
           const paramCalls = resolved.params.map((p) => p.idx);
           if (!calls.length && !paramCalls.length) return undefined;
           const paramFallback = paramCalls.length && this.libCallInstrs.has(i) ? guard(i[2], [["typeof", "function"], true]) : undefined;
-          return is({ calls, ...(paramCalls.length ? { paramCalls } : {}), ...(paramFallback ? { paramFallback } : {}) });
+          return is({ calls, ...(paramCalls.length ? { paramCalls, runs: comes({ q: i[2] }, () => i[2], args, hasMore) } : {}), ...(paramFallback ? { paramFallback } : {}) });
         }
         // Library-emitted internal calls (e.g. `byItsSymbol`, `replaces`, `ownly`, `serialized`) are dead when callee is empty.
         if (this.libCallInstrs.has(i)) return is({ guards: [guard(i[2], [["typeof", "function"], true])] });
@@ -10105,7 +10123,7 @@ class Lowering {
           }
           break;
         }
-        return is({ any: true });
+        return is({ any: true, runs: comes({ q: i[2] }, () => i[2], args, hasMore) });
       }
       case "new": {
         const lib = this.libraryPlaceNames.get(i[2]);
@@ -10178,6 +10196,10 @@ class Lowering {
       case "callm": {
         // (it runs only where something has a method by that name)
         const plainly = this.protoSafe() && !this.everywhere.has(i[3]) && !this.looseAccessors.has(i[3]), found: [Test, boolean][] = [...object, ...(plainly ? [[["has", i[3]], true] as [Test, boolean]] : [])];
+        /** What is called of something that has it itself is what stands there. (What a class has lost is looked for in the one above it.) */
+        const byItself = (but: readonly Guard[]): Runs => comes({ name: i[3] }, own(i[2], i[3]), i[4], i[5] !== undefined,
+          [...but, ...(this.classes.some((c) => !c.library && c.parent !== null) ? [guard(i[2], [["born", i[3]], true], [["typeof", "function"], true])] : [])]);
+        const born: [Test, boolean] = [["born", i[3]], false];
         // (bytes run nothing by these but what they are given: only code that nobody knows can put a function on them)
         const ofBytes = plainly && !this.strangers && OF_BYTES.test(i[3]) && i[5] === undefined;
         if (ofBytes) found.push([["made", "numbers"], false]);
@@ -10203,17 +10225,19 @@ class Lowering {
           const badGuards = [...prog.badSubs.map((c) => guard(i[2], inst(c, true))), ...(kept.length ? [helper, generator].flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))])) : [])];
           // (nobody puts another `prototype` in place of that of one of the library's classes)
           const protoGuard: Guard[] = ofProgram && this.unmade.has("prototype") ? [this.protoGuardFn] : [];
-          const args = i[4], hasMore = i[5] !== undefined;
+          const args = i[4], hasMore = i[5] !== undefined, more = [...given, ...badGuards, ...protoGuard];
           return is({
-            names: changed, writes: stored,
+            names: changed, writes: stored, ...(plainly ? { runs: byItself([guard(i[2], ...found, ...handled, born), ...more]) } : {}),
             calls: runs.map((m) => ({ fn: m.fn, args, hasMore, ...(runs.length > 1 || kept.length > 0 ? { guard: guard(i[2], inst(m.cls, true)) } : {}) })),
-            guards: [guard(i[2], ...found, ...handled), own(i[2], i[3]), ...given, ...badGuards, ...protoGuard],
+            guards: [guard(i[2], ...found, ...handled), own(i[2], i[3]), ...more],
           });
         }
-        const steps = kept.length ? [helper, generator] : [];
+        const steps = (kept.length ? [helper, generator] : []).flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))]));
         // (and its own methods may have been replaced on it. A generator's code runs where its `next` is called. What is put in
         //  or taken out changes the size, which is the library's getter)
-        return is({ names: changed, writes: stored, guards: [guard(i[2], ...found, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...given, ...steps.flatMap((c) => (c === undefined ? [] : [guard(i[2], inst(c, true))]))] });
+        // (a method of the program's that a class has under the name as well would come to light when the property is deleted)
+        const byName = plainly && !this.methodsNamed(i[3]).length ? { runs: byItself([guard(i[2], ...found, ...kept, born), ...given, ...steps]) } : {};
+        return is({ names: changed, writes: stored, ...byName, guards: [guard(i[2], ...found, ...kept), ...(kept.length ? [own(i[2], i[3])] : []), ...given, ...steps] });
       }
       default: return is({ any: true });
     }
@@ -10259,7 +10283,8 @@ class Lowering {
     const hit = this.fnOwnGuards.get(f);
     if (hit !== undefined) return hit ?? undefined;
     const gs: Guard[] = [], theirs: Guard[] = [], rares = new Set<Rare>();
-    for (const e of this.effects(f)) {
+    for (const raw of this.effects(f)) {
+      const e = raw.runs?.but ? this.seenThrough(raw) : raw;
       for (const g of e.guards) gs.push(() => this.shared(f, g));
       if (e.theirs) theirs.push(e.theirs);
       const { guard, rare } = this.accessed(e);
@@ -10363,6 +10388,83 @@ class Lowering {
     };
     return { add, all };
   }
+  /** The same, where what stands at a place is called: as the call of each function that is easily seen to come there, and where anything else that can be
+   *  called stands there, any thing. */
+  private seenThrough(e: Effect): Effect {
+    if (!e.runs || !e.any && !e.runs.but && !e.paramCalls?.length) return e;
+    let known = this.through.get(e);
+    if (!known) {
+      const { paramCalls: _, runs, ...rest } = e, fns = this.likely(runs.from);
+      this.through.set(e, known = fns ? { ...rest, any: false, calls: [...(runs.but ? e.calls : []), ...fns.map((fn) => ({ fn, args: runs.args, hasMore: runs.hasMore, guard: runs.is(fn) }))], guards: [...runs.but ?? e.guards, runs.others(fns)] } : runs.but || e.paramFallback ? e : { ...rest, any: true });
+    }
+    return known;
+  }
+  private readonly through = new Map<Effect, Effect>();
+  /** The functions of the program's that come there, as far as that is easily seen; nothing when there are too many. (Nobody relies on it: what else stands
+   *  there is asked for, `Runs.others`.) */
+  private likely(from: Runs["from"]): readonly number[] | undefined {
+    const state = this.initSettleState(), { stored, calls, inside } = this.comings ??= this.comingAnywhere();
+    const fns = new Set<number>(), seen = new Set<number>(), tables = new Set<number>(), work: number[] = [];
+    let table = false;
+    const follow = (qs: readonly number[] | undefined, whole = table): void => { for (const q of qs ?? []) { if (!seen.has(q) || whole && !tables.has(q)) work.push(q); seen.add(q); if (whole) tables.add(q); } };
+    follow("q" in from ? [from.q] : stored.get(from.name));
+    for (const q of work) {
+      if (fns.size > MOST_CALLED || work.length > 400) return undefined;
+      // (of a table all that is put into it counts)
+      table = tables.has(q);
+      if (table) follow(inside.get(q), false);
+      const home = this.places[q]!.home, idx = this.fns[home]!.params.indexOf(q);
+      if (idx >= 0) for (const args of calls.get(home) ?? []) follow(args.slice(idx, idx + 1));
+      for (const { instr, node } of state.allWriters.get(q) ?? []) switch (instr[0]) {
+        case "fn": fns.add(instr[2]); break;
+        case "copy": case "assume": follow([instr[2]]); break;
+        case "index": case "elem": follow([instr[2]], true); break;
+        case "get": follow(stored.get(instr[3])); for (const m of this.methodsNamed(instr[3], true)) fns.add(m); break;
+        case "call": for (const fn of this.plainlyCalled(instr, node)) follow([this.fns[fn]!.ret]); break;
+        // (what a list or a map gives has been put into it)
+        case "callm": { const its = this.methodsNamed(instr[3], true); if (its.length) follow(its.map((fn) => this.fns[fn]!.ret)); else follow([instr[2]], true); break; }
+      }
+    }
+    return fns.size > MOST_CALLED ? undefined : [...fns];
+  }
+  private comings: { stored: ReadonlyMap<string, readonly number[]>; inside: ReadonlyMap<number, readonly number[]>; calls: ReadonlyMap<number, readonly (readonly number[])[]> } | undefined;
+  /** What is stored under each name, what is put into what stands at each place, and what is handed to each function, where that is written out. */
+  private comingAnywhere(): NonNullable<Lowering["comings"]> {
+    const { allWriters } = this.initSettleState();
+    const inside = new Map<number, number[]>(), put = (to: number, q: number): void => {
+      // (what is put into it here is in it wherever it came from)
+      const all = new Set([to]);
+      for (const p of all) if (all.size < 100) for (const { instr } of allWriters.get(p) ?? []) if (instr[0] === "copy" || instr[0] === "assume") all.add(instr[2]);
+      for (const p of all) push(inside, p, q);
+    };
+    const stored = new Map<string, number[]>(), calls = new Map<number, (readonly number[])[]>();
+    this.fns.forEach(({ code }, f) => code.forEach((i, n) => {
+      if (i[0] === "set" || i[0] === "define") { push(stored, i[2], i[3]); put(i[1], i[3]); }
+      else if (i[0] === "setIndex" || i[0] === "defineIndex") put(i[1], i[3]);
+      else if (i[0] === "putElem") put(i[1], i[2]);
+      else if (i[0] === "call") for (const fn of this.plainlyCalled(i, this.at[f]![n]!)) push(calls, fn, i[4]);
+      else if (i[0] === "callm") { for (const fn of this.methodsNamed(i[3], true)) push(calls, fn, i[4]); for (const q of i[4]) put(i[2], q); }
+      else if (i[0] === "new" || i[0] === "super") {
+        const c = i[0] === "super" ? i[2] : this.newOf(this.at[f]![n]!);
+        for (const fn of (c === undefined ? undefined : this.ctorCalls(c, i[0] === "new")) ?? []) push(calls, fn, i[3]);
+      }
+    }));
+    return { stored, inside, calls };
+  }
+  private newOf(n: ts.Node): number | undefined {
+    const c = ts.isNewExpression(n) ? n.expression : undefined, own = c && this.strictClass(c), lib = c && !own ? this.libraryName(c) : undefined;
+    return own ? this.classOf.get(own) : lib === undefined ? undefined : this.libraryIds.get(lib);
+  }
+  private plainlyCalled(i: Extract<Instr, ["call", ...unknown[]]>, node: ts.Node): readonly number[] {
+    const g = ts.isCallExpression(node) ? this.functionOfName(node.expression) : undefined, id = g && this.fnOf.get(g);
+    return id !== undefined ? [id] : this.resolveFns(i[2])?.fns ?? [];
+  }
+  /** The methods that the program's classes have under the name, and `also` those of the library's. */
+  private methodsNamed(k: string, also = false): readonly number[] {
+    this.methodsBy ??= [false, true].map((theirs) => { const all = new Map<string, number[]>(); for (const c of this.classes) if (theirs || !c.library) for (const m of c.members) if (m[1] === "method") push(all, m[0], m[2]); return all; });
+    return this.methodsBy[also ? 1 : 0]!.get(k) ?? [];
+  }
+  private methodsBy: readonly ReadonlyMap<string, readonly number[]>[] | undefined;
   /** The same with all that the functions do which it calls (instantiating parameter-held callbacks at call sites). */
   private summary(e: Effect): Summary {
     const known = this.summaries.get(e);
@@ -10411,8 +10513,10 @@ class Lowering {
           const ownG = this.fnOwnGuard(f);
           if (ownG) guardSet.add(ownG);
         }
-        for (const eff of this.effects(f)) {
+        for (const raw of this.effects(f)) {
+          const eff = raw.any || raw.runs?.but || raw.paramCalls?.some((idx) => env.get(idx) === undefined) ? this.seenThrough(raw) : raw;
           if (eff.any) return true;
+          if (eff !== raw && !raw.runs?.but) for (const g of eff.guards) guardSet.add(() => this.shared(f, g));
           for (const k of eff.names) nameSet.add(k);
           if (eff.writes) for (const w of eff.writes) if (!w.freshInFn || w.freshGuards?.length) addWrite(w.edgeGuard ? { ...w, edgeGuard: () => this.shared(f, w.edgeGuard!) } : w);
           const { names: more } = this.accessed(eff);
@@ -10436,7 +10540,8 @@ class Lowering {
             const calleeEnv = buildCalleeEnv(edge.fn, edge.args, edge.hasMore, f, env);
             const nextD = d + (calleeEnv.size ? 1 : 0);
             const baseKey = `${edge.fn}|${envKey(calleeEnv)}`;
-            if (edge.guard && guardDepth === 0 && eff.calls.length <= 4 && !activeFnKeys.has(`${baseKey}|1`) && !activeFnKeys.has(`${baseKey}|0`) && !met.has(baseKey)) {
+            // (of what is only seen to come there it is always said that it has to stand there)
+            if (edge.guard && (eff !== raw || guardDepth === 0 && eff.calls.length <= 4) && !activeFnKeys.has(`${baseKey}|1`) && !activeFnKeys.has(`${baseKey}|0`) && !met.has(baseKey)) {
               const egShared: Guard = () => this.shared(f, edge.guard!);
               if (nextD > 12) { guardSet.add(egShared); continue; }
               const sub = collectFn(edge.fn, calleeEnv, nextD, 1);
@@ -10476,7 +10581,8 @@ class Lowering {
       this.fnSummaries.set(rootKey, out);
       return out;
     };
-    const collectTop = (eff: Effect): Summary => {
+    const collectTop = (raw: Effect): Summary => {
+      const eff = this.seenThrough(raw);
       if (eff.any || (eff.paramCalls?.length && !eff.paramFallback)) return { any: true, names: [], guardedNames: [], writes: [], guards: [], texts: [] };
       const nameSet = new Set<string>(eff.names);
       const guardedNames: { name: string; guard: Guard }[] = [];
@@ -10599,7 +10705,7 @@ class Lowering {
         if (this.deletes.get(f)?.some((d) => d.name === undefined)) all.add(f);
         code.forEach((i, n) => {
           const e = i[0] === "callm" ? undefined : this.effect(i, this.at[f]![n]!, f);
-          if (e?.any || (e?.paramCalls?.length && !e.paramFallback)) all.add(f);
+          if (e && !e.runs && (e.any || e.paramCalls?.length && !e.paramFallback)) all.add(f);
           for (const c of e?.calls ?? []) push(callers, c.fn, f);
         });
       });
@@ -12067,7 +12173,12 @@ class Lowering {
         const all = this.temp(e);
         this.emit(raw(all, o), e);
         // (a getter runs between the two as well, for the second time. And code of theirs may also delete something of what whoever calls the module hands over)
-        if (since.property) this.againAt(since.by.place, e, since.by, asked, (to) => ["copy", to, all], this.parts.get(bare(e.expression))!.object);
+        if (since.property) {
+          // (a getter that gives another thing each time gives one of which nothing has been listed)
+          const of = this.parts.get(bare(e.expression))!.object;
+          for (const q of this.unsteady(of, this.partOf(bare(e.expression))!.name, e, true, false)) this.emit(["assume", asked, all, ["there", q], true], e);
+          this.againAt(since.by.place, e, since.by, asked, (to) => ["copy", to, all], of);
+        }
         else this.again.push({ fn: this.fn, at: e, base: since.by.place, names: [], refined: since.by, to: asked, raw: (to) => ["copy", to, all] });
       }
       if (ts.isOptionalChain(e)) this.emit(["undef", asked], e); return this.alsoPut(asked, k, e); }
@@ -12370,7 +12481,9 @@ class Lowering {
     // (a symbol is an "other", as a bigint is)
     for (const t of ["string", "number", "boolean", "bigint", "symbol"]) this.emit(["assume", p, o, ["typeof", t], true], e);
     if (more !== undefined) this.emit(["elem", each, more], e);
-    this.emit(["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))], e);
+    const asked: Instr = ["lib", r, [...fixed, ...(more === undefined ? [] : [each])].map((q) => where(out, q, p))];
+    this.emit(asked, e);
+    this.ofPlain.add(asked);
     this.emit(["copy", d, where(out, r, p)], e);
     for (const t of ["object", "function"]) this.emit(["assume", rest, o, ["typeof", t], true], e);
     return rest;

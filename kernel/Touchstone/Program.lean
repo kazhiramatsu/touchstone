@@ -62,6 +62,8 @@ inductive Made where
   | isa (t : TypeId)
   /-- an object whose literal gives it something under the name from the start -/
   | born (k : Key)
+  /-- a function of the program's with this code -/
+  | body (f : FnId)
   deriving DecidableEq, Repr
 
 /-- What a number is asked: `(x & mask) === is`, where both are what 32 bits make of them, `x >= n`, and `(x | 0) === x`: is it a
