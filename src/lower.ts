@@ -7267,9 +7267,9 @@ class Lowering {
       return is.size ? is : truth ? this.facts(v, answer) : isAnswer(this.behind(v)) ? this.facts(v, !answer) : new Map();
     }
     if (ts.isTypeOfExpression(a)) {                                               // (what a `switch` asks for)
-      const q = this.refinable(a.expression), t = bare(v);
-      const said: Facts = q !== undefined && ts.isStringLiteralLike(t) ? new Map([[q, [[{ test: this.typeofTest(a.expression, t.text), truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
-      if (ts.isStringLiteralLike(t)) this.besides(a.expression, said, (k) => [[{ test: ["prop", k, ["typeof", t.text]], truth }]]);
+      const q = this.refinable(a.expression), t = this.constantOf(bare(v));
+      const said: Facts = q !== undefined && typeof t === "string" ? new Map([[q, [[{ test: this.typeofTest(a.expression, t), truth, from: this.asking?.at ?? a.end }]]]]) : new Map();
+      if (typeof t === "string") this.besides(a.expression, said, (k) => [[{ test: ["prop", k, ["typeof", t]], truth }]]);
       return said;
     }
     const is = this.propertyOf(a), c = this.constantOf(v) ?? this.truthOf(v), from = this.asking?.at ?? a.end, out: Facts = new Map();
@@ -15141,7 +15141,7 @@ class Lowering {
   /** Emits the implicit `return undefined` at the end of a function body, guarded by unmatched discriminant values
    *  when control can only fall off the end via exhaustive constant `switch` statement(s) without `default`. */
   private emitFallthrough(body: ts.Block, ret: number): void {
-    interface SwitchExit { sw: ts.SwitchStatement; disc: number; consts: (number | string | boolean)[] }
+    interface SwitchExit { sw: ts.SwitchStatement; disc: number; consts: (number | string | boolean)[]; kinds?: ts.Expression }
     const collect = (s: ts.Statement): SwitchExit[] | null => {
       if (this.leaves(s)) return [];
       if (ts.isBlock(s)) {
@@ -15159,7 +15159,8 @@ class Lowering {
         const clauses = s.caseBlock.clauses;
         if (!clauses.length || !clauses.every(ts.isCaseClause)) return null;
         if (clauses.some((c, i) => [...this.waysOfAll(c.statements).keys()].some((k) => k !== "" || i === clauses.length - 1))) return null;
-        const disc = this.valueOf.get(s.expression);
+        // (`switch (typeof x)`: what is none of these is an x of no such kind)
+        const of = bare(s.expression), kinds = ts.isTypeOfExpression(of) ? of.expression : undefined, disc = this.valueOf.get(kinds ? bare(kinds) : s.expression);
         if (disc === undefined) return null;
         const consts: (number | string | boolean)[] = [];
         for (const c of clauses) {
@@ -15168,16 +15169,18 @@ class Lowering {
           if (v === undefined || (typeof v === "number" && !Number.isFinite(v))) return null;
           consts.push(v);
         }
-        return [{ sw: s, disc, consts }];
+        return [{ sw: s, disc, consts, ...(kinds && { kinds }) }];
       }
       return null;
     };
     const guards = collect(body);
     if (!guards || !guards.length) { this.emit(["undef", ret], body); return; }
-    for (const { sw, disc, consts } of guards) {
+    for (const { sw, disc, consts, kinds } of guards) {
       let rest = disc;
       for (const val of consts) {
-        const k = this.temp(sw), next = this.temp(sw);
+        const next = this.temp(sw);
+        if (kinds) { this.emit(["assume", next, rest, this.typeofTest(kinds, String(val)), false], sw); rest = next; continue; }
+        const k = this.temp(sw);
         this.emit(["const", k, typeof val === "number" ? "num" : typeof val === "string" ? "str" : "bool", String(val)], sw);
         this.emit(["assume", next, rest, ["same", k], false], sw);
         rest = next;

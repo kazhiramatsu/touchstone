@@ -2401,7 +2401,7 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   end without consulting TypeScript's `never` type. When a function can only fall off the end through `switch` statement(s) with no
   `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the
   implicit `undefined` with `assume ... ["same", k] false` across all case values so exhaustive constant switches emit `undefined` only
-  when an unmatched discriminant can reach them.
+  when an unmatched discriminant can reach them. For `switch (typeof x)` it is x of which each `case` says that it is of no such kind.
 - **Class members (`Read.member`).** In `Tables.lean` and `Rules.lean`,
   reading a method or getter defined on a class or its ancestor returns `Read.member` rather than `Read.own`, so reading a class getter
   on a non-relinked instance does not emit a spurious `undefined` unless the member may have been deleted (`readDeleted`).

@@ -3349,7 +3349,7 @@ MUTANTS = [
     ('an element of a tuple tells nothing apart', L, 'k = ts.isNumericLiteral(at) ? this.nameBetween(at) : ts', 'k = ts'),
     ("a function's own pattern is the one here", L, 'const s = !this.asking && ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d', 'const s = ts.isIdentifier(e) ? this.symbol(e) : undefined, d = s && key(s), p = d'),
     ('how much a part is says nothing of the others', L, '      this.besides(e, out, paths);\n', ''),
-    ('the type of a part says nothing of the others', L, '      if (ts.isStringLiteralLike(t)) this.besides(a.expression, said,', '      if (0 as any) this.besides(a.expression, said,'),
+    ('the type of a part says nothing of the others', L, '      if (typeof t === "string") this.besides(a.expression, said,', '      if (0 as any) this.besides(a.expression, said,'),
     ('`switch (true)` asks for nothing', L, 'if (answer !== undefined && this.truthOf(v) === undefined) {', 'if (answer === null as unknown && this.truthOf(v) === undefined) {'),
     ('what is not `true` is falsy', L, 'isAnswer(this.behind(v)) ? this.facts(v, !answer) : new Map();', 'this.facts(v, !answer);'),
     ('one side that is `true` or `false` makes the whole one', L, '? isAnswer(e.left) && isAnswer(e.right) :', '? isAnswer(e.left) || isAnswer(e.right) :'),
@@ -4620,7 +4620,7 @@ MUTANTS = [
     ('a class with many instances has one for all the others', P, 'const ROUGHLY = 4;', 'const ROUGHLY = 1;'),
     ('callers hand functions over by whatever type, as far as `typeof` asks for one', L, 'if (i[0] === "assume" && (i[3] === CALLED ? i[4] : i[3] === OBJECT && !i[4]) && !this.strangers)', 'if (i[0] === "assume" && (i[3] === CALLED ? false : i[3] === OBJECT && !i[4]) && !this.strangers)'),
     ('and as far as it asks whether something is no object', L, 'if (i[0] === "assume" && (i[3] === CALLED ? i[4] : i[3] === OBJECT && !i[4]) && !this.strangers)', 'if (i[0] === "assume" && i[3] === CALLED && i[4] && !this.strangers)'),
-    ('a `switch` over `typeof` does not know what callers promise', L, '[[{ test: this.typeofTest(a.expression, t.text), truth,', '[[{ test: ["typeof", t.text], truth,'),
+    ('a `switch` over `typeof` does not know what callers promise', L, '[[{ test: this.typeofTest(a.expression, t), truth,', '[[{ test: ["typeof", t], truth,'),
     ('a type that says that it can be called tells of no function', L, 'return t[0] === "fn" ? !libs.includes("Function") : (t[0]', 'return t[0] === "fn" ? true : (t[0]'),
     ('a function that the module has given out as an object does not come back', L, 'l === "Function" ? [["typeof", "function"]] : isNumbers(l)', 'l === "Function" ? [] : isNumbers(l)'),
     ('what is no function of theirs is not there where `typeof` asks for one', L, 'for (const q of [own, typed]) this.write(["assume", d, q, [...test] as Test, truth], node);', 'this.write(["assume", d, typed, [...test] as Test, truth], node);'),
@@ -4642,6 +4642,9 @@ MUTANTS = [
     ('nobody calls a function of the module that is exported', L, 'if (modified(by, K.ExportKeyword) || this.isOnTheOutside(by)', 'if (this.isOnTheOutside(by)'),
     ('nothing is known of a parameter when the function begins', 'src/ranges.ts', 'this.host.startsAsIndex(p) ? this.host.variable(p.name)', 'false ? this.host.variable(p.name)'),
     ('a parameter is not known to be an index', L, '    if (isFunction(scope)) for (const p of (scope as ts.SignatureDeclaration).parameters) if (this.isIndex(p))', '    if (false) for (const p of (scope as ts.SignatureDeclaration).parameters) if (this.isIndex(p))'),
+    ('whatever comes behind a switch on the kind of something is never reached', L, 'this.emit(["assume", next, rest, this.typeofTest(kinds, String(val)), false], sw); rest = next; continue; }', 'this.emit(["assume", next, rest, this.typeofTest(kinds, String(val)), true], sw); rest = next; continue; }'),
+    ('what a switch asks the kind of is that kind', L, 'disc = this.valueOf.get(kinds ? bare(kinds) : s.expression);', 'disc = this.valueOf.get(s.expression);'),
+    ('a case that names its kind by a constant tells nothing', L, 'const q = this.refinable(a.expression), t = this.constantOf(bare(v));', 'const q = this.refinable(a.expression), t = ts.isStringLiteralLike(bare(v)) ? this.constantOf(bare(v)) : undefined;'),
 ]
 
 
