@@ -12,7 +12,7 @@
 import type ts from "typescript";
 import { type AVal, type Instr, type PKind, type Program, type Test } from "./ir.ts";
 import type { Lowered } from "./lower.ts";
-import type { Held, Origin, Proof } from "./prove.ts";
+import type { Held, Proof } from "./prove.ts";
 
 /** What has no rule at the node, and where what would do it goes. */
 export interface Provided { lost: number; why: string; node: ts.Node }
@@ -36,8 +36,7 @@ function kindOf(p: Program, v: AVal): Test | undefined {
 
 /** The instruction that the value comes from, back over all the places that have handed it on. */
 function beginning(proof: Proof, { id, origin }: Held): string {
-  let at = origin;
-  for (const been = new Set<Origin["from"]>(); at.from !== 0 && !been.has(at.from);) { been.add(at.from); at = proof.came(at.from, id) ?? at; }
+  const at = proof.back(origin.from, id).at(-1) ?? origin;
   return `${at.f} ${at.n}`;
 }
 

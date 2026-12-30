@@ -1,4 +1,5 @@
-// open: 9:1, 9:1, 9:42, 11:1, 11:1, 11:43, 14:1, 14:1
+// open: 10:1, 10:1, 10:42, 12:1, 12:1, 12:43, 15:1, 15:1
+// in part: 11:88, 13:96
 // as a library
 // What two type parameters are called is all the same, but not what stands beside them, or what they extend.
 class Thing { n: number | string = 1; }

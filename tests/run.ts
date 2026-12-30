@@ -208,7 +208,7 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "commands/form/untold.ts"], 3, /no rule for[^]*takes somebody's word for a type at 3 places, and it cannot be told here which of them matter:\n +1:42 +`x as string` is taken/], [["check", "--library", "--json", "commands/form/untold.ts"], 3, /"kind": "cast",\s+"says": "[^"]+"\s+\}/],
     [["check", "--library", "commands/from_elsewhere.ts"], 0, /has from elsewhere is what is declared of that, and keeps to its types as they do: `NAME`, `queue`;/],
     [["check", "--library", "commands/form/uncalled.ts"], 1, /is taken for something[^\n]+\n\n +nobody calls these, as far as can be seen, so they were asked for whoever does, with what the types say:\n +cast 1:7, new Left 2:1, Left.twice 2:36\n\n +1:46 /],
-    [["check", "--library", "commands/their_guards.ts"], 0, /and they change nothing while they look: `isBig`, `isSmall`;/],
+    [["check", "--library", "commands/their_guards.ts"], 0, /is so, and stays so, and they change nothing while they look: `isBig`, `isSmall`;/],
     [["check", "--library", "--json", "commands/form/uncalled.ts"], 1, /"alone": \[\s+\{\s+"name": "cast",\s+"at": "1:7"\s+\},\s+\{\s+"name": "new Left",\s+"at": "2:1"\s+\}/],
     [["check", "commands/form/broken.ts"], 0, /^\S+: \d+ goals, \d+ proved, \d+ never reached\n$/],
     // (what goes wrong first, and under Node what was seen until then. It is another question than what holds if the casts are tests)

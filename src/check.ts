@@ -582,8 +582,8 @@ export const isTest = (p: Place, prog?: Program): boolean => p.kind === "nonnull
 /** The nearest goal before on the value's way that does not let it through either. */
 function passed(l: Lowered, proof: Proof, v: Held, wrong: Map<Place, { id: number; values: Set<string> }>): number | undefined {
   const key = v.value.join(" ");
-  // (a value has come from where it was before: the way back ends)
-  for (let from = v.origin.from; from !== 0; from = proof.came(from, v.id)?.from ?? 0) {
+  for (const { from } of [v.origin, ...proof.back(v.origin.from, v.id)]) {
+    if (from === 0) break;
     const is = proof.is(from), g = is && "place" in is ? wrong.get(l.places[is.place]!) : undefined;
     if (g?.values.has(key)) return g.id;
   }
@@ -616,7 +616,7 @@ export function route(l: Lowered, proof: Proof, v: number, origin: Origin, node:
   // (what the library's iterators give holds the value under a name that nobody has written)
   const own = (of: number): boolean => { const a = proof.cert.vals[of]!; return a[0] === "obj" && l.library.has(proof.madeAt(a[1]).f); };
   let asked: ts.Node | undefined;
-  for (let o: Origin | undefined = origin; o; o = o.from === 0 ? undefined : proof.came(o.from, v)) {
+  for (const o of [origin, ...proof.back(origin.from, v)]) {
     const is = proof.is(o.from);
     // (what a class of the library's does is told of where it was called, and what has been put together of where it was
     //  asked for)

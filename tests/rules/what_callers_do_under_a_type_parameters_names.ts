@@ -1,4 +1,5 @@
-// open: 5:59, 5:81, 11:1, 11:1, 12:41, 15:1, 15:1, 18:1, 18:1, 18:56
+// open: 6:59, 6:81, 12:1, 12:1, 13:41, 16:1, 16:1, 19:1, 19:1, 19:56
+// in part: 7:89
 // as a library
 // Whoever calls this reaches what stands under the names of a type parameter: they call what is there, and store what the type lets them.
 const lent: any = {}, list: any = [""];

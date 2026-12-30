@@ -284,7 +284,7 @@ Not asked are:
 - what is stored under a class's index signature through a value of another type (`(open as any).x = v`): there is no
   field that could be asked;
 - what a type parameter stands for in one call, inside of a generic function or class: it asks there for what its
-  constraint does, and the type `this` for its class. So of `f<A>()` with `function f<T>(x: T = new B() as T)` only what
+  constraint does, and the type `this` for its class (with `--library`, `kept as T` is said to be proved "in part" at most). So of `f<A>()` with `function f<T>(x: T = new B() as T)` only what
   comes out is asked, where it is used.
 
 ## What a proof rests on

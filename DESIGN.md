@@ -1699,6 +1699,10 @@ library of five hundred lines ran out of room for telling its calls apart, and o
 - **Where code from outside may put whatever it has, calls are not told apart** (`crowded`): `p.then(…)` of a promise that callers have had in hand
   may be any function that the library has given out, and which one is called from where says nothing. For neverthrow that were 75,000 contexts.
   Each of them is entered in a step of its own (`oneByOne`), so that not all are gone through again when there is one more.
+- **A base that is a part of another whose whole is there goes no further** (`isWithin`, 2026-12-31): `if (o.kind !== "a") o = on ? o : x;` leaves both in one place, and seven such lines one behind the
+  other left a hundred bases there, of which each was gone through beside each.
+- **The way back of a value may go round** (`back`): what has come to a place with a whole may be in the whole of another base by the time that somebody asks where it is from, and that may have it from here.
+  So the way is looked for, and not followed: a report of which values come from where, for two libraries of a few lines, took all the room there was.
 
 None of this is trusted. The certificate lists for each place all that can stand there, as it did, and the kernel goes through it: a whole that has been
 lost on the way is a certificate that it refuses. yallist has the same answer in a search of half a second, where the first way ran out of room after
@@ -2075,21 +2079,41 @@ of those without a rule does may be that one, and is no other.) That the conditi
 **What a guard of theirs says** (2026-12-30, `asksTheirs`, `asGuarded`). The other way round, a function of a caller's or of a package that is not read, whose type says `x is T`,
 `this is T`, `asserts x is T` or `asserts x`, is believed: it is right where it says yes and where it says no, and changes nothing while it looks. The report says so of those that are
 asked, by their names. Without that nothing was known behind `if (isErr(r))`, and what came of it was open wherever it went. What stands there is, as the type says: a thing of theirs that has come by another
-type is one of this type from here on; what has come as `unknown` too; of the module's own strings, objects and functions those are left that can be of the type, by its kind and by the names that it has.
+type is one of this type from here on, and one object by the two (below); what has come as `unknown` too; of the module's own strings, objects and functions those are left that can be of the type, by its kind and by the names that it has.
 It is believed as far as it is one of theirs that is asked. Where the module's own function may be called there (`is ?? mine`), or something that nobody knows, all goes through; and one of the module's own that
 callers have got, and hand over as theirs, changes what it changes (`ownGuards`): the promise is about what they write, and they cannot see that of ours.
 `r.isErr()` says so of `r` itself. Of a thing of theirs its type is believed. For one of the module's own the class's method is looked into (`neverComesOut`): one that always says no
 (`isErr() { return false; }`) is asked of no instance that is an `Err`, whatever the type says, as long as nobody puts anything else under the name, or gives an instance another prototype, and no class below has another method.
+`is?.(x)` says no as well where there is nobody to ask, and an assertion that nobody makes says nothing. Where a guard says no, it says so of its type, and what the type is written as here may be more: every text for
+`foo_${string}`, every `Map` for one of numbers. A thing that has come by another type is let through then unless it is told apart by a single value under a name that both have, or is of a class that lacks a name (`tellsApart`; until
+2026-12-31 a `Map<string, unknown>` was wrongly "never" left behind a guard for `Map<string, number>`). `{ value: T }` may be there with undefined in it.
+TypeScript lets any function stand for one that `asserts` something, for that gives nothing back. So callers may hand over whatever they have got here that takes what is handed to it (`mayStandFor`), and what `bind` has made of a
+function is asked as that one (`boundOnes`).
 A list that the module has made is told apart by none of these: that it is a `string[]` a guard may say of a `number[]` of the module's as well, as far as can be seen here, which is open then.
 
 **What `instanceof` says of theirs** (2026-12-28, `asOneOf` in `src/lower.ts`). `if (s instanceof Circle) return s.r` for an `s: Shape` of theirs
 was open: the thing stayed a Shape, for the rules know what it came as and nothing else. Now what is found to be an instance, and came as
 something else than the class says (the test `isa` in the rules), is one of theirs of the class's type from there on. It is one object by
-two types, though. So what the program puts under a name that both types tell of is put into both, and what only one of them tells of is
-found by the other as above. And it may be one that the module has made and given them as a Shape: then it is that one, for its class's own
+two types, though, and so behind a guard of theirs. What the program puts there, or deletes, by one of the two is so by the other, under names, in lists and in what the
+library's classes hold, and the same goes for what is in it, as far as both types tell of things (`oneThing`, each pair of types once; past 200 pairs it is with somebody of whom
+nothing is known). What only one of them tells of is found by the other as above. Until 2026-12-31 only the names of the thing itself were looked at, and only behind `instanceof`:
+`if (is(x)) { y.a = 42; … x.a …}` with `y` another name of `x` was wrongly "proved". What callers themselves store there by the first type is not seen: that what a guard has said
+stays so is a part of the promise. And it may be one that the module has made and given them as a Shape: then it is that one, for its class's own
 methods run, which nobody else may be able to call. As everywhere, a class that is assigned to, and a program that names
 `Symbol.hasInstance`, tell nothing. They keep to the class: an object with `Circle.prototype` above it that no constructor has made is
 for the types a Circle that lacks its fields, and whoever hands that over breaks the promise.
+
+**What else callers do with what they get** (2026-12-31). A review found these, each of which was wrongly "proved":
+- A function of theirs that says what it is called on (`run<T>(this: { x: string | number }, v: T): T`) gets hold of that where it has type parameters or several signatures too (`toldHere`).
+- A class of theirs below one of the module's has an accessor, a `readonly` field and a static method of its own in place of what it has from here (`theirOwn`), not only a method. What is static is on a class of
+  its own, below each copy of the module's, for `this.make()` in a static method is a call of that.
+- Something by an interface that extends one of the library's (`interface Ends extends Disposable`) is used as that (`libraryAbove`): `using` calls what stands under `Symbol.dispose`, and `for..of` goes through it.
+  What stands for the type parameters on the way there is gathered in one place for each (`stand`).
+- What they get as `T extends string ? Thing : U`, or as `{ a: Thing; b: U }[K]`, may be a Thing, where TypeScript says `unknown` of the whole (`mayComeOf`).
+- What is asked once for all types that are written the same (`butForNames`) is asked apart for `Foo<R, R>` and `Foo<R, S>`: it matters which type parameter stands where, if one stands there more than once, and
+  which condition is asked of it (`spelledOut`).
+- `all.get(k) as T`, in a function that callers hand its T: nobody sees here that the value is a T, and whoever calls the function takes it for one. It is asked for what T extends, and the answer says "in part"
+  (`openlyTaken`), unless TypeScript sees that it is a T. A value of type `any` that is given back as a `T` without a cast is not told of.
 
 **`Array.isArray` of what has no type** (2026-12-29, `asTheirs`). What a caller hands over as `unknown`, `any` or a type parameter is something from outside, and
 stayed that after `Array.isArray(x)`: `x.map(…)` "has to be any[]". `deepClone`, `flatten`, `isEqual` and all that goes through values of which it knows nothing

@@ -63,8 +63,8 @@ export interface Proof {
   at(place: number): Held[];
   /** What the holder is, for the way back that is told of a value. */
   is(h: Holder): Kept;
-  /** How the value first came there. */
-  came(h: Holder, value: number): Origin | undefined;
+  /** How the value came there, back to where it was made. */
+  back(h: Holder, value: number): Origin[];
   /** Is the function ever called? */
   runs(f: number): boolean;
   /** Is it an instance of one of the classes? Where the program has made something else its prototype, or that of one on the way
@@ -894,7 +894,7 @@ class Prover {
       };
       return { is, against: (id, tid) => { const r = is(id, tid) || reasons(cert.vals[id]!, tid, DEEP); return r === true ? undefined : r[0]; } };
     };
-    return { cert, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), came: (h, v) => { const how = this.howOf(h, v); return how === undefined ? undefined : this.cameBy(how); },
+    return { cert, callsOut: [...this.callsOut].map((k) => [Math.floor(k / APIECE), k % APIECE]), finished: true, way: WAYS.indexOf(this.way), size: this.size, gaps: [...this.gaps.values()], at, is: (h) => this.is(h), back: (h, v) => this.back(h, v),
       runs: (f) => called.has(f), isOne, satisfies, against, seems, madeAt: (s) => this.things[s]! };
   }
   /** The holders of the context's places, as they came to be. */
@@ -932,6 +932,24 @@ class Prover {
     if (i >= 0) return this.arrivedAs(h, i);
     for (const b of this.wholes.all(h)) if (this.values.has(this.bases[b]!, v)) return this.cameWhole.get(h * APIECE + b);
     return undefined;
+  }
+  /** The way back. (What is there with the whole of a base has come there with that, and where that has it from it may be there with the whole of another by now: not every way
+   *  back ends.) */
+  private back(h: Holder, v: number): Origin[] {
+    const met = new Set<Holder>(), way: { by: number; more: number[] }[] = [], all = (h: Holder): number[] => {
+      const i = this.values.indexOf(h, v);
+      return [...this.wholes.all(h).flatMap((b) => (this.values.has(this.bases[b]!, v) ? [this.cameWhole.get(h * APIECE + b)!] : [])).reverse(), ...(i >= 0 ? [this.arrivedAs(h, i)] : [])];
+    };
+    for (let more = h === 0 ? [] : all(h); ;) {
+      const by = more.pop();
+      if (by === undefined) { const last = way.pop(); if (!last) return []; more = last.more; continue; }
+      way.push({ by, more });
+      const { from } = this.cameBy(by);
+      if (from === 0) return way.map((x) => this.cameBy(x.by));
+      if (met.has(from)) { way.pop(); continue; }
+      met.add(from);
+      more = all(from);
+    }
   }
   /** The same of the one with that number in the list. */
   private arrivedAs(h: Holder, i: number): number {
@@ -1122,6 +1140,12 @@ class Prover {
   }
   /** Is all that the base has in this one, which it is a part of? */
   private isPart(b: number, of: Holder): boolean { return this.bases[this.rootOf[b] ?? b] === of && (this.testsOf[b] ?? []).every((t) => t < 0 || this.sieves.get(t)!); }
+  /** Is the whole of a base there of which this one is a part? */
+  private isWithin(h: Holder, b: number): boolean {
+    const root = this.rootOf[b] ?? b, tests = this.testsOf[b] ?? [];
+    for (let j = 0; j < this.wholes.count(h); j++) { const c = this.wholes.at(h, j); if (c !== b && (this.rootOf[c] ?? c) === root && (this.testsOf[c] ?? []).every((t) => tests.includes(t))) return true; }
+    return false;
+  }
   /** What a test lets through of each base whose whole is there comes to the other. A step of its own goes through a base, one for all who ask the same: `asks` tells of all
    *  that is asked, and `sieve` whether what is let through is always the value itself. */
   private sift(s: Holder, d: Holder, asks: string, sieve: boolean, does: (from: Holder, to: Holder) => void): void {
@@ -1173,6 +1197,8 @@ class Prover {
     const { of } = this.edges, i = e * EDGE, to = of[i + TO]!, at = of[i + AT]!, t = of[i + TURN]!, what = t === 0 ? 0 : this.turned.of[t * TURNED + WHAT]!, by = t === 0 ? 0 : this.turned.of[t * TURNED + BY]!;
     for (let j = begin; j < this.wholes.count(h); j++) {
       const b = this.wholes.at(h, j);
+      // (what it is a part of is there too, and goes on by itself)
+      if (this.isWithin(h, b)) continue;
       if (t === 0) this.takes(to, b, -e);
       else if (this.sieves.has(what) && this.divides(b)) {
         if (!(this.sieves.get(what)! && this.isPart(b, to))) this.takes(to, this.part(b, what, (from, p) => this.connect(from, p, what, at)), -e);

@@ -506,6 +506,19 @@ export const named = (x: unknown): Named | undefined => (isNamed(x) ? x : undefi
       ...(many < 19_000 ? [] : [`${many} instructions, where 19,000 are more than enough`]),
     ];
   },
+  // (behind each test there are two parts of all that callers hand over, one within the other. What the inner one has is in the outer: to go through both, for each such place, takes more than the
+  //  search has, and then it tells no calls apart any more)
+  "parts of a whole that lie in one another"() {
+    const ks = Array.from({ length: 7 }, (_, i) => `k${i}`), { program, source } = load("within.ts", `type Named = { kind: string };
+export function walk(x: unknown, on: boolean): unknown {
+  let o = x as Named;
+${ks.map((k) => `  if (o.kind !== "${k}") o = on ? o : (x as Named);`).join("\n")}
+  return (o as unknown as Record<string, unknown>)[o as unknown as string];
+}
+export const all = [${[..."abcdefghij", ...ks].map((k) => `{ kind: "${k}" }`).join(", ")}];\n`);
+    const made = lower(program, source, { library: true });
+    return same("it goes to the end in the first way", prove(made.program, { library: made.library, apart: made.apart }).way, 0);
+  },
   "library mode allows arbitrary numbers for numeric enums"() {
     const { program, source } = load("lib_enum.ts", `export enum E { A = 0, B = 1 }\nexport function f(x: E): string {\n  switch (x) {\n    case E.A: return "a";\n    case E.B: return "b";\n  }\n}\n`);
     const r = checkSource(program, source, Infinity, { library: true });

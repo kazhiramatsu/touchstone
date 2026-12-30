@@ -1,4 +1,5 @@
-// open: 8:1, 8:1, 8:76, 9:1, 9:1, 10:1, 10:1, 11:1, 11:1, 11:82, 12:1, 12:1, 12:65, 13:1, 13:1, 13:83, 14:1, 14:1, 15:1, 15:1, 15:80, 16:1, 16:1, 17:1, 17:1
+// open: 9:1, 9:1, 9:76, 10:1, 10:1, 11:1, 11:1, 12:1, 12:1, 12:82, 13:1, 13:1, 13:65, 14:1, 14:1, 14:83, 15:1, 15:1, 16:1, 16:1, 16:80, 17:1, 17:1, 18:1, 18:1
+// in part: 20:73, 22:78, 24:107, 26:72, 28:82
 // as a library
 // What stands under the names of a mapped type that are a type parameter's is asked for as if they were any text: TypeScript tells of none of them.
 type Lists<K extends string, V> = { [P in K]: V[] };

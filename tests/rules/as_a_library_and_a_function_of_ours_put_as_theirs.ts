@@ -1,4 +1,5 @@
-// open: 4:14, 4:15, 4:37, 5:25, 6:24
+// open: 5:14, 5:15, 5:37, 6:25, 7:24
+// in part: 6:93
 // as a library
 // What is put under a symbol of theirs and is of a type that callers choose is theirs, but for what the module only says is of that type.
 const show = (s: string): number => s.length;

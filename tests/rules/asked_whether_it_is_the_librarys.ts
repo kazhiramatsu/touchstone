@@ -1,3 +1,4 @@
+// in part: 15:68, 15:125, 15:184
 // as a library
 // `x instanceof Map` says of what a caller hands over as `unknown` that it is a map of theirs, with anything in it.
 export function deepEqual(a: unknown, b: unknown): boolean {

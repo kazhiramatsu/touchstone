@@ -1,3 +1,4 @@
+// in part: 8:67
 // as a library
 // What a caller hands over as `unknown`, `any` or a type parameter is an array of theirs once `Array.isArray` has said so, with anything in it.
 const { isArray } = Array;
