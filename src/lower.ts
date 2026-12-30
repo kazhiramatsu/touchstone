@@ -4283,11 +4283,13 @@ class Lowering {
     for (const { code } of this.fns) for (const i of code) { const d = instrTarget(i); if (d !== undefined && !((i[0] === "prim" || i[0] === "const") && i[2] !== "sym")) other.add(d); }
     const worked = every.filter(({ i, node }) => other.has(i[2] as number) && !this.ofItsOwn(node));
     if (!worked.length) return;
-    const symbols = place(), arrays = place();
+    const symbols = place(), arrays = place(), ours = place();
     for (const { fn, node, i } of worked) this.writing(fn, () => {
       const test = (q: number, t: Test, truth: boolean): number => { const d = this.temp(node); this.emit(["assume", d, q, t, truth], node); return d; };
       const on = i[1] as number, symbol = test(i[2] as number, ["typeof", "symbol"], true);
       this.emit(["copy", symbols, symbol], node);
+      // (what is of a type that callers choose is theirs: they could have called it themselves for what they have shown)
+      this.emit(["copy", ours, this.isTheirs(node) ? test(symbol, ["typeof", "symbol"], false) : symbol], node);
       this.emit(["copy", arrays, test(test(on, ["arr"], true), ["there", symbol], true)], node);
       const key = test(this.constant("str", CUSTOM, node), ["there", symbol], true);
       this.emit((i as readonly unknown[]).with(1, test(test(on, ["arr"], false), ["made", "numbers"], false)).with(2, key) as unknown as Instr, node);
@@ -4309,7 +4311,7 @@ class Lowering {
     for (const n of [1, 2]) nodes[n] = typed(n, (t) => this.ofNodesUtil(t));
     for (const { fn, node, vs, stand } of this.shown) this.writing(fn, () => {
       const path = ts.isCallExpression(node) ? this.libraryPath(bare(node.expression)) : undefined;
-      shownByItself(this.out(node, true), vs, stand, symbols, arrays, vs === this.shownBy ? theirs : nodes, !path?.startsWith("console.") || path === "console.dir");
+      shownByItself(this.out(node, true), vs, stand, vs === this.shownBy ? ours : symbols, arrays, vs === this.shownBy ? theirs : nodes, !path?.startsWith("console.") || path === "console.dir");
     });
   }
   /** Is it a type that Node's own declarations of `util` give a name? */
@@ -4327,10 +4329,20 @@ class Lowering {
     const call = ts.isExpression(n) ? bare(n) : undefined, by = call && ts.isCallExpression(call) ? this.libraryPath(bare(call.expression)) : undefined;
     return by === "Symbol" || by === "Symbol.for" ? by : undefined;
   }
+  /** What is put there, where that is written there. */
+  private writtenThere(n: ts.Node): ts.Expression | undefined {
+    return ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n) ? n.initializer : ts.isElementAccessExpression(n) && ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === K.EqualsToken ? n.parent.right : undefined;
+  }
+  /** Is what is put there of a type parameter's type, or of what stands in one, which nobody but callers has anything of? */
+  private isTheirs(n: ts.Node): boolean {
+    let v = this.writtenThere(n);
+    while (v && ts.isParenthesizedExpression(v)) v = v.expression;
+    return v !== undefined && !ts.isAssertionExpression(v) && (this.checker.getTypeAtLocation(v).flags & (ts.TypeFlags.TypeParameter | ts.TypeFlags.IndexedAccess)) !== 0;
+  }
   /** The signatures of the function that is put there, where it is written there. */
   private putThere(n: ts.Node): readonly ts.Signature[] | undefined {
     if (ts.isMethodDeclaration(n)) { const sig = this.checker.getSignatureFromDeclaration(n); return sig && [sig]; }
-    const v = ts.isPropertyAssignment(n) || ts.isPropertyDeclaration(n) ? n.initializer : ts.isElementAccessExpression(n) && ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === K.EqualsToken ? n.parent.right : undefined;
+    const v = this.writtenThere(n);
     return v && (ts.isArrowFunction(bare(v)) || ts.isFunctionExpression(bare(v))) ? this.checker.getTypeAtLocation(bare(v)).getCallSignatures() : undefined;
   }
   /** What the program puts anywhere under a symbol that it was told it puts on one more object here: that has it under the symbol's
@@ -12390,8 +12402,6 @@ class Lowering {
    *  this is more than a declaration, nothing that runs in between can have got hold of it. */
   private soonGiven(made: ts.Expression | ts.FunctionDeclaration): ReadonlySet<string> {
     const names = new Set<string>(), who = new Set<string>();
-    // (what stands above it may be asked first, and see it)
-    if (ts.isObjectLiteralExpression(made) && made.properties.some((p) => ts.isPropertyAssignment(p) && isPrototype(p.name))) return names;
     /** The thing gets them, one after the other, unless that may run a setter: it would see what is there by then. */
     const puts = (ks: readonly (string | undefined)[]): boolean => ks.every((k) => { const fine = k !== undefined && !this.settable.has(k) && !this.looseAccessors.has(k); if (fine && k !== "__proto__" && !namesElement(k)) names.add(k); return fine; });
     const isAssign = (e: ts.Node): e is ts.CallExpression => ts.isCallExpression(e) && !ts.isOptionalChain(e) && this.libraryPath(bare(e.expression)) === "Object.assign" && !e.arguments.some(ts.isSpreadElement);

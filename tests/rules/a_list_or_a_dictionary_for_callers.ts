@@ -1,4 +1,3 @@
-// open: 23:14, 23:21
 // as a library
 // What is a list or a dictionary by its type: a caller has the one or the other of it, and a list is no dictionary to them. A dictionary is one.
 type J = null | string | J[] | { [k: string]: J };

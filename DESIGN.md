@@ -1834,6 +1834,8 @@ name, what the module itself has put there on what they have got hold of runs as
 - This takes nothing from what was known: a module that puts no method on what it gives away is read as before.
 - What callers hand over as a `RegExp` is now made here, as a promise is. Known by its type alone, `s.search(r)`, `s.matchAll(r)` and `r instanceof RegExp` were open. `s.match(r)![0]` still is:
   nobody can say yet that the first of the groups is always there.
+- What a function puts under a symbol that callers hand over, and is of a type that they choose as well (`r[k] = o[k]` with `T[K]`), is theirs: when they have the thing shown, that runs nothing they
+  could not have called themselves (`isTheirs`). It was taken for a function of the module's, by which all of the module's own went out.
 **Symbols from whoever calls** (2026-12-28). A `symbol` that they hand over may be one of the language's: `store(Symbol.iterator)`. The kernel
 takes a symbol that nobody knows for a numbered field, so `o[key] = f` was not seen by the loop over `o`, and what that gives wrongly
 "proved"; with `Symbol.hasInstance` `x instanceof C` was wrongly said never to be true. Where the certificate says that such a symbol names

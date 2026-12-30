@@ -131,7 +131,7 @@ class Types {
 }
 
 /** So many places are proved, and so many in part, of so many that get what they ask for. */
-const PROVED = [706, 15, 752];
+const PROVED = [736, 16, 752];
 export function wrongTypes(from = 1, many = 30, places = 40): string[] {
   const r = new Random(from), wrong: string[] = [];
   let proved = 0, part = 0, all = 0;

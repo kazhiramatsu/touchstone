@@ -4402,7 +4402,6 @@ MUTANTS = [
     ('a thing has the names that it gets behind a return', L, 'if (!taken(e.arguments.slice(1))) break; if (!ts.isExpressionStatement(n)) break; }', 'if (!taken(e.arguments.slice(1))) break; }'),
     ('what `Object.assign` is given asks the thing for nothing', L, '(ts.isObjectLiteralExpression(bare(x)) ? holds(x) : !mentions(x) && !this.settable.size)) && literals', '(ts.isObjectLiteralExpression(bare(x)) || !mentions(x) && !this.settable.size)) && literals'),
     ('nobody who has not been read has a function before it is given its names', L, '[...who].some((k) => this.openNames.has(k)) ? new Set() : names;', 'false ? new Set() : names;'),
-    ('what stands above a thing sees nothing of what it is given', L, 'ts.isPropertyAssignment(p) && isPrototype(p.name))) return names;\n    /** The thing gets', 'false)) return names;\n    /** The thing gets'),
     ('a function has none of the names that it is given right behind it', L, 'if (born?.size) { fn.born', 'if (born?.size && !born.size) { fn.born'),
     ('the names that a function is given first are like any other', T, 'this.p.fns[a[1]]!.born?.includes(k) ? "born" : "own";', '"own";'),
     ('`Object.assign` puts no names on a function that is made for it', L, '{ if (isFunction(made)) taken(into.arguments.slice(1)); return names; }', 'return names;'),
@@ -4478,6 +4477,8 @@ MUTANTS = [
     ("a caller's pattern is asked before it is known for one", L, '      if (this.libraryMode && k !== undefined && PATTERNS_OWN.has(k) && this.remadeAs(this.checker.getNonNullableType(this.typeOf(of.expression))).includes("RegExp")) this.libraryClass("RegExp");', ''),
     ("what a caller's pattern does by its own method is not looked at", L, 'const its = !plainly && !(quiet && this.libraryMode && this.linksKeep()) ? [] :', 'const its = !plainly ? [] :'),
     ('where nothing of ours can come back by a type, that is not said', L, '    return all.length ? all : [test(test(rest, ["arr"]), ["arr"], false)];', '    return all;'),
+    ("what callers have put under a symbol of theirs is a function of the module's to them", L, 'this.isTheirs(node) ? test(symbol, ["typeof", "symbol"], false) : symbol]', 'symbol]'),
+    ('what the module says is of a type that callers choose is theirs', L, 'return v !== undefined && !ts.isAssertionExpression(v) && (this', 'return v !== undefined && (this'),
 ]
 
 
