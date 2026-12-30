@@ -1705,6 +1705,11 @@ lost on the way is a certificate that it refuses. yallist has the same answer in
 2.6 seconds. What still does not fit are libraries whose types name each other round about (neverthrow, superstruct): there it is no longer the values
 that are too many but the contexts, and what is spread from all that callers have.
 
+**It is not better for all** (the survey of npm modules on GitHub, one run each, ten minutes for a module). Between d8755ab and 47f7209 htmlparser2 went from 24 to 14
+seconds, but signal-exit from 33 to 93, domhandler from 36 to 143, foreground-child from 107 to 268 and uuid from 14 to 24; and jose (95), path-to-regexp (43),
+neverthrow (143) and minimatch (494), which had come to an end, no longer do. Which of the changes in between it is has not been measured (the guards of callers are among
+them), nor what telling fewer calls apart (`crowded`) changes of it.
+
 TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
 that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
 
