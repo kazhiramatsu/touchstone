@@ -129,10 +129,10 @@ Of some types no look at a value can tell all: the type of a text with a pattern
 (an iterator, a `PropertyDescriptor`), a
 function that is the library's own, a text or a number with a brand
 (`string & { __brand: "path" }` says that it has a property, and none has it), a `RegExpExecArray` or `RegExpMatchArray`
-from a pattern with capturing groups (a group without a match is `undefined`, and TypeScript types the array as `string[]`), and a pure
-numeric enum where a number
-arrives that is no member (`Kind.A + 1`). There a part is asked for — that it is a text, an object of the library's of
-that kind, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", and so does what is
+from a pattern with capturing groups (a group without a match is `undefined`, and TypeScript types the array as `string[]`), a `never[]`
+(which TypeScript says of an empty list before anybody has said what comes into it: `new Box([])`), and a pure numeric enum where a
+number arrives that is no member (`Kind.A + 1`). There a part is asked for — that it is a text, an object of the library's of
+that kind, a list, or a number — and the answer is "in part", never "proved". Exact enum members still prove as "proved", and so does what is
 put together of flags (`flags | NodeFlags.X`, `~NodeFlags.X`): where one member of an enum is written with a shift or as others put
 together, the type is taken to mean every whole number of 32 bits that has only bits of its flags, or all bits but some of these. With
 string enums, mixed enums, plain unions of numbers (`1 | 2 | 3`), with what is no number, and with an unexpected `undefined` the

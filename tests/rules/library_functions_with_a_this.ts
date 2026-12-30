@@ -1,4 +1,5 @@
-// open: 8:7, 12:7, 12:15, 12:68, 12:76, 12:104, 17:7, 17:22, 17:37, 17:63, 17:105, 21:7, 21:44, 25:7, 25:71, 26:52, 27:37, 28:36, 29:13, 29:33, 29:56
+// open: 9:7, 13:7, 13:68, 13:104, 18:7, 18:22, 18:37, 18:63, 18:105, 22:7, 22:44, 26:7, 26:71, 27:52, 28:37, 29:36, 30:13, 30:33, 30:56
+// in part: 8:40, 8:119, 13:15, 13:76
 // `call`, `apply` and `bind` of what the library has: of a name, of a method read from a literal, an array or a text, and of what
 // one of the library's classes gives.
 class A { a = 1; }
@@ -27,4 +28,3 @@ s.add.call(t, new B()); for (const x of t) { const b12: A = x; void b12; } s.for
 const it: any = [new B()].values(), b13: A = it.next.call(it).value, p: any = Promise.resolve(new B());
 p.then.call(p, (x: any) => { const b14: A = x; console.log(b14 instanceof B); });
 console.log([a1, a2, a3].every((x) => x instanceof A), [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b13].every((x: any) => x instanceof B));
-// in part: 7:40, 7:119

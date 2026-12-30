@@ -23,6 +23,8 @@ const literal = (t: string): unknown => { const m = /^(\w+)\.(\w+)$/.exec(t); re
 
 class Types {
   readonly named: Ty[] = [];
+  /** Those of which TypeScript says that nothing is of them: `undefined & { k: string }`. */
+  readonly nothing = new Set<Ty>(["never"]);
   private readonly r: Random;
   constructor(r: Random) { this.r = r; }
   /** A type; `deep` is how many it stands in. */
@@ -113,7 +115,8 @@ class Types {
         const must = t[1].filter(([, how]) => how === "").length;
         return x.length >= must && [...x].every((y, i) => { const [u, how] = at < 0 || i < at ? t[1][i]! : i >= x.length - behind ? t[1][i - x.length + t[1].length]! : t[1][at]!; return (how === "?" && y === undefined) || is(u, y); });
       }
-      case "arr": return Array.isArray(x) && [...x].every((y) => is(t[1], y));
+      // (`never[]` is what TypeScript says of an empty list before anybody has said what comes into it: it is asked to be a list)
+      case "arr": return Array.isArray(x) && ((least && this.nothing.has(t[1])) || [...x].every((y) => is(t[1], y)));
       case "obj": return x !== undefined && x !== null && t[1].every(([k, o, u]) => (o && get(k) === undefined) || is(u, get(k))) && (!t[2] || (thing && Object.values(x).every((y) => is(t[2]!, y))));
       case "class": return t[1] === "More" ? x instanceof has["A"]! && typeof get("two") === "number" : x instanceof has[t[1]]!;
       case "box": return x instanceof has["Box"]! && is(t[1], get("v"));
@@ -140,9 +143,12 @@ export function wrongTypes(from = 1, many = 30, places = 40): string[] {
     // (some name themselves, and those before them)
     for (let k = 0; k < 4; k++) { const at = t.named.length; t.named.push("any"); const members = (): [string, boolean, Ty][] => [["k", r.below(3) === 0, t.of(1)], ["l", true, ["named", at]]]; t.named[at] = ["obj", members(), undefined]; }
     for (let k = 0; k < places; k++) { const u = t.of(), v = r.below(6) ? u : t.of(); asks.push({ t: u, value: t.value(v), generic: r.below(8) === 0 }); }
-    const text = `${HEAD}${t.declared()}${asks.map((a, k) => (a.generic ? `(<T extends ${t.show(a.t)}>() => { const v${k}: T = (${a.value}) as any; })();` : `const v${k}: ${t.show(a.t)} = (${a.value}) as any;`)).join("\n")}`;
+    const lists: Ty[] = [], walk = (u: unknown): void => { if (Array.isArray(u)) { if (u[0] === "arr" && typeof u[1] === "object") lists.push(u[1] as Ty); u.forEach(walk); } };
+    walk([t.named, asks.map((a) => a.t)]);
+    const text = `${HEAD}${t.declared()}${lists.map((u, k) => `type Of${k} = ${t.show(u)};\n`).join("")}${asks.map((a, k) => (a.generic ? `(<T extends ${t.show(a.t)}>() => { const v${k}: T = (${a.value}) as any; })();` : `const v${k}: ${t.show(a.t)} = (${a.value}) as any;`)).join("\n")}`;
     const { program, source } = load("types.ts", text), result = checkSource(program, source);
     if (result.status === "cannot tell") { wrong.push(`cannot tell: ${result.fault ?? result.gaps.slice(0, 3).map((g) => `${g.why}: ${g.node.getText(source)}`).join("; ")}`); continue; }
+    for (const s of source.statements) if (ts.isTypeAliasDeclaration(s) && /^Of\d+$/.test(s.name.text) && program.getTypeChecker().getTypeAtLocation(s.name).flags & ts.TypeFlags.Never) t.nothing.add(lists[Number(s.name.text.slice(2))]!);
     const says = new Map<number, string>();
     for (const g of result.goals) if (ts.isVariableDeclaration(g.place.node) && /^v\d+$/.test(g.place.name)) says.set(Number(g.place.name.slice(1)), g.verdict);
     const [xs, has] = new Function(ts.transpile(`${HEAD}return [[${asks.map((a) => a.value).join(",\n")}], { A, A1, B, Box }];`, { target: ts.ScriptTarget.ES2022 }))() as [unknown[], Record<string, new () => object>];
