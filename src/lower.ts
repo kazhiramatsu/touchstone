@@ -7084,8 +7084,9 @@ class Lowering {
     return by ? (ts.isArrowFunction(by) || ts.isFunctionExpression(by) ? by : undefined) : written.length === 1 ? written[0] : undefined;
   }
   /** The function that the text finds under a name on something of the program's: `Is.isIt`, `this.isIt`, and what a namespace exports. What else may stand there is asked at the end,
-   *  and from then on this knows only those of which that is asked in the function `fn`. */
-  private methodUnder(e: ts.Expression, fn = this.fn): ts.FunctionLikeDeclaration | undefined {
+   *  and from then on this knows only those of which that is asked in the function `fn`. (`self`: what `this` is there. At the end it is no longer that
+   *  of the function that is written now.) */
+  private methodUnder(e: ts.Expression, fn = this.fn, self = this.self): ts.FunctionLikeDeclaration | undefined {
     const name = ts.isIdentifier(e) ? e : ts.isPropertyAccessExpression(e) && !ts.isOptionalChain(e) && ts.isIdentifier(e.name) ? e.name : undefined, is = name && this.meaning(name);
     if (!is || !name) return undefined;
     const on = name === e ? undefined : bare((e as ts.PropertyAccessExpression).expression), space = on ? undefined : this.spaceOf(name, is), s = on && ts.isIdentifier(on) ? this.symbol(on) : undefined;
@@ -7098,7 +7099,7 @@ class Lowering {
       return by && (ts.isArrowFunction(by) || ts.isFunctionExpression(by)) ? [by] : [];
     });
     if (written.length !== 1) return undefined;
-    const at = claimant(written[0]!), self = this.self, known = `${at} ${fn} ${d ? d.pos : "this"}`;
+    const at = claimant(written[0]!), known = `${at} ${fn} ${d ? d.pos : self}`;
     if (this.others.has(at)) return undefined;
     if (!this.methodsFound.has(known)) {
       if (this.allFound || itself && self === undefined) return undefined;
@@ -10435,7 +10436,7 @@ class Lowering {
       case "callm": {
         // (what is known to stand there is what is called. Where a getter may stand under the name it is read first, and that is no such call)
         const by = ts.isCallExpression(node) ? bare(node.expression) : undefined, named = by && ts.isPropertyAccessExpression(by) && this.nameOf(by.name) === i[3] ? by : undefined;
-        const sure = named && !ts.isOptionalChain(node) ? this.methodUnder(named, f) : undefined, known = sure && this.fnOf.get(sure);
+        const sure = named && !ts.isOptionalChain(node) ? this.methodUnder(named, f, i[2]) : undefined, known = sure && this.fnOf.get(sure);
         if (known !== undefined) return is({ calls: [{ fn: known, args: i[4], hasMore: i[5] !== undefined }] });
         // (it runs only where something has a method by that name)
         const quiet = !this.everywhere.has(i[3]) && !this.looseAccessors.has(i[3]), plainly = quiet && this.protoSafe(), found: [Test, boolean][] = [...object, ...(quiet && this.linksKeep() ? [[["has", i[3]], true] as [Test, boolean]] : [])];
