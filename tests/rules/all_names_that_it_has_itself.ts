@@ -14,3 +14,4 @@ export function ofFunction(): boolean { for (const key of Object.getOwnPropertyN
 const pattern: any = /a/;
 export function ofPattern(): boolean { for (const key of Reflect.ownKeys(pattern)) return pattern[key]; return true; }
 export function more(of: { a: boolean }): boolean { for (const key of Object.getOwnPropertyNames(of)) return (of as any)[key]; return true; }
+// nobody calls: 12:7

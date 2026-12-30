@@ -7,3 +7,4 @@ export const read = (b: Box): number => b.a as any, fixed = (): number => Box.b 
 class Own { accessor a: string | number = 1; static accessor b: string | number = 1; }
 const own = new Own(); export const mine = (): number => own.a as any, mineToo = (): number => Own.b as any;
 // Node's own translation does otherwise: it does not know the word.
+// nobody calls: 4:7

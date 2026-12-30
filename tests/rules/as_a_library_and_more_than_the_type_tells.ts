@@ -24,3 +24,4 @@ inherited();
 
 const much = { x: 1n, y: "s", more: "s", 0: "s" };
 told(much).more; before(much as Cell).y; given(much as Cell).y; keyed(much as Cell, "more"); numbered(much as Cell);
+// nobody calls: 21:19

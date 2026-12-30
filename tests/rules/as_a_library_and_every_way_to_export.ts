@@ -21,3 +21,4 @@ export namespace Types { export interface J { a: A } }
 export declare const nowhere: A;
 export enum Plain { a = 1, b = "b" }
 namespace Hidden { export function f(x: any): A { return x; } }
+// nobody calls: 23:36

@@ -8,3 +8,4 @@ export function asked(x: { a: string | number }, s: Set<number>): string { last 
 const mine = { n: 1 };
 Object.setPrototypeOf(mine, { m: 2 });
 export const n = (): number => mine.n;
+// nobody calls: 5:72

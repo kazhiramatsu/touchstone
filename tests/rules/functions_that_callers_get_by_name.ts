@@ -14,3 +14,4 @@ type Asked = (k: string) => boolean;
 export function theirs(o: Record<string, Asked>, k: string): Asked { return o.hasOwnProperty(k) ? o[k]! : (k) => true; }
 export function wrong(o: Lists, k: string): number { return Object.hasOwn(o, k) ? (o[k] as unknown as number) : 0; }
 export function kept(v: string[], k: string): number { const o: Record<string, any> = Object.create(null); o[k] = v; const n: number = o[k]; return n; }
+// nobody calls: 9:145

@@ -10,3 +10,4 @@ export function pushes(l: Pushes): void {
   l.forEach((f) => { f(2); }, (x: any) => { const p3: string = x; void p3; });
 }
 export function tagged(l: A[] & { tag: string }): void { l.forEach((x) => { const p4: string = x as any; void p4; const p5: A = x; void p5; }); }
+// nobody calls: 6:1

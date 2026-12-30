@@ -13,3 +13,4 @@ export function counts(times: number): number {
   for (let i = 0; i < times; i++) c.up();
   return seen.length;
 }
+// nobody calls: 5:48

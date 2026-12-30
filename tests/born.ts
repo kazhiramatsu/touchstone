@@ -222,7 +222,7 @@ function seenWithout(text: string, n: number, names: readonly string[], r: Rando
   return wrong;
 }
 /** (Counted as those above.) */
-const GIVEN = 640;
+const GIVEN = 664;
 export function wrongSoon(from = 1, many = 1000): string[] {
   const r = new Random(from), texts = Array.from({ length: many }, (_, n) => givesMore(r, n)), { program, source } = load("born.ts", `${HEAD}const stop = () => { throw new Error(); };\n${texts.join("\n")}`), made = lower(program, source), wrong: string[] = [], names = new Map<string, readonly string[]>();
   for (const { code } of made.program.fns) for (const i of code) if (i[0] === "obj" || i[0] === "fn") {
