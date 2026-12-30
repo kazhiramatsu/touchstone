@@ -2070,7 +2070,7 @@ MUTANTS = [
     ('`-0` is the text `0`', L, 'if (typeof is === "number" && is !== 0) return this.constant', 'if (typeof is === "number") return this.constant'),
     ('`-2n` is `2n`', L, 'String(-BigInt(bigOf(e.operand)))', 'String(BigInt(bigOf(e.operand)))'),
     ('whoever imports it asks nothing of what stands under any name', L, '          this.emit(["index", own, o, k], node);\n          this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);\n          this.emit(["values", v, o], node);\n', '          this.emit(["index", own, o, k], node);\n'),
-    ('whoever imports it stores nothing under any name', L, 'if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);', ''),
+    ('whoever imports it stores nothing under any name', L, 'if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);', 'if (!isReadonly) { }'),
     ('a while loop that is left by a break has asked its question', L, 'if (![...this.ways(s.statement).keys()].some((k) => k.startsWith("break"))) {', 'if (true) {'),
     ('an index less another one is their sum', L, 'if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken) {\n      const lv = asVar(e.left)', 'if (ts.isBinaryExpression(e)) {\n      const lv = asVar(e.left)'),
     ('what is read at one index less another is read at their sum', L, 'if (ts.isBinaryExpression(idx) && idx.operatorToken.kind === K.PlusToken) {\n      const lq', 'if (ts.isBinaryExpression(idx)) {\n      const lq'),
