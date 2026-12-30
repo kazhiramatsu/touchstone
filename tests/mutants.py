@@ -4616,6 +4616,8 @@ MUTANTS = [
     ('a cast to a tuple asks for a type parameter of a method of lists', L, 'closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? []', 'closed && this.isDefaultLibOnly(u.getSymbol()) ? []'),
     ('an empty list has to stay empty', L, 'return this.looseTy(t, ["arr", 0], ["arr", this.internTy(["never"], "never")]);', 'return this.internTy(["arr", this.internTy(["never"], "never")], "never[]");'),
     ('an empty list is no more than a list to anybody', L, 'return this.looseTy(t, ["arr", 0], ["arr", this.internTy(["never"], "never")]);', 'return this.internTy(["arr", 0], "never[]");'),
+    ('what is made of what is made of what is made is one for all calls', P, '`class ${c}` : !many && depth < deep ? k : `${text}${this.first(x)}`;', '`class ${c}` : !many && depth < deep ? k : text;'),
+    ('a class with many instances has one for all the others', P, 'const ROUGHLY = 4;', 'const ROUGHLY = 1;'),
 ]
 
 

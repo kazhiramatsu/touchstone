@@ -327,6 +327,10 @@ had every tag.
   object alone, and then one for the rest. A call from inside of the same function's call stays in its context, so a
   recursion is one with the call that began it. Where all this comes to too many values, or to more memory than Node has
   been given, the search begins again and tells less apart, and in the end nothing.
+- **What is made of what is made ...** `again(): Kept<T> { return new Kept(this.value); }` gives things without an end. From
+  the fourth on they are one for each call of the program's own code (`first` in `src/prove.ts`), and so are those of a class
+  that has more instances than are told apart by themselves. With `--library` such a call is one method of one type, so
+  another of a `Kept<number>` is not mixed with another of a `Kept<string>` (2026-12-31).
 - **Not told apart**: the evaluations of a class, what is thrown (one set for the program), and before and after.
 
 Two fixtures that were open though nothing is wrong are proved by it, and nothing that was proved is lost. In a large

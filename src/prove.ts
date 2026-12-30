@@ -122,6 +122,8 @@ const WAYS: Way[] = [{ calls: 1000, depth: 3, sites: 48, literals: 1000, typed: 
   { calls: 1000, depth: 1, sites: 12, literals: 1000, typed: false, room: 3_000_000 }, { calls: 20_000, depth: 8, sites: 1000, literals: 48, typed: true, room: 40_000_000 },
   { calls: 0, depth: 2, sites: 0, literals: 32, typed: false, room: 40_000_000 }];
 const CALLS = 4;
+/** Where a class has too many instances to tell them all apart, so many times as many are told by where they are made and for which call. */
+const ROUGHLY = 4;
 /** (Of what gives something by what it is given each call counts, also in a small program, and also where it is long.) */
 const OPEN = 8000;
 /** A program of so many instructions is large. (Of 180,000 lines it has 770,000, and puts eighteen million values somewhere.) */
@@ -1581,7 +1583,10 @@ class Prover {
     return y;
   }
   private readonly numSites = new Set<string>();
-  /** The name of what the instruction makes, here: `c` is the class, where it makes an instance. */
+  /** The call of the program's own code, outside of all functions, that it runs for. (Callers call by it each method of each type.) */
+  private first(x: number): string { let c = this.ctxs[x]!; while (c.by !== 0) c = this.ctxs[c.by]!; return x === 0 ? "" : `, by ${c.call}`; }
+  /** The name of what the instruction makes, here: `c` is the class, where it makes an instance. (What is made of what is made of what is made ... is told apart by the call that all of it
+   *  is made for: `again(): Box<T> { return new Box(this.value); }` gives callers another of the same type, and none of another.) */
   private site(c?: number, nums = false): number {
     const { x, f, n } = this, k = `${x} ${n}`, known = this.siteOf.get(k);
     if (known !== undefined) return known;
@@ -1589,8 +1594,8 @@ class Prover {
     // (one of the library's classes: a `Map`, an iterator, an error)
     const collection = c !== undefined && this.p.classes[c]!.library === true, deep = this.way.depth + (this.library.has(f) ? DEEPER : 0), text = `${f} ${n} in all`;
     // (what the library makes for one of its objects belongs to that one, however many there are)
-    const many = nums ? this.numSites.size >= COLLECTIONS : !of || this.library.has(f) ? false : of.size >= (collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites);
-    const key = many ? (collection || nums ? text : `class ${c}`) : depth < deep ? k : text;
+    const most = nums || collection && this.way.sites > 0 ? COLLECTIONS : this.way.typed && !this.apart.classes.has(c!) ? 0 : this.way.sites, many = nums ? this.numSites.size >= most : !of || this.library.has(f) ? false : of.size >= most;
+    const key = many && (collection || nums) ? text : many && of!.size >= ROUGHLY * most ? `class ${c}` : !many && depth < deep ? k : `${text}${this.first(x)}`;
     if (nums) this.numSites.add(key);
     let s = this.sites.get(key);
     if (s === undefined) { this.sites.set(key, (s = this.things.length)); this.things.push({ f, n, depth: Math.min(depth + 1, deep) }); }
