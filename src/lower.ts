@@ -5280,13 +5280,15 @@ class Lowering {
    *
    *  (Of one that it cannot say yet TypeScript leaves open too what a condition says that asks it: `T extends string ? A : B` is read as the one or the other, for each of them.) */
   private butForNames(t: ts.Type): string | undefined {
-    let open = false;
+    let open = false, met = 0;
     const within: ts.Type[] = [];
     const numbered = (u: ts.Type | ts.Symbol): string => { const n = this.typeNumbers.get(u) ?? this.typeNumbers.size; this.typeNumbers.set(u, n); return String(n); };
     const says = (u: ts.Type): string => {
       // (`T extends Node<T>`, and `type Json = string | Json[]`, which has no end: it is the one that stands so far around it)
       const at = within.indexOf(u);
       if (at >= 0) return `^${within.length - at}`;
+      // (nor has `type Nest<T> = [T, Nest<[T]>]`, in which there is always another: what stands so far in is itself alone)
+      if (within.length > 9 || met++ > 200) return numbered(u);
       within.push(u);
       const is = spells(u);
       within.pop();

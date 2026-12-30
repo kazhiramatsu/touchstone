@@ -1752,6 +1752,7 @@
  "a tuple of a caller's stays as long where it is a list": "rules/holes_in_a_callers_list.ts",
  "a type behind an `export =` runs behind it": "joined/assigned_before_the_end/entry.ts",
  "a type has not even the text that it has": "rules/written_out_and_nothing_else_known.ts",
+ "a type is written out though it never ends": "rules/a_tuple_that_never_ends.ts",
  "a type literal has an end": "rules/types_without_end.ts",
  "a type names a class": "refused/names_of_classes_that_are_made.ts",
  "a type of a module that is not there asks for nothing": "refused/types_that_nobody_finds.ts",

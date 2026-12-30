@@ -4489,6 +4489,7 @@ MUTANTS = [
     ('`instanceof` tells nothing of a class with type parameters', L, 'madeFor = is; use(its, is, by); madeFor = undefined;', ''),
     ('it is not told of what callers know nothing', 'src/report.ts', 'l.instanceOnly.length ?', 'l.instanceOnly.length < 0 ?'),
     ('objects are told apart three times over or by their types', P, '  { calls: 1000, depth: 1, sites: 12, literals: 1000, typed: false, room: 3_000_000 }, ', '  '),
+    ('a type is written out though it never ends', L, '      if (within.length > 9 || met++ > 200) return numbered(u);\n', ''),
 ]
 
 
