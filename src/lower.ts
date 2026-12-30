@@ -99,7 +99,7 @@ export interface Lowered {
   halves: boolean;
   /** Nor store what is not of its type under one of these names, by one that is worked out: the type names it beside an index signature that allows more. */
   namedBeside: readonly string[];
-  /** Nor anything by a name that is worked out into an array of numbers: where they may have one as a dictionary. */
+  /** Nor anything into an array of numbers that they have as something else. */
   numbersHeld: readonly number[];
   /** Nor change later what they hand over as something of which nothing is said, where the module looks for these names, nor hand over one of the module's own
    *  in there. (`types`: what stands for that, and `turned` for what it was found to be by an `instanceof`.) */
@@ -1960,7 +1960,10 @@ class Lowering {
       // (what every program has they do not change, though an object may give a method of it under a name that has no type)
       // (and what is from outside is no thing of the type: where it comes to stand for one that is open, or it stands for an `unknown`, of which all may be so
       //  already. A store there would give away whatever the type lets them put in)
-      const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);
+      // (nor do they store into an array of numbers what one does not hold, by whatever type they have it: `KEPT`)
+      const everywhere = only(only(ours, ["made", "library"], false), ["made", "outside"], false), stores = only(everywhere, ["made", "numbers"], false);
+      const inNumbers = (): void => { if (!numbered) this.numbersHeld.push(only(everywhere, ["made", "numbers"])); numbered = true; };
+      let numbered = false;
       // (whatever is there under a text they may delete. For the prototype of a class that extends nothing there is no rule but by name: it then has what every
       //  object has. What has been put on one may be missing at every read)
       const cut = (o: number): void => {
@@ -2167,8 +2170,8 @@ class Lowering {
         const but = isReadonly ? [] : this.checker.getPropertiesOfType(t).flatMap((p) => { const name = this.lowerPropName(p); return name === undefined || this.checker.isTypeAssignableTo(u, this.checker.getTypeOfSymbolAtLocation(p, node)) ? [] : [name]; });
         for (const name of but) this.namedBeside.add(name);
         // (what the module takes for a dictionary may be an array of numbers that they have handed over as `unknown`: into that they store nothing by such a name)
-        const texts = (keyType.flags & ts.TypeFlags.String) !== 0, into = texts ? only(stores, ["made", "numbers"], false) : stores;
-        if (texts) this.numbersHeld.push(only(stores, ["made", "numbers"]));
+        const texts = (keyType.flags & ts.TypeFlags.String) !== 0, into = texts ? stores : everywhere;
+        if (texts) inNumbers();
         if (!isReadonly) { const v = theirs(u, node); this.emit(but.length ? ["setIndex", into, k, v, false, but] : ["setIndex", into, k, v], node); }
         else {
           for (const from of this.losing(has, t, node, [PUT])) { const v = d(); this.emit(["values", v, from], node); this.emit(["setIndex", only(into, ["there", from]), k, v], node); }
@@ -2234,7 +2237,7 @@ class Lowering {
         const constant = this.isConstant(p, by);
         const st = setter?.parameters[0] ? this.typeOf(setter.parameters[0]) : pt;
         if (untold(st)) alike();
-        else if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) this.emit(["set", stores, k, theirs(st, node)], node); else alike();
+        else if (setter || (!constant && (!(p.flags & ts.SymbolFlags.Accessor) || p.declarations?.some(ts.isAutoAccessorPropertyDeclaration)))) { inNumbers(); this.emit(["set", stores, k, theirs(st, node)], node); } else alike();
         // (and delete what need not be there)
         if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(this.checker.getUndefinedType(), pt) && !this.program.getCompilerOptions().exactOptionalPropertyTypes)) this.emit(["delete", stores, k], node);
       }
@@ -5823,6 +5826,9 @@ class Lowering {
       const plain = t.types.filter((u) => u.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.BooleanLike)), wrapped = plain.map((u) => this.checker.getApparentType(u));
       if (plain.length && t.types.some((u) => u.flags & ts.TypeFlags.Object && this.checker.getPropertiesOfType(u).some((p) => !(p.flags & ts.SymbolFlags.Optional) && !wrapped.some((w) => this.checker.getPropertyOfType(w, p.name)))))
         return this.looseTy(t, this.types[this.interTy(plain.map((u) => this.lowerType(u)))]!);
+      // (`"a" | (string & {})` and `"a" | (string & { _?: never })` are what one writes to be offered the "a": there is no more to it than that it is a text, whatever says of it what every text has, or what none has to have)
+      const says = (u: ts.Type): boolean => (u.flags & ts.TypeFlags.Object) === 0 || u.getCallSignatures().length > 0 || u.getConstructSignatures().length > 0 || this.checker.getIndexInfosOfType(u).length > 0 || this.checker.getPropertiesOfType(u).some((p) => !(p.flags & ts.SymbolFlags.Optional) || this.checker.getPropertyOfType(wrapped[0]!, p.name));
+      if (plain.length === 1 && t.types.every((u) => u === plain[0] || !says(u) || this.checker.isTypeAssignableTo(plain[0]!, u))) return this.lowerType(plain[0]!);
       // (a type can stand for a hundred thousand of them: from some on each is only what its parts are)
       if (this.merged > 1000 || !this.sharesNames(t)) {
         const id = this.interTy(t.types.map((u) => this.lowerType(u)), this.checker.typeToString(t));

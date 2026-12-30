@@ -2553,7 +2553,7 @@ MUTANTS = [
     ('callers find nothing in what they have', L, '      this.emit(["values", all, all], this.file);\n', ''),
     ('`instanceof` tells callers nothing', L, '      if (!(s.flags & ts.SymbolFlags.Class)) return;\n', '      return;\n'),
     ('a class is looked at as its instances by whoever has no name for it', L, 'else goes(its, is, by);', ''),
-    ('callers store in the functions that every program has', L, 'const stores = only(only(ours, ["made", "library"], false), ["made", "outside"], false);', 'const stores = ours;'),
+    ('callers store in the functions that every program has', L, 'const everywhere = only(only(ours, ["made", "library"], false), ["made", "outside"], false), stores', 'const everywhere = ours, stores'),
     ('callers store in their own things', L, 'const ours = only(q, ["made", "typed"], false);', 'const ours = q;'),
     ('nobody asks for an optional method of an exported object', L, 'sigs = this.checker.getNonNullableType(pt).getCallSignatures();', 'sigs = pt.getCallSignatures();'),
     ("a caller's map that is shown is asked by its iterator", B, 'if (own !== m) { o.emit(["assume", own, m, ["made", "outside"], false]); o.emit(["copy", x, read(o, m, "0")]); }', 'if (own !== m) o.emit(["copy", own, m]);'),
@@ -4273,7 +4273,7 @@ MUTANTS = [
     ('what callers hand over may be an instance of any class with a private member of that name', L, 'this.emit(["assume", typed, from, ["isa", this.internTy(["cls", [...this.copiesOf(c)]])], true], node);', 'this.emit(["assume", typed, from, ["made", "typed"], true], node);'),
     ('what the module puts on a thing of theirs in place of something private is not on its own', L, 'if (isPrivate(by)) { alike(); continue; }', 'if (isPrivate(by)) continue;'),
     ('what the module puts on a thing of theirs in place of a method is not on its own', L, '        if (p.flags & ts.SymbolFlags.Method) {\n          alike();', '        if (p.flags & ts.SymbolFlags.Method) {'),
-    ('what the module puts on a thing of theirs that they only read is not on its own', L, 'theirs(st, node)], node); else alike();', 'theirs(st, node)], node);'),
+    ('what the module puts on a thing of theirs that they only read is not on its own', L, 'theirs(st, node)], node); } else alike();', 'theirs(st, node)], node); }'),
     ('what the module deletes of a thing of theirs its own still has', L, 'if (k !== undefined) for (const lost of this.losing(has, t, node, [k, null]))', 'if (false) for (const lost of this.losing(has, t, node, [k!, null]))'),
     ('what the module deletes of a thing by one type is gone from those of every type', L, 'this.emit(["assume", d, q, ["same", this.ofItsType(all, t, node)], true], node);\n      return [d];', 'this.emit(["assume", d, q, ["same", all], true], node);\n      return [d];'),
     ('what the module puts into a list that they only read is not in its own', L, 'for (const from of this.losing(has, t, node, [FILLED])) each(', 'if (false) for (const from of this.losing(has, t, node, [FILLED])) each('),
@@ -4694,8 +4694,8 @@ MUTANTS = [
     ('a stack asks nothing of what is being made', L, '["name", "message"].every((k) => !this.hasAccessor(it.of, k) && !it.holding.has(k))', 'true'),
     ('any function that gets what is being made shows it to nobody', L, 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return this.showsNobody(p, it);', 'if (it !== null && ts.isCallExpression(p) && p.arguments[0] === whole) return true;'),
     ('what is being made is another thing under a cast', L, '    while (isAround(whole.parent)) whole = whole.parent;\n    const p = whole.parent, k = ts.isP', '    const p = whole.parent, k = ts.isP'),
-    ('callers store by a worked-out name into an array of numbers that they have as a dictionary', L, 'into = texts ? only(stores, ["made", "numbers"], false) : stores;', 'into = stores;'),
-    ('nobody is told of an array of numbers that callers have as a dictionary', L, 'if (texts) this.numbersHeld.push(only(stores, ["made", "numbers"]));', ''),
+    ('callers store by a worked-out name into an array of numbers that they have as a dictionary', L, 'into = texts ? stores : everywhere;', 'into = everywhere;'),
+    ('nobody is told of an array of numbers that callers have as a dictionary', L, 'if (texts) inNumbers();', ''),
     ('whoever has a dictionary is told of arrays of numbers that nobody can have as one', 'src/report.ts', 'l.numbersHeld.some((q) => r.proof.at(q).length)', 'l.numbersHeld.length'),
     ('a copy of an Error that callers hand over as such has its message', L, 'for (const [id, t] of this.handedClass) push(by, id, t);', ''),
     ('a copy of what only looks like an error has no message', L, 'if (its !== undefined) this.handedClass.set(its, t);', 'if (its !== undefined) { this.handedClass.set(its, t); if (looks !== undefined) this.handedClass.set(looks, t); }'),
@@ -4713,6 +4713,9 @@ MUTANTS = [
     ('the prover takes one of the literals that stand at the other place for all of them, where more come', P, 'if (sort === "literal" && this.holds(a, w)) f(w, w);', ''),
     ('the prover holds what it has met against none of a sort that comes later', P, 'if (more) for (const v of those()) against(v, one);', ''),
     ('what is the same as another thing is none of that', L, '{ return !saysNothing(this.checker, t) && (saysNothing(this.checker, than)', '{ return isUnit(t) && (saysNothing(this.checker, than)'),
+    ('what says nothing of a text is asked of one', L, 'if (plain.length === 1 && t.types.every((u) => u === plain[0] || !says(u) || ', 'if (plain.length === 1 && t.types.every((u) => u === plain[0] || '),
+    ('what every text has is asked of a text', L, ' || !says(u) || this.checker.isTypeAssignableTo(plain[0]!, u))', ' || !says(u))'),
+    ('callers put what they like on a list that is an array of numbers', L, 'stores = only(everywhere, ["made", "numbers"], false);', 'stores = everywhere;'),
 ]
 
 
