@@ -2068,7 +2068,7 @@ MUTANTS = [
     ('`-0` is the text `0`', L, 'if (typeof is === "number" && is !== 0) return this.constant', 'if (typeof is === "number") return this.constant'),
     ('`-2n` is `2n`', L, 'String(-BigInt(bigOf(e.operand)))', 'String(BigInt(bigOf(e.operand)))'),
     ('whoever imports it asks nothing of what stands under any name', L, '          this.emit(["index", own, o, k], node);\n          this.emit(["copy", v, only(only(own, ["made", "outside"], false), ["made", "library"], false)], node);\n          this.emit(["values", v, o], node);\n', '          this.emit(["index", own, o, k], node);\n'),
-    ('whoever imports it stores nothing under any name', L, 'if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);', 'if (!isReadonly) { }'),
+    ('whoever imports it stores nothing under any name', L, 'if (!isReadonly) { const v = theirs(u, node); this.emit(', 'if (false) { const v = theirs(u, node); this.emit('),
     ('a while loop that is left by a break has asked its question', L, 'if (![...this.ways(s.statement).keys()].some((k) => k.startsWith("break"))) {', 'if (true) {'),
     ('an index less another one is their sum', L, 'if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.PlusToken) {\n      const lv = asVar(e.left)', 'if (ts.isBinaryExpression(e)) {\n      const lv = asVar(e.left)'),
     ('what is read at one index less another is read at their sum', L, 'if (ts.isBinaryExpression(idx) && idx.operatorToken.kind === K.PlusToken) {\n      const lq', 'if (ts.isBinaryExpression(idx)) {\n      const lq'),
@@ -3431,7 +3431,7 @@ MUTANTS = [
     ('what lacks the name that tells a union apart is of none of its types', L, '      if (!its) return [];\n', '      if (!its) return [[]];\n'),
     ('what tells a union apart is asked of the first type alone', L, 'for (const u of things) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p)', 'for (const u of things.slice(0, 1)) for (const p of this.checker.getPropertiesOfType(u)) if (this.lowerPropName(p)'),
     ('a union that is given out is told apart anew each time', L, 'if (!seen.has(t)) this.writing(0,', 'if (seen !== undefined) this.writing(0,'),
-    ('nobody is told that nothing may be stored into a union', L, 'halves: this.halves, onlyClasses', 'halves: false, onlyClasses'),
+    ('nobody is told that nothing may be stored into a union', L, 'halves: this.halves, ', 'halves: false, '),
     ('it is said of a union that it may be stored into though it is `readonly`', L, '.some((p) => !this.isConstant(p)))) this.halves = true;', '.length)) this.halves = true;'),
     ('the type of a generic class tells of no private name of its own', L, 'const by = raw.startsWith("__#") ?', 'const by = raw.startsWith("#") ?'),
     ('nothing is asked of what a private name holds', L, 'return by && ts.isPrivateIdentifier(by) ? this.privateName(by) : spell(p.name);', 'return by && ts.isPrivateIdentifier(by) ? undefined : spell(p.name);'),
@@ -4668,11 +4668,14 @@ MUTANTS = [
     ('a test takes what finds anything for an instance', P, 'if (this.t.mayInst(a, b, truth) || this.found(v).some((q) => this.t.mayFindInst(this.vals[q]!, b, truth))) this.put(d, v, s);', 'if (this.t.mayInst(a, b, truth) || this.found(v).length) this.put(d, v, s);'),
     ('a function that makes objects never has a prototype from the beginning', P, '=== "objects" && !this.p.fns[i[2]]!.born?.includes("prototype"))', '=== "objects" && false)'),
     ('a function that gets another prototype at once has had the first one as well', P, '=== "objects" && !this.p.fns[i[2]]!.born?.includes("prototype"))', '=== "objects")'),
-    ('the prototype that a function had first is seen under Node whatever it gets at once', O, 'if (!soon) { know(firsts, p);', 'if (true) { know(firsts, p);'),
+    ('the prototype that a function had first is seen under Node whatever it gets at once', O, 'if (soon) know(early, p); else { know(firsts, p);', 'if (false) ; else { know(firsts, p);'),
     ('a constructor finds nothing in what `Reflect.construct` makes it inherit from but where that is an object', B, '    below(o, made, from, true);', '    below(o, made, from);'),
     ('a constructor finds nothing in an array that `Reflect.construct` makes it inherit from', B, '  o.relink(d, where(o, answers, theirs));\n', ''),
     ('what inherits from another object is nothing to a run', O, ' : s[0] === "arr" ? [] : [["outside"]])))];', ' : s[0] === "null" ? [["outside"]] : [])))];'),
     ('nobody is told what a module only hands on from a package', 'src/lower.ts', '...(this.libraryMode ? this.passedOn : [])', ''),
+    ('callers store what they like under the names beside an index signature', L, 'this.emit(but.length ? ["setIndex", stores, k, v, false, but] : ["setIndex", stores, k, v], node);', 'this.emit(["setIndex", stores, k, v], node);'),
+    ('nobody is told of the names beside an index signature', L, 'for (const name of but) this.namedBeside.add(name);', ''),
+    ('a name beside an index signature that takes all that the signature allows is told of', L, 'return name === undefined || this.checker.isTypeAssignableTo(u, this.checker.getTypeOfSymbolAtLocation(p, node)) ? [] : [name];', 'return name === undefined ? [] : [name];'),
 ]
 
 
