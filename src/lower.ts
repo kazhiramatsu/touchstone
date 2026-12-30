@@ -3484,6 +3484,12 @@ class Lowering {
     return d;
   }
   private readonly onesOf = new Map<number, number>();
+  /** The class itself, if they have got hold of that. */
+  private classGiven(c: number, node: ts.Node): number {
+    const d = this.temp(node);
+    this.emit(["assume", d, this.theirThings, ["same", this.placeOfAny(this.copiesOf(c), node)], true], node);
+    return d;
+  }
   private privatesOf: Map<string, { by: number[]; statics: boolean }> | undefined;
   /** Which classes of the program's have something `private` by a name, and has one of them that itself, as a static? */
   private get privateBy(): ReadonlyMap<string, { by: number[]; statics: boolean }> {
@@ -3831,7 +3837,8 @@ class Lowering {
         // (one that whoever calls the module hands over is one that they have got from the class)
         const typed = this.temp(node);
         this.emit(["assume", typed, from, ["made", "typed"], true], node);
-        this.emit(["assume", of, this.theirOnes(Number(member[1])), ["there", typed], true], node);
+        const c = Number(member[1]), itself = this.decls[c]!.members.some((m) => m.name && ts.isPrivateIdentifier(m.name) && modified(m, K.StaticKeyword) && this.nameOf(m.name) === i[asked === 1 ? 2 : 3]);
+        this.emit(["assume", of, itself ? this.classGiven(c, node) : this.theirOnes(c), ["there", typed], true], node);
       }
       i = (i as Instr[number][]).with(asked, of) as unknown as Instr;
     }

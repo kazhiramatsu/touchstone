@@ -2576,7 +2576,7 @@ MUTANTS = [
     ('what the program puts under a symbol nobody gets', L, '          this.emit(k !== undefined ? ["own", this.gone, has, k] : ["copy", this.gone, putBy("symbol", node)], node);\n', ''),
     ('what the program puts under a number nobody gets', L, 'if (typeof k === "number" || kind === "number") this.writing(fn', 'if (kind === "symbol" && typeof k === "number") this.writing(fn'),
     ('a caller finds under a number whatever there is', L, 'if (o === has && kind) {', 'if (o === has && kind && q < 0) {'),
-    ("a private name of a caller's instance is nowhere", L, '        this.emit(["assume", of, this.theirOnes(Number(member[1])), ["there", typed], true], node);\n', ''),
+    ("a private name of a caller's instance is nowhere", L, 'this.emit(["assume", of, itself ? this.classGiven(c, node) : this.theirOnes(c), ["there", typed], true], node);', ''),
     ("a caller's instance may be of any class where a private name is asked for", L, 'this.emit(["assume", q, own, ["inst", this.placeOfAny(this.copiesOf(c), this.file)], true], this.file);', 'this.emit(["copy", q, own], this.file);'),
     ("what a caller hands over is never the program's own", L, '      this.emit(["assume", of, own, ["there", unsaid], true], node);\n', ''),
     ("what a caller hands over is said to be the program's own where its type tells of the name", L, '["there", unsaid], true], node);', '["there", from], true], node);'),
@@ -4303,6 +4303,7 @@ MUTANTS = [
     ('callers delete nothing that may be missing', L, 'if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags', 'if (false && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags'),
     ('callers delete what a type says is there', L, '((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(', '(true || this.checker.isTypeAssignableTo('),
     ('what is deleted from an object with nothing above it may be found above it', L, 'if (this.bares && i[0] === "delete" && i[2] === null) {', 'if (false) {'),
+    ('what a class has under a `#name` itself is read of its instances', L, 'itself ? this.classGiven(c, node) : this.theirOnes(c)', 'this.theirOnes(c)'),
 ]
 
 

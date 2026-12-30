@@ -1,4 +1,4 @@
-// open: 5:1, 5:45, 5:86, 6:1, 6:46, 7:1, 7:49, 7:97, 8:22, 8:60, 8:97, 9:23, 9:68, 9:113, 10:1, 10:57, 10:114, 11:1, 11:45, 11:94, 12:1, 12:24, 12:46, 15:41, 15:50, 15:89, 17:47, 17:54, 17:119, 18:51, 18:57, 19:14, 19:23, 20:54, 20:61, 20:138, 21:62, 21:69, 21:161, 22:64, 22:71, 25:42, 25:50, 25:108
+// open: 5:1, 5:45, 5:86, 6:1, 6:46, 7:1, 7:49, 7:97, 8:22, 8:60, 8:97, 9:23, 9:68, 9:113, 10:1, 10:57, 10:114, 11:1, 11:45, 11:94, 12:1, 12:24, 12:46, 15:41, 15:50, 15:89, 17:47, 17:54, 17:119, 18:51, 18:57, 19:14, 19:23, 20:54, 20:61, 20:138, 21:62, 21:69, 21:161, 22:64, 22:71, 25:42, 25:50, 25:108, 26:1, 26:43, 26:81, 26:96, 26:143, 26:162
 // as a library
 // What callers hand over as a class of the module's, or as a list that they only read, may be what the module has given them. What it puts there itself stands in its own then.
 type Any = string | number;
@@ -23,3 +23,4 @@ export const lost = (): Readonly<Record<string, string>> => d, lose = (o: Readon
 export interface Gives { give(): Any }
 const gives: Gives = { give: () => "a" };
 export const giver = (): Gives => gives, given = (o: Gives): string => { (o as any).give = () => 1; return gives.give() as string; };
+export class Shut { static #n: Any = "a"; static #text(m: Any): string { return m as string; } static get(o: typeof Shut): string { o.#n = 1; o.#text(1); return Shut.#n as string; } }

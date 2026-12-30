@@ -3312,6 +3312,7 @@
  "what a class extends is a function with type arguments": "rules/non_null_assertions_tested.ts",
  "what a class extends is no type that is found": "rules/a_method_that_an_accessor_hides_below.ts",
  "what a class has lost is nowhere": "rules/what_a_function_that_is_handed_over_does.ts",
+ "what a class has under a `#name` itself is read of its instances": "rules/what_the_module_gave_comes_back_by_its_own_type.ts",
  "what a class implements is read": "which imports stay",
  "what a class inside extends does not have `this`": "rules/statics_from_the_beginning.ts",
  "what a class of the library's has itself may not be there": "rules/statics_of_library_classes.ts",

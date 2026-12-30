@@ -1883,7 +1883,7 @@ of its own on one, under a name: the certificate says so, and then the module is
 type, and where callers can store what they like under a name that is all there is to say: they may have done so. Under a `private` or `readonly` name they do not, but the module does:
 after `o.x = 1` for a `private x: string | number` it was wrongly "proved" that `this.x` is a string still, since nobody but `this` had put anything there. A `private` method that is
 called on `o` alone was wrongly said never to run. Now what is `private` is read, stored and called on the instances that the module has given away as well, where the thing is one of
-the class by its type (`privateBy`), as it was for a `#name` before. What the module puts or deletes under a name that callers do not write is put or deleted on its own things of
+the class by its type (`privateBy`), as it was for a `#name` of an instance before; for a `static #name` of the class, handed over as `typeof T`, it was not either (`classGiven`). What the module puts or deletes under a name that callers do not write is put or deleted on its own things of
 that type too (`alike` in `emitLibraryEntry`), and so is what it does to a list, a pair or a dictionary that is `readonly` for them, once a cast or a parameter of another type has made it
 one that can be written to: TypeScript lets `{ readonly x: A }` pass for `{ x: A }`. What they hand over by one type they hand over by no other, as the report says (`losing`).
 
