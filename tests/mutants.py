@@ -4297,7 +4297,7 @@ MUTANTS = [
     ('what the module puts into a pair that they only read is not in its own', L, 'if (fixed) alikeIn((from, to) => {', 'if (false) alikeIn((from, to) => {'),
     ('what the module puts into a dictionary that they only read is not in its own', L, 'for (const from of this.losing(has, t, node, [PUT]))', 'if (false) for (const from of this.losing(has, t, node, [PUT]))'),
     ('what the module deletes of a dictionary that they only read its own still has', L, 'for (const from of this.losing(has, t, node, [LOST]))', 'if (false) for (const from of this.losing(has, t, node, [LOST]))'),
-    ('callers delete nothing from a dictionary', L, 'if (!isReadonly) this.emit(["delete", stores, null], node);', ''),
+    ('callers delete nothing from a dictionary', L, 'if (!isReadonly) cut(stores);', ''),
     ('callers delete nothing that may be missing', L, 'if (!constant && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags', 'if (false && !(p.flags & ts.SymbolFlags.Accessor) && ((p.flags'),
     ('callers delete what a type says is there', L, '((p.flags & ts.SymbolFlags.Optional) !== 0 || this.checker.isTypeAssignableTo(', '(true || this.checker.isTypeAssignableTo('),
     ('what is deleted from an object with nothing above it may be found above it', L, 'if (this.bares && i[0] === "delete" && i[2] === null) {', 'if (false) {'),
@@ -4317,6 +4317,9 @@ MUTANTS = [
     ('whatever they hand over runs the private method that is called on it', L, 'if (but) this.emit(["assume", at, all, but, false], node);', 'if (but) this.emit(["assume", at, all, ["made", "typed"], false], node);'),
     ('a rejected promise is shown without why', B, '    o.emit(["copy", x, where(o, why, p)]);\n  }\n', '  }\n'),
     ("a function's type that is written out twice is one", L, '!of && !this.isWrittenOut(t) || t.getCallSignatures().length || t.getConstructSignatures().length) return t;', '!of && !this.isWrittenOut(t)) return t;'),
+    ('callers delete no method of a prototype', L, 'for (const name of new Set(this.classes.flatMap(', 'if (0) for (const name of new Set(this.classes.flatMap('),
+    ('callers delete from a prototype what nobody knows', L, 'this.emit(["delete", only(o, ["made", "prototype"], false), null], node);', 'this.emit(["delete", o, null], node);'),
+    ('what stands under the names of two type parameters is one', L, ' !== 0 && this.underNames(t) === undefined && this.listOf(t) === undefined;', ' !== 0;'),
 ]
 
 

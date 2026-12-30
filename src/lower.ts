@@ -1799,6 +1799,7 @@ class Lowering {
       if (by.declaration?.getSourceFile() !== this.file && loose(t)) this.emit(["copy", this.gone, q], node); else hand(q, t, node);
     };
     const with_ = (more: number | undefined): [number] | [] => (more === undefined ? [] : [more]);
+    let prototypes: number | undefined;
     const use = (q: number, t: ts.Type, node: ts.Node): void => {
       const d = (): number => this.temp(node), abstract = t.getSymbol()?.valueDeclaration;
       /** What is so of what they have got hold of. */
@@ -1821,6 +1822,16 @@ class Lowering {
       const ofIt = (o: number): number => (o === has ? typed ??= this.ofItsType(has, t, node) : o);
       // (what every program has they do not change, though an object may give a method of it under a name that has no type)
       const stores = only(only(ours, ["made", "library"], false), ["made", "shared"], false);
+      // (whatever is there under a text they may delete. For the prototype of a class that extends nothing there is no rule but by name: it then has what every
+      //  object has. What has been put on one may be missing at every read)
+      const cut = (o: number): void => {
+        this.emit(["delete", only(o, ["made", "prototype"], false), null], node);
+        if (prototypes === undefined) {
+          prototypes = d();
+          for (const name of new Set(this.classes.flatMap((c) => (c.library ? [] : c.members.map(([k]) => k))))) if (!/^[\ue001\ue002]/.test(name)) this.emit(["delete", prototypes, name], node);
+        }
+        this.emit(["copy", prototypes, only(o, ["made", "prototype"])], node);
+      };
       for (const sig of t.getCallSignatures()) called(sig, node, (r, args, more, self) => ["call", r, ours, self, args, ...with_(more)]);
       const whole = !(abstract && ts.isClassLike(abstract) && modified(abstract, K.AbstractKeyword));
       for (const sig of t.getConstructSignatures()) {
@@ -2007,10 +2018,10 @@ class Lowering {
         if (!isReadonly) this.emit(["setIndex", stores, k, theirs(u, node)], node);
         else {
           for (const from of this.losing(has, t, node, [PUT])) { const v = d(); this.emit(["values", v, from], node); this.emit(["setIndex", only(stores, ["there", from]), k, v], node); }
-          for (const from of this.losing(has, t, node, [LOST])) this.emit(["delete", only(stores, ["there", from]), null], node);
+          for (const from of this.losing(has, t, node, [LOST])) cut(only(stores, ["there", from]));
         }
         // (they may delete whatever is there under such a name)
-        if (!isReadonly) this.emit(["delete", stores, null], node);
+        if (!isReadonly) cut(stores);
         if (!isReadonly && optional) this.emit(["setIndex", stores, k, this.undef(node)], node);
       }
       // (a field of a class is asked for where an instance is made. Of one that they have made it is asked here what the program puts there)
@@ -2257,7 +2268,10 @@ class Lowering {
   /** What the type gives arguments to, as `Box<A>` does. (`Record<string, A>` is what comes of it, and has none itself.) */
   private instantiated(t: ts.Type): ts.Type | undefined { return t.flags & ts.TypeFlags.Object && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference ? (t as ts.TypeReference).target : undefined; }
   /** Has the type no name, but says itself what is in it? */
-  private isWrittenOut(t: ts.Type): boolean { return ((t.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral)) !== 0; }
+  private isWrittenOut(t: ts.Type): boolean {
+    // (of what stands under the names of a type parameter TypeScript tells nothing: such two would seem to say the same)
+    return ((t.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral)) !== 0 && this.underNames(t) === undefined && this.listOf(t) === undefined;
+  }
   /** Do the two say the same, part for part? (Not where it takes too long to see.) */
   private sameWritten(a: ts.Type, b: ts.Type, left = { steps: 2000 }): boolean {
     if (a === b) return true;
