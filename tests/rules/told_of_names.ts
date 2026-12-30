@@ -55,14 +55,14 @@ the program: 27 goals, 11 proved, 2 in part, 2 never reached, 12 open from 6 cau
       and so is open: the object of `.a` 17:33
 
   18:42  the variable `c` has to be A
-      it can be B
-        made 18:13, caught 18:24, `e` 18:31
       it can be something from outside the program
         made 18:24, `e` 18:31
       it can be undefined
         made 18:24, `e` 18:31
       it can be null
         made 18:24, `e` 18:31
+      it can be B
+        made 18:13, caught 18:24, `e` 18:31
       and so is open: the object of `.a` 18:71
 
   proved in part, for the type says more than is asked here:

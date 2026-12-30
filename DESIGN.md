@@ -1684,6 +1684,24 @@ Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 - **How a value came is looked up without a copy** of all that stand beside it (`came`): that was 2.5 of the 3.6 seconds that the report took.
 - **Nothing of the lowering holds TypeScript's checker** once it is done (`freeIn`): one question that is asked later did, and 300 MB with it.
 
+**Libraries in less room, as built** (2026-12-30). Callers can hand back all that they have ever got from a library, wherever it takes something of
+theirs. Nine of ten values that the search kept for one were copies of that one set, and most of the big sets were what a test had let through of it. A
+library of five hundred lines ran out of room for telling its calls apart, and one of a thousand did not come to an end.
+
+- **A few holders are bases** (`based`): what code from outside has got hold of, what it keeps, what is thrown. Another holder does not copy what is
+  there, but says that all of it is there, now and later (`WHOLE`). An edge hands that on as it is.
+- **What a test lets through of a base is a base again** (`part`): there is one for all who ask the same of the same, wherever they do, and in whatever
+  order they ask it. But a test that may give another value than it is asked of (`truthy`, `same`) is the beginning of something new, for `if (x)`
+  before `if (x === 1)` does not come to the same as after it.
+- **It stops where there would be too many**: there is one for each choice of tests that somebody makes. After twelve tests one behind the other, or
+  two where there are two thousand bases, values are gone through one by one as before (`divides`). Nobody is told of a base in which there is nothing.
+- **What callers' functions do is searched once** (`Apart.one`), not once for each place that calls them: it is said by their types alone.
+
+None of this is trusted. The certificate lists for each place all that can stand there, as it did, and the kernel goes through it: a whole that has been
+lost on the way is a certificate that it refuses. yallist has the same answer in a search of half a second, where the first way ran out of room after
+2.6 seconds. What still does not fit are libraries whose types name each other round about (neverthrow, superstruct): there it is no longer the values
+that are too many but the contexts, and what is spread from all that callers have.
+
 TypeScript 7 was measured for this. It runs in a process of its own, and a question costs 0.04 ms, while the lowering asks for one name at a time:
 that would take longer than all of the lowering does. Asked for many names at once it is about as fast as 5.9 is.
 

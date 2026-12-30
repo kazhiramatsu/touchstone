@@ -3223,7 +3223,8 @@ class Lowering {
       for (const [by, to] of this.handsOn) { const g = this.fnOf.get(to); if (g !== undefined && this.choosing.has(g) && !this.choosing.has(by)) { this.choosing.add(by); more = true; } }
     }
     for (const f of this.choosing) if (!fns.has(f)) fns.set(f, "calls");
-    return { fns, classes };
+    // (what callers' own functions do is said once for all, by their types)
+    return { fns, classes, one: new Set([...this.library].filter((f) => this.fns[f]!.name === BY_CALLERS)) };
   }
 
   /** The classes get their numbers, assignments and the enums used as values are found, before anything is written. */

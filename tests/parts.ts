@@ -380,7 +380,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   only(f: (x: T) => boolean): List<T> { const all = new List<T>(); this.forEach((x) => { if (f(x)) all.push(x); }); return all; }
   reversed(): List<T> { const all = new List<T>(); for (const x of this.items.slice().reverse()) all.push(x); return all; }
   joined(other: List<T>): List<T> { const all = this.only(() => true); other.forEach((x) => { all.push(x); }); return all; }
-}`), made = lower(program, source, { library: true }), { way, finished, cert } = prove(made.program, { library: made.library, apart: made.apart, room: 60_000 });
+}`), made = lower(program, source, { library: true }), { way, finished, cert } = prove(made.program, { library: made.library, apart: made.apart, room: 12_000 });
     return [...same("which way it takes", way, 1), ...same("it comes to an end", finished && ask(made.program, [], cert).accepted, true)];
   },
   // (each does so for the whole program, so that each needs a program of its own)
