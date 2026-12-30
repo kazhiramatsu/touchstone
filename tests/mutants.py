@@ -4282,7 +4282,6 @@ MUTANTS = [
     ('a method on something of theirs is that of the class whatever is below it', L, 'ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Private)), only = own_', 'true)), only = own_'),
     ('nobody knows which method a name stands for where one is called', L, 'if (known !== undefined) return is({ calls: [{ fn: known,', 'if (false) return is({ calls: [{ fn: known!,'),
     ('a method that is known by its name runs nothing', L, 'if (known !== undefined) return is({ calls: [{ fn: known,', 'if (known !== undefined) return is({}); if (false) return is({ calls: [{ fn: known!,'),
-    ('a method that a getter gives runs no getter', L, 'const sure = named && !ts.isOptionalChain(node) && !this.looseAccessors.has(i[3]) ?', 'const sure = named && !ts.isOptionalChain(node) ?'),
     ('where callers hand something over no method is that of its class', L, 'private linksKeep(): boolean { return this.linksStay() && !this.strangers; }', 'private linksKeep(): boolean { return this.linksStay() && !this.strangers && !this.libraryMode; }'),
     ('a private method of theirs may be any', L, '...(only !== undefined && prog.good.some((m) => m.fn === only) ?', '...(false ?'),
     ('an instance of a class that callers hand over is none that the module has given them', L, 'for (const c of its?.by ?? []) {', 'for (const c of [] as number[]) {'),

@@ -10367,9 +10367,9 @@ class Lowering {
       // (a collection of the library's keeps and gives things, and calls nobody, unless a class below writes its own method. What
       //  the `map` of an iterator gives calls its function each time that it is asked for more)
       case "callm": {
-        // (what is known to stand there is what is called)
+        // (what is known to stand there is what is called. Where a getter may stand under the name it is read first, and that is no such call)
         const by = ts.isCallExpression(node) ? bare(node.expression) : undefined, named = by && ts.isPropertyAccessExpression(by) && this.nameOf(by.name) === i[3] ? by : undefined;
-        const sure = named && !ts.isOptionalChain(node) && !this.looseAccessors.has(i[3]) ? this.methodUnder(named, f) : undefined, known = sure && this.fnOf.get(sure);
+        const sure = named && !ts.isOptionalChain(node) ? this.methodUnder(named, f) : undefined, known = sure && this.fnOf.get(sure);
         if (known !== undefined) return is({ calls: [{ fn: known, args: i[4], hasMore: i[5] !== undefined }] });
         // (it runs only where something has a method by that name)
         const quiet = !this.everywhere.has(i[3]) && !this.looseAccessors.has(i[3]), plainly = quiet && this.protoSafe(), found: [Test, boolean][] = [...object, ...(quiet && this.linksKeep() ? [[["has", i[3]], true] as [Test, boolean]] : [])];

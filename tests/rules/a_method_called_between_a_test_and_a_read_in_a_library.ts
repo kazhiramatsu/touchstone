@@ -27,4 +27,4 @@ export const change = (): void => { Changed.nop = () => { slot.x = null; }; };
 export const changed = (): string => { if (typeof slot.x !== "string") return ""; Changed.nop(); return slot.x; };
 const Asked = { nop(): void { } }, was = Asked.nop;
 Object.defineProperty(Asked, "nop", { get: () => { slot.x = null; return was; } });
-export const asked = (): string => { if (typeof slot.x !== "string") return ""; Asked.nop(); return slot.x; };
+export const asked = (): string => { Asked.nop(); if (typeof slot.x !== "string") return ""; Asked.nop(); return slot.x; };

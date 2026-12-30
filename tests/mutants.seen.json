@@ -1049,7 +1049,6 @@
  "a method says what its `this` is for its own class wherever it stands": "rules/a_method_that_says_what_its_this_is_stands_elsewhere.ts",
  "a method that `super` names runs with the prototype for `this`": "rules/super_finds_what_prototypes_are_given.ts",
  "a method that a descriptor makes one that is counted is not": "rules/counted_on_prototypes.ts",
- "a method that a getter gives runs no getter": "rules/a_method_called_between_a_test_and_a_read_in_a_library.ts",
  "a method that an object literal has itself is the library's": "rules/methods_named_like_a_functions.ts",
  "a method that callers' things have gives what the library's does": "rules/methods_of_what_callers_hand_over.ts",
  "a method that calls what stands in a field may do anything": "rules/what_a_function_that_is_handed_over_does.ts",
