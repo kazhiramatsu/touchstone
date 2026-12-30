@@ -1686,7 +1686,8 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
   // (of a primitive it changes nothing, and gives that back)
   "Object.setPrototypeOf": (o, [v, by], d) => { o.relink(v ?? undef(o), by ?? undef(o)); o.emit(["copy", d, v ?? undef(o)]); return true; },
   "Reflect.setPrototypeOf": (o, [v, by], d) => { o.relink(v ?? undef(o), by ?? undef(o)); o.emit(["prim", d, "bool"]); return true; },
-  "Error.isError": isIt, "Error.captureStackTrace": (o, [e], d) => { if (e !== undefined) { o.emit(["define", e, "stack", prim(o, "str")]); headed(o, e); } o.emit(["undef", d]); return true; },
+  "Error.isError": isIt, "Error.captureStackTrace": (o, [given], d) => { if (given !== undefined) { // (without an object it throws)
+    const e = o.temp(); o.emit(["assume", e, given, ["typeof", "undefined"], false]); o.emit(["define", e, "stack", prim(o, "str")]); headed(o, e); } o.emit(["undef", d]); return true; },
   "Object.isFrozen": isIt, "Object.isSealed": isIt, "Object.isExtensible": isIt,
   "Object.hasOwn": (o, args, d) => { coerce(o, args.slice(1, 2)); o.emit(["prim", d, "bool"]); return true; },
   // (the object is given back by Object's, and Reflect's say whether it went)

@@ -3991,6 +3991,7 @@
  "what has a method called `bind` is taken for a function": "rules/own_method_called_bind.ts",
  "what has a name is not known to be read as one that has it": "rules/told_apart_by_the_names_they_have.ts",
  "what has a name of its own is called as a function is": "rules/what_a_function_is_called.ts",
+ "what has a stack taken is defined on undefined as well": "rules/a_stack_by_way_of_a_cast.ts",
  "what has all that a type of the library's tells of does not come back by that": "rules/ours_has_all_that_a_set_has.ts",
  "what has as many values is the same": "rules/a_function_and_a_var_of_one_name.ts",
  "what has been an index came from the library, whatever else has been put there": "rules/an_index_of_another_list.ts",

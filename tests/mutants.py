@@ -4718,6 +4718,7 @@ MUTANTS = [
     ('callers put what they like on a list that is an array of numbers', L, 'stores = only(everywhere, ["made", "numbers"], false);', 'stores = everywhere;'),
     ('an instance that is asked for its class leads nowhere', L, '    if (k === "constructor") this.leadsToClass = true;\n', ''),
     ('a method that runs on what is being made leads nowhere', L, 'this.usesMethods = this.leadsToClass = true;', 'this.usesMethods = true;'),
+    ('what has a stack taken is defined on undefined as well', B, 'const e = o.temp(); o.emit(["assume", e, given, ["typeof", "undefined"], false]); o.emit(["define", e, "stack"', 'const e = given; o.emit(["define", e, "stack"'),
 ]
 
 
