@@ -41,6 +41,10 @@ export interface Out {
   readonly loose: readonly string[] | undefined;
   /** What the program looks for in what this call gives, or in what each call of a method by this name gives (src/looks.ts). */
   looked(k?: string): readonly Looked[];
+  /** The type of this argument, and where that stands which callers can hand over by it, if a clone of such a thing is one as well: it tells of nothing but data. */
+  data(idx: number): { all: number; slot: number } | undefined;
+  /** Is there something that may have the name and not list it? */
+  unlisted(k: string): boolean;
   /** How many elements from the beginning on the type of this argument tells apart. */
   front(idx: number): number;
   /** Of the element `x` what the function says yes to that the array's method is handed. */
@@ -551,8 +555,8 @@ export function shownByCallers(o: Out, vs: readonly number[]): void {
 }
 
 /** All that can be reached from these through objects and arrays, with what their accessors give on the way. `ours`: not
- *  through something from outside, which has what has gone out there before. */
-export function reached(o: Out, vs: readonly number[], ours?: true): number {
+ *  through something from outside, which has what has gone out there before. `held` gets what is in one of them. */
+export function reached(o: Out, vs: readonly number[], ours?: true, held?: number): number {
   const all = copied(o, ...vs), own = o.temp(), from = ours ? o.temp() : all;
   if (ours) {
     const nonOut = o.temp(), nums = o.temp(), buf = o.temp(), par = o.temp(), nonAb = o.temp(), nonSab = o.temp();
@@ -569,8 +573,9 @@ export function reached(o: Out, vs: readonly number[], ours?: true): number {
   }
   o.emit(["obj", own]);
   o.emit(["assign", own, from, []]);
-  o.emit(["values", all, own]);
-  o.emit(["values", all, from]);
+  o.emit(["values", held ?? all, own]);
+  o.emit(["values", held ?? all, from]);
+  if (held !== undefined) o.emit(["copy", all, held]);
   return all;
 }
 /** Those of them that the program has made: neither primitives nor things of the library's. */
@@ -1243,6 +1248,8 @@ const array: LibraryCall = (o, args, d, said, more) => {
   return true;
 };
 
+/** Of these a clone is another one with the same in it, whatever the class below them of what is cloned. */
+export const CLONED_WHOLE: ReadonlySet<string> = new Set(["Map", "Set", "Date", "RegExp", "ArrayBuffer", "SharedArrayBuffer", ...NUMBERS]);
 export const CLONED_CLASSES = ["Map", "Set", "Date", "RegExp", "DataView", "ArrayBuffer", "SharedArrayBuffer", "File", "Blob"];
 /** The classes of what is thrown. */
 /** Those of them that are made of other errors, which come before the message. */
@@ -1251,6 +1258,7 @@ export const ERRORS = ["Error", "TypeError", "RangeError", "SyntaxError", "Refer
 /** A clone of a class instance loses its prototype. Make one object for all such copies and one array for all
  *  copied arrays, so that even a cycle, or two paths to the same copy, lead to the same stores. What stands in
  *  them is a copy in turn, never the original. Collections and dates keep the library's prototype. */
+const MOST_CLONED = 12;
 const clone: LibraryCall = (o, [from, options], d) => {
   if (from === undefined) { o.emit(["undef", d]); return true; }      // (Node throws)
   if (options !== undefined) {
@@ -1259,7 +1267,30 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["lib", o.temp(), [taken]]);
     o.emit(["shrink", taken]);
   }
-  const all = reached(o, [from]), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
+  // (what callers hand over by a type that tells of data alone gives something that they could hand over by it too: nothing that it has can have got lost. That is read all the same)
+  const data = options === undefined ? o.data(0) : undefined;
+  if (data !== undefined) {
+    const theirs = o.temp(), known = o.temp(), own = o.temp();
+    o.emit(["assume", theirs, from, ["made", "typed"], true]);
+    o.emit(["assume", known, theirs, ["isa", data.slot], true]);
+    o.emit(["copy", d, where(o, data.all, known)]);
+    reached(o, [known]);
+    o.emit(["assume", own, from, ["made", "typed"], false]);
+    o.emit(["assume", own, theirs, ["isa", data.slot], false]);
+    from = own;
+  }
+  // (what a literal or a list has made is copied by itself, `top` and `front`, name by name as far as the types tell of names, and all that is in there as one of its kind. Where it is
+  //  in there itself its copy is both, for whoever gets at the one gets at the other)
+  const ks = o.told(0).length > MOST_CLONED ? [] : o.told(0), literal = o.temp(), items = o.temp(), others = o.temp(), beside = o.temp(), held = o.temp(), inside = o.temp(), each = o.temp();
+  const top = o.temp(), front = listOf(o, each);
+  o.emit(["assume", literal, from, ["made", "literal"], true]);
+  o.emit(["assume", beside, from, ["made", "literal"], false]);
+  o.emit(["assume", items, beside, ["arr"], true]);
+  o.emit(["assume", others, beside, ["arr"], false]);
+  o.emit(["copy", held, owned(o, literal)]);
+  o.emit(["values", held, items]);
+  for (const t of ["object", "function"]) o.emit(["assume", inside, held, ["typeof", t], true]);
+  const within = o.temp(), all = reached(o, [others, inside], undefined, within), copies = o.temp(), object = o.temp(), array = listOf(o, copies);
   // (a hole stays a hole, and what goes through the copy finds undefined there)
   const lists = o.temp();
   o.emit(["assume", lists, all, ["arr"], true]);
@@ -1300,7 +1331,7 @@ const clone: LibraryCall = (o, [from, options], d) => {
     kept.push({ is, q });
   }
   // (the outside part of a copy still holds nothing the program made. Numbers in a view stay numbers with a fresh buffer of the same kind)
-  for (const [v, to] of [[all, copies], [from, d]] as const) {
+  const cloned = (v: number, to: number, whole?: true): void => {
     for (const t of ["undefined", "boolean", "number", "bigint", "string"]) o.emit(["assume", to, v, ["typeof", t], true]);
     o.emit(["assume", to, v, ["same", nullVal(o)], true]);
     o.emit(["assume", to, v, ["made", "outside"], true]);
@@ -1312,11 +1343,15 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["assume", nExt, nBuf, ["made", "outside"], true]);
     makeNums(o, clonedNums, kindAnew(o, numsIn), copied(o, freshArrayBuffer(o, nAb), freshSharedArrayBuffer(o, nSab), freshArrayBuffer(o, nExt), freshSharedArrayBuffer(o, nExt)));
     o.emit(["copy", to, where(o, clonedNums, numsIn)]);
-    const items = o.temp(), literal = o.temp(), thing = o.temp(), nonNull = o.temp(), other = o.temp();
-    o.emit(["assume", items, v, ["arr"], true]);
-    o.emit(["copy", to, where(o, array, items)]);
-    o.emit(["assume", literal, v, ["made", "literal"], true]);
-    o.emit(["copy", to, where(o, object, literal)]);
+    const lists = o.temp(), literals = o.temp(), thing = o.temp(), nonNull = o.temp(), other = o.temp();
+    o.emit(["assume", lists, v, ["arr"], true]);
+    o.emit(["assume", literals, v, ["made", "literal"], true]);
+    for (const [its, one, of, by] of [[lists, front, items, array], [literals, top, literal, object]] as const) {
+      const same = o.temp();
+      o.emit(["assume", same, its, ["same", of], true]);
+      o.emit(["copy", to, where(o, one, same)]);
+      if (!whole) o.emit(["copy", to, where(o, by, its)]);
+    }
     o.emit(["assume", thing, v, ["made", "literal"], false]);
     o.emit(["assume", nonNull, thing, ["same", nullVal(o)], false]);
     o.emit(["assume", other, nonNull, ["typeof", "object"], true]);
@@ -1332,7 +1367,32 @@ const clone: LibraryCall = (o, [from, options], d) => {
     o.emit(["assume", nonArr, rest, ["arr"], false]);
     o.emit(["assume", plain, nonArr, ["made", "numbers"], false]);
     o.emit(["copy", to, where(o, object, plain)]);
+  };
+  cloned(within, copies);
+  cloned(element(o, items), each);
+  // (what a list has under a name is copied with all that is in it)
+  const named = o.temp(), theirs = o.temp();
+  o.emit(["values", named, items]);
+  cloned(named, theirs);
+  o.emit(["putNamed", front, theirs]);
+  holey(o, front, items);
+  if (o.owns) o.emit(["defineIndex", front, prim(o, "str"), theirs]);
+  o.emit(["obj", top, o.shape(ks)]);
+  for (const k of ks) {
+    const its = o.temp(), copy = o.temp(), lacks = o.temp();
+    o.emit(["get", its, literal, k]);
+    cloned(its, copy);
+    o.emit(["define", top, k, copy]);
+    if (o.unlisted(k)) o.emit(["copy", lacks, literal]); else o.emit(["assume", lacks, literal, ["has", k], false]);
+    o.emit(["delete", where(o, top, lacks), k]);
   }
+  const rest = o.temp(), more = o.temp(), copy = o.temp();
+  o.emit(["obj", rest]);
+  o.emit(["assign", rest, literal, [...ks]]);
+  o.emit(["values", more, rest]);
+  cloned(more, copy);
+  o.emit(["defineIndex", top, prim(o, "str"), copy]);
+  cloned(from, d, true);
   return true;
 };
 

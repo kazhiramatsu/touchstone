@@ -592,6 +592,9 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   `{ y: 1n, ...src }` is still not proved to have a bigint `y`, and `const m: { more?: bigint } = { ...src }` stays open. What the caller's
   object only inherits a copy would not have. That it has everything itself is one more promise, and the report says so.
   What the library gives an error, its message among it, is not listed, and nobody can promise that it is: a copy of an `Error` of theirs has none of it (`handedClass`), though TypeScript says so.
+- **`structuredClone`** (2026-12-31) made one object and one list for all that is in what it clones, so a clone of what callers hand over was anything at all. Where the type tells of data alone (`isData`: nothing
+  under a symbol, nothing that an instance finds in its class or the library has given), a clone is one more thing that callers could hand over by that type, and is taken for one. What a literal or a list of the
+  program's has made is cloned by itself, the literal name by name, and all that is in there as one of its kind, as before. Where it holds itself its clone is both, for a store by the one way is found by the other.
 
 ## The library, Node, and names that nobody knows
 

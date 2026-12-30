@@ -1,4 +1,3 @@
-// open: 4:61, 5:50
 // What a view stands on has a class of the library's that this program names nowhere, and a clone of it has the same one.
 export {};
 const u = new Uint8Array(2), b = structuredClone(u.buffer), o = structuredClone({ of: u.buffer, n: 1 });

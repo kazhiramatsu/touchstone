@@ -1,4 +1,5 @@
-// open: 6:7, 7:7, 9:7, 12:7, 14:7, 14:14, 15:7, 15:14, 19:33, 20:7, 21:13, 21:25, 21:37
+// open: 7:7, 8:7, 10:7, 13:7, 15:7, 15:14, 16:7, 16:14, 20:33
+// in part: 16:18, 20:66
 // Neither the class nor a method of the original is there in the copy. Sharing and cycles remain.
 class A { a = 1; }
 class B { b = 2; }
@@ -20,4 +21,3 @@ console.log(plain instanceof A, byName.a, part, alias, v, w, [...map.keys()], da
 const nested = structuredClone({ map: new Map([[a, a]]), set: new Set([a]), date: new Date(0) });
 console.log(nested.map, nested.set, nested.date, f(new Map([[a, a]])).size);
 console.log(structuredClone([a, [a]]), structuredClone(4n));
-// in part: 15:18, 19:66
