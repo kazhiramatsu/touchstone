@@ -3274,7 +3274,7 @@ MUTANTS = [
     ('a store by a text says that an object inherits something', L, '    if (this.bares && i[0] === "setIndex" && !i[4] && !i[5]?.includes(BARE)) i =', '    if (false && i[0] === "setIndex") i ='),
     ('groupBy makes nothing that inherits nothing', L, '/^(create|groupBy)$/', '/^(create)$/'),
     ('what keeps to its type is taken for what may be anything', L, 'return this.libraryMode ? test(out, ["made", "typed"], false) : out; };', 'return out; };'),
-    ('a dictionary loses what a caller put there by its type', L, '    if (this.libraryMode) this.emit(["assume", d, raw, ["made", "typed"], true], e);\n', ''),
+    ('a dictionary loses what a caller put there by its type', L, '      this.emit(["assume", d, raw, ["made", "typed"], true], e);\n      // (what callers hand over finds', '      // (what callers hand over finds'),
     ('what an object keeps by its type stands for anything that it keeps', L, '["made", "library"], true), strange(kept)];', '["made", "library"], true), test(kept, ["made", "outside"], true)];'),
     ('what every object has is found where one has something itself', L, '[same, { test: ["made", "function"], truth: false, from }]', '[same]'),
     ('an object has no function itself', L, ', [same, { test: ["there", test(there, ["made", "function"], true)], truth: true, from }]', ''),
@@ -4645,6 +4645,8 @@ MUTANTS = [
     ('whatever comes behind a switch on the kind of something is never reached', L, 'this.emit(["assume", next, rest, this.typeofTest(kinds, String(val)), false], sw); rest = next; continue; }', 'this.emit(["assume", next, rest, this.typeofTest(kinds, String(val)), true], sw); rest = next; continue; }'),
     ('what a switch asks the kind of is that kind', L, 'disc = this.valueOf.get(kinds ? bare(kinds) : s.expression);', 'disc = this.valueOf.get(s.expression);'),
     ('a case that names its kind by a constant tells nothing', L, 'const q = this.refinable(a.expression), t = this.constantOf(bare(v));', 'const q = this.refinable(a.expression), t = ts.isStringLiteralLike(bare(v)) ? this.constantOf(bare(v)) : undefined;'),
+    ('what callers hand over as a dictionary has nothing under a text that is no name of what every object has', L, '      this.emit(["copy", d, own], e);\n      o = test(o, ["made", "typed"], false);', '      o = test(o, ["made", "typed"], false);'),
+    ('what callers hand over is asked by a text together with an object of the program', L, '      this.emit(["copy", d, own], e);\n      o = test(o, ["made", "typed"], false);', '      this.emit(["copy", d, own], e);'),
 ]
 
 

@@ -13563,7 +13563,14 @@ class Lowering {
     this.emit(["assume", d, raw, ["made", "outside"], false], e);
     // (what keeps to its type is told from what may be anything: that a thing keeps the one says nothing of the other)
     const strange = (q: number): number => { const out = test(q, ["made", "outside"], true); return this.libraryMode ? test(out, ["made", "typed"], false) : out; };
-    if (this.libraryMode) this.emit(["assume", d, raw, ["made", "typed"], true], e);
+    if (this.libraryMode) {
+      this.emit(["assume", d, raw, ["made", "typed"], true], e);
+      // (what callers hand over finds what its type tells of, and no more: it is asked by itself)
+      const own = this.temp(e);
+      this.emit(["index", own, test(o, ["made", "typed"], true), i], e);
+      this.emit(["copy", d, own], e);
+      o = test(o, ["made", "typed"], false);
+    }
     const theirs = strange(raw), kept = this.temp(e);
     const literal = test(o, ["made", "literal"], true), fn = test(test(o, ["made", "function"], true), ["made", "library"], false), array = test(test(test(o, ["arr"], true), ["made", "outside"], false), ["made", "numbers"], false);
     // (of undefined and null nothing is read)

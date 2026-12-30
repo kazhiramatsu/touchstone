@@ -550,6 +550,7 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   from outside does; and nothing for what `Object.create(null)` has made. That an object inherits nothing is kept on it under a name that no
   text of a run is: a store by a text is none under that name (`bares`). And what a caller has put there by its type is told from what may be
   anything (`strange`): it goes on as what it is, and that the object keeps such a thing does not let the other through.
+  What callers hand over as a dictionary is asked by itself (2026-12-31): it has what its type tells of, and with `data = {}` beside it that would come from outside as well.
 
 - **`{ ...o }` is what `o` has itself**: the fields of an instance and none of its methods, and what its own accessors
   give, which are called for it. One that can only be stored leaves a property that is undefined; that was missing, and
