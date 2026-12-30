@@ -90,6 +90,8 @@ export interface Lowered {
   instanceOnly: readonly string[];
   /** From where a library has something that is taken to be what is declared of it: a module that is not the program's, or a name that `declare` says is there. */
   elsewhere: readonly string[];
+  /** The functions of callers that are asked whether something is of a type, and believed. */
+  guards: readonly { name: string; at: number }[];
   /** Nor for one of these one that is not the library's own, or that has more than its type tells of. */
   plain: readonly string[];
   /** Nor make a thing of one type of a union into one of another, though TypeScript has nothing against it. */
@@ -374,6 +376,7 @@ type Guard = () => number;
 interface LookedAt { q: number; read: boolean; by?: readonly string[]; but?: Test }
 /** A call of what stands at a place, which may be any function: the places from which that comes, or the name under which it is read, and what stands there
  *  if it `is` that function, or is callable and none of these. (`but`: the guards of all the rest, where the place is a property of something.) */
+interface GuardOfTheirs { yes: number; no: number; type: ts.Type | undefined; of: ts.Expression; asserts: boolean; tests: Map<boolean, Test>; others: Map<number, number>; calls?: readonly CallEdge[]; on: string | undefined }
 interface Runs { but?: readonly Guard[]; from: { q: number } | { name: string } | { back: readonly string[] }; args: readonly number[]; hasMore: boolean; is: (fn: number) => Guard; others: (fns: readonly number[]) => Guard }
 interface CallEdge { fn: number; args?: readonly number[]; hasMore?: boolean; guard?: Guard }
 interface WriteSite { name: string; target: number; fn: number; node: ts.Node; freshInFn: boolean; freshGuards?: readonly Guard[]; hintCls?: number; edgeGuard?: Guard }
@@ -1517,6 +1520,7 @@ class Lowering {
     this.emitLibraryEntry();
     // (what is asked of a guard for whoever imports it may be the first that asks for that)
     this.sayLinks();
+    for (const say of this.ownSaid) say();
     for (const say of this.methodsFound.values()) say();
     this.allFound = true;
     this.leave();
@@ -1545,7 +1549,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...this.fromElsewhere.values()].map((x) => x.from))].sort(), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...this.fromElsewhere.values()].map((x) => x.from))].sort(), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -4060,6 +4064,8 @@ class Lowering {
       if (c) { this.asOneOf(i[1], i[2], i[3][1], c, node); return; }
     }
     if (i[0] === "assume" && i[4] && this.libraryMode && !this.strangers) {
+      const guard = this.saidByGuard.get(i[3]);
+      if (guard) { this.asGuarded(i[1], i[2], guard, node); return; }
       const said = i[3] === LIST ? { type: this.anyArray } : i[3] === ARRAY ? { type: undefined } : this.typeSaid.get(i[3]);
       if (said) { this.asTheirs(i[1], i[2], [...i[3]] as Test, said, node); return; }
     }
@@ -6612,7 +6618,7 @@ class Lowering {
   private factsOf(c: ts.Expression, truth: boolean): Facts {
     const one = (e: ts.Expression, test: Test, t: boolean): Facts => {
       const out: Facts = new Map();
-      const missing = test[0] === "typeof" ? (test[1] === "undefined") === t : !t, q = this.refinable(e), from = this.asking?.at ?? e.end;
+      const guard = this.saidByGuard.get(test), missing = guard ? !guard.truth || this.checker.isTypeAssignableTo(this.checker.getUndefinedType(), guard.type!) : test[0] === "typeof" ? (test[1] === "undefined") === t : !t, q = this.refinable(e), from = this.asking?.at ?? e.end;
       // (of what callers hand over the types say beside that where something is there that is undefined: `objectsOfAny`)
       const all = (more: object): Path[] => { const said: Path = [{ test, truth: t, from, ...more }], typed = (truth: boolean): Path[number] => ({ test: ["made", "typed"], truth, from, ...more }); return t || test[0] !== "has" || !this.libraryMode ? [said] : [[...said, typed(false)], [...said, typed(true), { test: ["has", nothingUnder(test[1])], truth: true, from, ...more }]]; };
       if (q !== undefined) out.set(q, all({}));
@@ -6647,7 +6653,7 @@ class Lowering {
     const among = this.foundAmong(c, truth);
     if (entry) { const has = this.isIn(entry.object, entry.name, c, "has"); if (has) return among ? both(has, among) : has; }
     if (among && !ts.isCallExpression(c)) return among;
-    if (ts.isCallExpression(c)) { const told = this.told(c, truth) ?? new Map(), out = among ? both(told, among) : told; return truth ? this.linksOf(c, this.everyOne(c, out)) : out; }
+    if (ts.isCallExpression(c)) { const told = both((!this.guardsOfTheirs.get(c)?.asserts && this.told(c, truth)) || new Map(), this.guardSays(c, truth, one)), out = among ? both(told, among) : told; return truth ? this.linksOf(c, this.everyOne(c, out)) : out; }
     if (ts.isConditionalExpression(c)) {
       // (`a ? b : false` is not true but by way of b)
       const [yes, no] = [c.whenTrue, c.whenFalse].map((e, i) => (this.truthOf(e) === !truth ? undefined : this.bothOf(this.facts(c.condition, i === 0), this.facts(e, truth))));
@@ -7283,7 +7289,12 @@ class Lowering {
   private cameBack(e: ts.Expression): Facts {
     e = bare(e);
     const f = ts.isCallExpression(e) && !ts.isOptionalChain(e) ? this.functionUnder(e.expression) : undefined;
-    return (f?.type && ts.isTypePredicateNode(f.type) && f.type.assertsModifier && this.told(e as ts.CallExpression, undefined)) || new Map();
+    if (f?.type && ts.isTypePredicateNode(f.type) && f.type.assertsModifier) return this.told(e as ts.CallExpression, undefined) ?? new Map();
+    const its = ts.isCallExpression(e) ? this.guardsOfTheirs.get(e) : undefined;
+    if (!its?.asserts) return new Map();
+    if (its.type) return this.facts(e, true);
+    // (`asserts x`: what it is given is so, or another than one of theirs has been called there)
+    return new Map([...this.facts(its.of, true)].map(([q, paths]) => [q, [...paths, [{ test: ["there", its.no], truth: true, from: e.end }]]]));
   }
   /** What a function of the program has asked of the variables that it was given, when its answer came out as `truth`:
    *  `isCall(node)`. Undefined where that cannot come out. (Its text is what is believed, not its type.) */
@@ -10424,6 +10435,9 @@ class Lowering {
         if (this.ofPlain.has(i) && !this.strangers && !this.meets && !this.libraryMode) return;
         const texts = new Set<number>(), node = at[n]!, e = this.effect(i, node, f, texts), to = instrTarget(i);
         if (e) all!.push(e);
+        // (a guard that callers hand over changes nothing, unless it is one of the module's own that they have got: what those do is looked into)
+        const asks = i[0] === "call" || i[0] === "callm" ? this.guardsOfTheirs.get(node as ts.CallExpression) : undefined;
+        if (asks && !all!.some((x) => x.node === node && x.calls === this.ownGuards(f, node, asks))) all!.push({ node, any: false, names: [], guards: [], calls: this.ownGuards(f, node, asks) });
         if (this.libraryMode && !this.strangers) if (texts.size) all!.push(this.textAgain(f, node, texts));
         // (what is assigned has been worked out by then. `x ??= v` asks for x first, and that x is still there where it assigns nothing)
         if (to !== undefined && this.kept.has(to)) all!.push({ node: asksFirst(assignEndOf(node)) ? node : assignEndOf(node), any: false, names: [keptName(to)], guards: [], calls: [] });
@@ -10449,7 +10463,9 @@ class Lowering {
         if (ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c)) {
           const by = this.asksNobody(e, c), on = this.valueOf.get(c.expression);
           if (by !== undefined && on !== undefined && !this.strangers) all.push(this.backAgain(f, node, on, by.length ? by : [(c as ts.PropertyAccessExpression).name.text], this.typeOf(c.expression)));
-          ask(node, this.valueOf.get(c.expression), by !== undefined, by, ts.isPropertyAccessExpression(c) && !this.strangers ? this.privately(c) ?? this.byItself(c) : undefined);
+          // (a guard of theirs does nothing but answer: what else may have the method is asked)
+          const asks = this.guardsOfTheirs.get(e as ts.CallExpression)?.others;
+          for (const q of asks ? asks.values() : [this.valueOf.get(c.expression)]) ask(node, q, by !== undefined, by, ts.isPropertyAccessExpression(c) && !this.strangers ? this.privately(c) ?? this.byItself(c) : undefined);
         }
         if (this.strangers) for (const a of argumentsOf(e)) ask(node, this.valueOf.get(a), this.libraryMode && lib !== undefined && LISTING.has(lib));
       }
@@ -10615,7 +10631,8 @@ class Lowering {
   private effect(i: Instr, node: ts.Node, f: number, texts = new Set<number>()): Effect | undefined {
     const state = this.initSettleState();
     // (a function of theirs is called there all the same, though what comes of that is told by its signature)
-    const whole = i[0] === "call" ? this.leftOf.get(i[2]) : undefined;
+    // (and one that is asked whether something is of a type does nothing else: only what else may be called there does)
+    const called = i[0] === "call" || i[0] === "callm" ? (i[0] === "call" && this.leftOf.get(i[2])) || i[2] : undefined, whole = called === undefined ? undefined : this.guardsOfTheirs.get(node as ts.CallExpression)?.others.get(called) ?? called;
     if (whole !== undefined) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;
     // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
     const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
@@ -13821,6 +13838,7 @@ class Lowering {
    *  method `k` is called on) is given back. It is so only where what is handed over says what a type parameter stands for:
    *  `get<T>(k: string): T` and `on<T>(f: (x: T) => void)` are casts, for no function can keep to that. */
   private givenHere(e: Call, d: number, o: number, k: string | undefined, args: Args): number {
+    this.asksTheirs(e, o, k);
     const s = this.signedHere(e, args);
     if (!s) return o;
     const typed = this.temp(e), its = k === undefined ? typed : this.temp(e), rest = this.temp(e);
@@ -13845,6 +13863,103 @@ class Lowering {
     });
     this.emit(["assume", d, all, ["there", its], true], e);
     this.givenBy.push({ all, type: s.getReturnType(), node: e, takes, by: s });
+  }
+  /** Does the call ask a guard of theirs, whose type says `x is T`? Then something stands at `yes` where one of theirs is called, and at `no` where another may be. */
+  private asksTheirs(e: Call, o: number, k: string | undefined): void {
+    const s = this.libraryMode && !this.strangers && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, says = s && this.checker.getTypePredicateOfSignature(s), i = says?.parameterIndex, by = ts.isCallExpression(e) ? bare(e.expression) : e;
+    // (one that the text finds is none of theirs)
+    const of = !says || this.functionOfName(by) || this.libraryPath(by) !== undefined || !ts.isCallExpression(e) || e.arguments.some(ts.isSpreadElement) ? undefined : i !== undefined ? e.arguments[i] : ts.isPropertyAccessExpression(by) ? by.expression : undefined;
+    if (!says || !of) return;
+    let its = this.guardsOfTheirs.get(e as ts.CallExpression);
+    if (!its) this.guardsOfTheirs.set(e as ts.CallExpression, its = { yes: this.place("", "value", e, undefined, 0), no: this.place("", "value", e, undefined, 0), type: says.type, of, asserts: says.kind === ts.TypePredicateKind.AssertsIdentifier || says.kind === ts.TypePredicateKind.AssertsThis, tests: new Map(), others: new Map(), on: i === undefined ? k : undefined });
+    const other = this.temp(e);
+    this.emit(["assume", its.yes, o, ["made", "typed"], true], e);
+    this.emit(["assume", other, o, ["made", "typed"], false], e);
+    its.others.set(o, other);
+    this.emit(["assume", its.no, other, ["truthy"], true], e);
+  }
+  /** The module's own that say of something that it is of a type, or that callers take for one of these, where they are asked as theirs. */
+  private ownGuards(f: number, node: ts.Node, its: GuardOfTheirs): readonly CallEdge[] {
+    if (!this.guardsHere) {
+      const taken = new Set([...this.claimants.values()].flatMap((all) => [...all])), says = (n: ts.Node): boolean => { const s = ts.isFunctionLike(n) ? this.checker.getSignatureFromDeclaration(n) : undefined; return s !== undefined && this.checker.getTypePredicateOfSignature(s) !== undefined; };
+      this.guardsHere = [...this.fnOf].filter(([n]) => says(n) || taken.has(claimant(n))).map(([, fn]) => fn);
+    }
+    return its.calls ??= this.guardsHere.map((fn) => ({ fn, guard: this.guardAt(f, node, () => this.ours, [["body", fn], true], [["there", its.yes], true]) }));
+  }
+  private guardsHere: readonly number[] | undefined;
+  private readonly guardsOfTheirs = new Map<ts.CallExpression, GuardOfTheirs>();
+  /** What a guard of theirs has said, by the test that stands for that (which any value passes, where nobody looks here). */
+  private readonly saidByGuard = new Map<Test, GuardOfTheirs & { truth: boolean }>();
+  private guardSays(c: ts.Expression, truth: boolean, one: (e: ts.Expression, test: Test, t: boolean) => Facts): Facts {
+    const its = ts.isCallExpression(c) ? this.guardsOfTheirs.get(c) : undefined;
+    if (!its?.type) return new Map();
+    let test = its.tests.get(truth);
+    if (!test) {
+      // (a place of its own, so that what two of them say is never taken for the same)
+      const q = this.place("", "value", c, undefined, 0);
+      this.writing(0, () => this.emit(["const", q, "bool", "true"], c));
+      its.tests.set(truth, test = ["there", q]);
+      this.saidByGuard.set(test, { ...its, truth });
+    }
+    return one(its.of, test, true);
+  }
+  private readonly ownSaid: (() => void)[] = [];
+  /** The classes of the program's whose method by that name, which nobody replaces, never answers so: no instance of one is what has. */
+  private neverComesOut(k: string, truth: Outcome, at: ts.Node): readonly number[] {
+    if (!this.linksKeep() || this.puttings.has(k) || this.putsElse) return [];
+    const its = this.classes.map((c, n) => {
+      const m = this.upFrom(n).flatMap((up) => this.classes[up]!.members.filter(([name]) => name === k))[0], by = m?.[1] === "method" && !c.library ? [...this.fnOf].find(([, fn]) => fn === m[2])?.[0] : undefined;
+      return by !== undefined && ts.isMethodDeclaration(by) && this.answersOf(by, [], truth, at) === undefined;
+    });
+    return its.flatMap((never, c) => (never && its.every((so, d) => so || !this.isBelow(d, c)) ? [c] : []));
+  }
+  /** What stands at `s` when a guard of theirs has answered: as the type says. What has come by another type is one of theirs of this one from here on. */
+  private asGuarded(d: number, s: number, { yes, no, type, truth, on, of, asserts }: GuardOfTheirs & { truth: boolean }, node: ts.Node): void {
+    const test = (of: number, t: Test, truth: boolean, to = this.temp(node)): number => { this.write(["assume", to, of, t, truth], node); return to; };
+    // (one that says so of what it is called on is that thing's: of theirs theirs, and of the module's own its class's)
+    if (on === undefined) test(s, ["there", no], true, d);
+    const v = on === undefined ? test(s, ["there", yes], true) : s, theirs = test(v, ["made", "typed"], true), typed = on === undefined ? theirs : test(theirs, ["unsaid", on], false), strange = test(test(v, ["made", "outside"], true), ["made", "typed"], false), own = test(v, ["made", "outside"], false);
+    const id = this.lowerType(type!), parts = type!.isUnion() ? type!.types : [type!], has = (f: ts.TypeFlags): boolean => parts.some((t) => (t.flags & f) !== 0);
+    test(typed, ["isa", id], truth, d);
+    if (truth) {
+      const other = test(typed, ["isa", id], false), one = this.temp(node), its = this.contract(id);
+      this.searched.turned.add(its);
+      if (this.isRemade(type!)) this.write(["copy", one, this.madeFor(type!, node).all], node); else this.write(["typed", one, its], node);
+      for (const q of on === undefined ? [other, strange] : [other]) test(one, ["there", q], true, d);
+    }
+    if (!truth || on !== undefined) this.write(["copy", d, strange], node);
+    if (on !== undefined) {
+      test(theirs, ["unsaid", on], true, d);
+      const left = this.temp(node), fn = this.fn, say = (): void => {
+        let q = own;
+        for (const c of this.neverComesOut(on, asserts ? undefined : truth, of)) { const but = this.temp(node); this.emit(["assume", but, q, ["inst", this.classPlace(c, node)], false], node); q = but; }
+        this.emit(["copy", left, q], node);
+      };
+      this.write(["copy", d, left], node);
+      if (this.allFound) this.write(["copy", left, own], node); else this.ownSaid.push(() => this.writing(fn, say));
+      return;
+    }
+    // (of the module's own what is there stays, but what the type leaves out. A string may be a `{ length: number }`, or have a brand)
+    const F = ts.TypeFlags, C = this.checker, leaves = parts.flatMap((t) => (t.isIntersection() ? t.types : [t])), any = has(F.Any | F.Unknown | F.Instantiable) || leaves.some((t) => t.flags & F.Instantiable);
+    const kinds = [["string", F.StringLike, C.getStringType()], ["number", F.NumberLike, C.getNumberType()], ["bigint", F.BigIntLike, C.getBigIntType()], ["boolean", F.BooleanLike, C.getBooleanType()], ["symbol", F.ESSymbolLike, C.getESSymbolType()], ["undefined", F.VoidLike, C.getUndefinedType()]] as const;
+    for (const [k, like, prim] of kinds) {
+      const whole = !any && C.isTypeAssignableTo(prim, type!), some = leaves.filter((t) => t.flags & like), those = test(own, ["typeof", k], true);
+      if (truth && !any && !whole && k === "string" && some.every((t) => t.isStringLiteral() && parts.includes(t))) for (const t of some) test(this.constant("str", (t as ts.StringLiteralType).value, node), ["there", those], true, d);
+      else if (truth ? any || whole || some.length : !whole) this.write(["copy", d, those], node);
+    }
+    const none = this.temp(node), object = test(own, ["typeof", "object"], true);
+    this.write(["null", none], node);
+    if (truth ? any || has(F.Null) : any || !has(F.Null)) test(object, ["same", none], true, d);
+    const things = parts.filter((t) => t.flags & (F.Object | F.NonPrimitive | F.Intersection));
+    if (!any && truth && !things.length) return;
+    // (what the type says it has it has, and what is not undefined there is not. A function may be one that something has been put on)
+    const names = !truth || any ? [] : things.map((t) => new Map(C.getPropertiesOfType(t).filter((p) => !(p.flags & ts.SymbolFlags.Optional) && !p.name.startsWith("__")).map((p) => [p.name, C.isTypeAssignableTo(C.getUndefinedType(), C.getTypeOfSymbolAtLocation(p, node))] as const)))
+      .reduce((a, b) => new Map([...a].flatMap(([k, may]) => (b.has(k) ? [[k, may || b.get(k)!] as const] : []))));
+    let left = this.temp(node);
+    test(object, ["same", none], false, left);
+    test(own, ["typeof", "function"], true, left);
+    for (const [k, may] of [...names].slice(0, 16)) left = may ? test(left, ["has", k], true) : test(left, ["prop", k, ["typeof", "undefined"]], false);
+    this.write(["copy", d, left], node);
   }
   /** The signature of the call, where that says more than the type of what is called. */
   private signedHere(e: Call, args: Args): ts.Signature | undefined {

@@ -2038,6 +2038,16 @@ When the certificate has been found, `mistaken` looks at what stands there. Wher
 (`Meant.claimants`), whatever its own type says; what `bind` makes of one is that one, if it hands on what it gets. `Array.isArray` says what it says, and all others of the library's nothing.
 Not asked: a guard whose type is a type parameter without a constraint (`v is T` for a `T | null`), and that something is no `T` where `x is T` says no of an `unknown`.
 
+**What a guard of theirs says** (2026-12-30, `asksTheirs`, `asGuarded`). The other way round, a function of a caller's or of a package that is not read, whose type says `x is T`,
+`this is T`, `asserts x is T` or `asserts x`, is believed: it is right where it says yes and where it says no, and changes nothing while it looks. The report says so of those that are
+asked, by their names. Without that nothing was known behind `if (isErr(r))`, and what came of it was open wherever it went. What stands there is, as the type says: a thing of theirs that has come by another
+type is one of this type from here on; what has come as `unknown` too; of the module's own strings, objects and functions those are left that can be of the type, by its kind and by the names that it has.
+It is believed as far as it is one of theirs that is asked. Where the module's own function may be called there (`is ?? mine`), or something that nobody knows, all goes through; and one of the module's own that
+callers have got, and hand over as theirs, changes what it changes (`ownGuards`): the promise is about what they write, and they cannot see that of ours.
+`r.isErr()` says so of `r` itself. Of a thing of theirs its type is believed. For one of the module's own the class's method is looked into (`neverComesOut`): one that always says no
+(`isErr() { return false; }`) is asked of no instance that is an `Err`, whatever the type says, as long as nobody puts anything else under the name, or gives an instance another prototype, and no class below has another method.
+A list that the module has made is told apart by none of these: that it is a `string[]` a guard may say of a `number[]` of the module's as well, as far as can be seen here, which is open then.
+
 **What `instanceof` says of theirs** (2026-12-28, `asOneOf` in `src/lower.ts`). `if (s instanceof Circle) return s.r` for an `s: Shape` of theirs
 was open: the thing stayed a Shape, for the rules know what it came as and nothing else. Now what is found to be an instance, and came as
 something else than the class says (the test `isa` in the rules), is one of theirs of the class's type from there on. It is one object by

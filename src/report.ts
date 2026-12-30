@@ -19,7 +19,9 @@ function title(r: Result, g: GoalResult): string {
 const KEPT = "  as long as whoever calls it keeps to its types, puts nothing in place of a method and calls none on anything else, leaves no\n  hole in an array, takes nothing out of an array or a dictionary that it has got from here, makes no tuple shorter nor a list that\n  is being gone through, hands over no function, no array and nothing of the library's where its type tells of none, and hands\n  over or gives back no object under two of them, nor one that changes or calls back when it is read, gone through, made a text\n  or stored into, or that inherits what its type says it has (a copy would not have that)";
 const either = (ks: readonly string[]): string => (ks.length > 6 ? [...ks.slice(0, 5).map((k) => `\`${k}\``), "another name"] : ks.map((k) => `\`${k}\``)).join(", ").replace(/, ([^,]*)$/, " or $1");
 const LEFT = ";\n  they only look into what they get as `unknown` or `any`, and hand it back, catch what is\n  thrown to them, and change nothing that every program has.\n  Something open may give them what its type does not allow, and they may hand that on: the rest holds until then";
-const kept = (l: Result["lowered"]): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + (l.plain.length ? `,\n  nor for one of these one that is not the library's own, or that has more than its type tells of: ${l.plain.map((k) => `\`${k}\``).join(", ")}` : "") + (l.searched.names.size ? `,\n  nor hands over, gives back or throws as \`unknown\` or \`any\`, by itself or in something else, where\n  ${either([...l.searched.names])} is looked for, something that is changed afterwards or that has one of the module's own things in it` : "") + (l.searched.lists.size ? `,\n  nor, where \`every\` is asked of a list, one that is changed afterwards or that has one of the module's own things in it` : "") + (l.parting.length ? `,\n  nor as one type of a union something with a name that only another of them has: ${l.parting.map((k) => `\`${k}\``).join(", ")}` : "") + (l.instanceOnly.length ? `,\n  nor uses of one of these, where \`instanceof\` alone says that it is one, what has to do with its type parameters: ${l.instanceOnly.map((k) => `\`${k}\``).join(", ")}` : "") + (l.halves ? ",\n  and stores nothing into a thing of one type of a union that only another of them allows" : "") + (l.elsewhere.length ? `;\n  and what it has from elsewhere is what is declared of that, and keeps to its types as they do: ${l.elsewhere.map((k) => `\`${k}\``).join(", ")}` : "") + LEFT;
+/** The guards of callers that are asked, as the certificate has it. */
+const guards = (r: Result): string[] => [...new Set(r.lowered.guards.flatMap(({ name, at }) => (r.proof.at(at).length ? [name] : [])))].sort();
+const kept = (r: Result, l = r.lowered): string => KEPT + (l.unnamed.length ? `,\n  nor one with a method ${l.unnamed.map((k) => `\`${[...SYMBOLS].find(([, at]) => at === k)?.[0].replace(/.+/, "[Symbol.$&]") ?? k}\``).join(" or ")} that its type does not name` : "") + (l.plain.length ? `,\n  nor for one of these one that is not the library's own, or that has more than its type tells of: ${l.plain.map((k) => `\`${k}\``).join(", ")}` : "") + (l.searched.names.size ? `,\n  nor hands over, gives back or throws as \`unknown\` or \`any\`, by itself or in something else, where\n  ${either([...l.searched.names])} is looked for, something that is changed afterwards or that has one of the module's own things in it` : "") + (l.searched.lists.size ? `,\n  nor, where \`every\` is asked of a list, one that is changed afterwards or that has one of the module's own things in it` : "") + (l.parting.length ? `,\n  nor as one type of a union something with a name that only another of them has: ${l.parting.map((k) => `\`${k}\``).join(", ")}` : "") + (l.instanceOnly.length ? `,\n  nor uses of one of these, where \`instanceof\` alone says that it is one, what has to do with its type parameters: ${l.instanceOnly.map((k) => `\`${k}\``).join(", ")}` : "") + (l.halves ? ",\n  and stores nothing into a thing of one type of a union that only another of them allows" : "") + (l.elsewhere.length ? `;\n  and what it has from elsewhere is what is declared of that, and keeps to its types as they do: ${l.elsewhere.map((k) => `\`${k}\``).join(", ")}` : "") + (guards(r).length ? `;\n  and what they say of something that they are asked about is so, and they change nothing while they look: ${guards(r).map((k) => `\`${k}\``).join(", ")}` : "") + LEFT;
 /** What a goal asks for. */
 export const asked = (r: Result, goal: number): string => formatTy(r.lowered.program, goal, r.lowered.typeNames, r.lowered.copies);
 
@@ -96,7 +98,7 @@ export function report(name: string, r: Result): string {
   }
   if (r.lowered.stops.size) out.push("", "  the rest is so until something of another kind than its type says stands at one of these places: what comes of that is not told (--first)");
   if (r.lowered.onlyClasses) out.push("", "  only of classes, and undefined and null go through as any of them");
-  if (r.lowered.promised) out.push("", kept(r.lowered));
+  if (r.lowered.promised) out.push("", kept(r));
   return named(r, out.join("\n"));
 }
 
@@ -132,7 +134,7 @@ export function premisesReport(name: string, r: Result, all: readonly Premise[])
   }
   if (holds.length) out.push("", `  only with what the types say: ${list(holds)}`);
   if (never.length) out.push("", `  never called: ${list(never)}`);
-  if (r.lowered.promised) out.push("", kept(r.lowered));
+  if (r.lowered.promised) out.push("", kept(r));
   return named(r, out.join("\n"));
 }
 /** The functions of a program, each with the places from which it can be called. */
@@ -143,7 +145,7 @@ export function callsReport(name: string, r: Result, { functions: all, unknown }
   for (const c of all) if (!never.includes(c)) out.push("", `  \`${c.name}\` ${position(c.named)}`, ...c.calls.map((x) => `      ${position(x.at)}  ${as(x)}`), ...(c.outside ? ["      and code from outside may call it"] : []));
   if (never.length) out.push("", `  never called: ${never.map((c) => `\`${c.name}\` ${position(c.named)}`).join(", ")}`);
   if (unknown.length) out.push("", "  something is called of which nothing is known, whatever else is:", ...unknown.map((x) => `      ${position(x.at)}  ${as(x)}`));
-  if (r.lowered.promised) out.push("", kept(r.lowered));
+  if (r.lowered.promised) out.push("", kept(r));
   return named(r, out.join("\n"));
 }
 const HOW: Record<Exclude<Reached["how"], "library">, string> = { call: "called", new: "called by `new`", super: "called by `super`", get: "read", set: "stored in" };
