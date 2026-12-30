@@ -9,7 +9,7 @@ import ts from "typescript";
 import { checkSource, load } from "../src/check.ts";
 
 /** How many of the harmless ones are proved, and with how many of the others Node finds the list shorter. */
-const PROVED = 96, SHORT = 413;
+const PROVED = 97, SHORT = 413;
 
 const [ways = [], cuts = []] = readFileSync(new URL("brought.txt", import.meta.url), "utf8").trimEnd().split("\n\n").map((part) => part.split("\n"));
 const loop = (asks: string): string => `function go(xs: string[]): string { let r = ""; for (let i = 0; i < xs.length; i++) { if (${asks}) { const a: string = xs[i]; r += a; } if (r.length > 30) break; } return r; } go(made); export {};`;

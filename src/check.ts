@@ -314,7 +314,7 @@ export function mistaken({ program: p, meets, puts, equips, owns, proxies, exten
     if (others.length) claimants.set(at, new Set([...claimants.get(at) ?? [], ...taken, ...others]));
   }
   // (and whether it is that one that stands where a function was found by its name. Where nothing does the call throws)
-  const strange = new Set([...others, ...standing.flatMap(({ at, of, fn }) => { const all = proof.at(of).filter(({ value: v }) => v[0] !== "undef"); return proof.runs(fn) && (!all.length || all.some(({ value: v }) => v[0] !== "fn" || writtenAt.get(v[1]) !== at)) ? [at] : []; })]);
+  const strange = new Set([...others, ...standing.flatMap(({ at, of, fn }) => { const all = proof.at(of).filter(({ value: v }) => v[0] !== "undef"); return proof.runs(fn) && all.some(({ value: v }) => v[0] !== "fn" || writtenAt.get(v[1]) !== at) ? [at] : []; })]);
   return !addressed && !claimants.size && strange.size === others.size && again.size === retold.size && touches === touched && told === heard && named === marked && now.meets === meets && now.puts === puts && now.equips === equips && now.owns === owns && indexedCls === protoIndexed && adding.size === adds.size && stray === strays && !more && all.size === common.size ? undefined : { ...now, protoIndexed: indexedCls, adds: adding, strays: stray, heard: told, marked: named, touched: touches, retold: again, others: strange, claimants: new Map([...claiming.map(({ at, all: taken }) => [at, taken] as const), ...claimants]), addresses: addresses || addressed, unfollowed: !follows, bases: found, common: all };
 }
 /** Does an instance of the class have nothing itself but what the program gives it? */

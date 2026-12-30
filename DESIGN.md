@@ -1123,6 +1123,8 @@ that holds, on the prototypes of both and on their classes) found two more in it
 
 - **`%o` shows a class with its `prototype`, and that with its `constructor`**, and asks both what it asks of everything. (Later the
   same grammar found that it does so where an object inherits from the class itself: it shows what stands on that with the object.)
+- **A promise that has been rejected is shown with why** (2026-12-30). What was thrown was not among what is printed with it, so a
+  `[Symbol.hasInstance]` or `[inspect.custom]` that Node asks there was wrongly said never to run.
 - **An object is shown with the first class on the way up whose name is not ""**, one that an accessor called `constructor` hides
   included, and what that class gives for its name becomes a text. The rules asked the class that the object itself finds.
 
@@ -1888,6 +1890,8 @@ called on `o` alone was wrongly said never to run. Now what is `private` is read
 the class by its type (`privateBy`), as it was for a `#name` of an instance before; for a `static #name` of the class, handed over as `typeof T`, it was not either (`classGiven`). What the module puts or deletes under a name that callers do not write is put or deleted on its own things of
 that type too (`alike` in `emitLibraryEntry`), and so is what it does to a list, a pair or a dictionary that is `readonly` for them, once a cast or a parameter of another type has made it
 one that can be written to: TypeScript lets `{ readonly x: A }` pass for `{ x: A }`. What they hand over by one type they hand over by no other, as the report says (`losing`).
+A type without a name that is written out twice, once where the module gives something and once where it takes something, is one type (`sameWritten`): `{ readonly [k: string]: A }`
+in two places had been two, and what the module put there through the second was wrongly said not to be in what it had given by the first.
 
 **A list is no dictionary to callers** (2026-12-30). `J[] | { [k: string]: J }` is what most write for JSON. What stood behind it was gone through as a list and read under every text
 as a dictionary, whatever it was: a list of theirs has `map` under some text, so a function of the library's came back in with the next call, and `Array.isArray(j) ? j[i] ?? null : null`
@@ -2300,7 +2304,8 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
     function, or undefined, where the call throws, the module is lowered again without taking this name for a guard (`Meant.others`).
   - The same is asked for a method that is called between a test and a read. In `--library` any call of a method ended what had been found of `this.x` as soon as
     something in the module came from callers, `this.skipSpaces()` in a parser included: what they hand over as an instance may be one of a class below. But only what is
-    of their making may be that (`linksKeep`), and a method that is `private` has no other below it in a program without errors in its types.
+    of their making may be that (`linksKeep`), and a method that is `private` has no other below it in a program without errors in its types. So one that is called on what
+    they hand over by the type of the class (`o.nop()`, `this.next.nop()`) is followed as well (`privately`), and only what is there by another type may run anything.
 - **`Map`/`Set` stored-`undefined` cause tracing and guarded accessor summaries (`slotOrigin`, `guardedBy`).**
   - In `src/prove.ts`, `slotOrigin()` restores the origin edge when `assume d, undef, [there, there], true` replays a stored `undefined`
     recorded in a library slot's `" is undefined"` sentinel (`slot()` in `src/library.ts`), pointing it back to the slot's field holder so

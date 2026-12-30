@@ -446,6 +446,13 @@ function unwrapped(o: Out, v: number, stand: number | undefined): number {
 function allWithin(o: Out, all: number, stand: number | undefined): void {
   const x = stand === undefined ? all : o.temp();
   o.emit(["values", x, all]);
+  // (a promise that has been rejected is shown with why)
+  if (o.names(PROMISE)) {
+    const p = o.temp(), why = o.temp();
+    o.emit(["assume", p, all, ["inst", o.classOf(PROMISE)], true]);
+    o.emit(["catch", why]);
+    o.emit(["copy", x, where(o, why, p)]);
+  }
   if (x !== all) o.emit(["copy", all, unwrapped(o, x, stand)]);
 }
 /** What Node shows may say itself how: a function that it has under `inspect.custom` is called for it, with how deep that may go,

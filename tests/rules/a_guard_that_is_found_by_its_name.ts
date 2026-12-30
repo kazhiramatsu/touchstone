@@ -1,4 +1,4 @@
-// open: 14:43, 14:72, 25:14, 25:20, 25:59, 28:14, 28:20, 28:59, 30:14, 30:23, 30:65, 31:73, 31:121, 33:14, 33:22, 33:46, 35:14, 35:23, 35:65, 39:14, 39:21, 39:75, 41:31, 41:78, 42:14, 42:21, 42:45
+// open: 14:43, 14:72, 25:14, 25:20, 25:59, 28:14, 28:20, 28:59, 30:14, 30:23, 30:65, 31:73, 31:121, 33:14, 33:22, 33:46, 35:14, 35:23, 35:65, 37:7, 39:14, 39:21, 39:52, 39:75, 41:31, 41:78, 42:14, 42:21, 42:45
 // as a library
 // What a guard has asked is known where it is a method, or what a namespace exports, too: as long as nothing else comes to stand there.
 export class Held { constructor(readonly s: number) { } static is(e: unknown): e is Held { return e instanceof Held; } }
@@ -34,8 +34,8 @@ export const below = (e: unknown): number => new Below().get(e);
 const Within = { held(e: unknown): e is Held { return Put.held(e); } };
 export const within = (e: unknown): number => (Within.held(e) ? e.s : 0);
 // (nobody was asked, and what `this` is there is not what it is here)
-const Gone: { held?: (e: unknown) => e is Held } = { held: (e: unknown): e is Held => e instanceof Held };
-export const go = (): void => { delete Gone.held; };
+const Gone = { held: (e: unknown): e is Held => e instanceof Held };
+export const go = (): void => { delete (Gone as any).held; };
 export const text = (e: Held | string): string => (Gone.held?.(e) ? "" : (e as string));
 const Self = { k: "a", held(e: unknown): e is Held { return this.k === "a" && e instanceof Held; } };
 class Other { k: unknown = 1; f(e: unknown): string { return Self.held(e) ? (this.k as string) : ""; } }
