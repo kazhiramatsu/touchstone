@@ -186,7 +186,9 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "what a run shows that a certificate leaves out"() {
     const told = (text: string, says: (v: AVal) => AVal[]): string[] => {
       const { program, source } = load("parts.ts", text), r = checkSource(program, source), seen = record(r), at = (q: number): Held[] => r.proof.at(q).flatMap((h) => says(h.value).map((value) => ({ ...h, value })));
-      return [...same("as it is", [r.status, compare(r, seen)], ["proved", []]), ...compare({ ...r, proof: { ...r.proof, at } }, seen).map((m) => `${m.where} was ${m.seen}`)];
+      // (the comparison looks a value up by its number in the certificate, also those that a list holds)
+      const cert = { ...r.proof.cert, vals: r.proof.cert.vals.map((v) => says(v)[0] ?? v) };
+      return [...same("as it is", [r.status, compare(r, seen)], ["proved", []]), ...compare({ ...r, proof: { ...r.proof, at, cert } }, seen).map((m) => `${m.where} was ${m.seen}`)];
     };
     // (what the library has once for all of a program is not just something from outside: what is put there others find. And a function of
     //  the library's that is known may have been given something as one from outside)
@@ -194,7 +196,7 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
     const shared = told(`const numbers: any = Uint8Array;\nvoid [${own.join(", ")}];\n`, (v) => [v[0] === "shared" ? ["outside"] : v]);
     const known = ["Map.prototype.get", "Object.keys", "Object.assign", "parseInt"], put = told(`const xs: any = [1]; xs.pop.held = 1;\nvoid [${known.join(", ")}];\n`, (v) => (v[0] === "outside" ? [] : [v]));
     const without = (all: string[], seen: string[], was: string): string[] => all.filter((e) => !seen.some((m) => m.startsWith(`\`${e}\` was ${was}`)));
-    return [...same("the library's own", without(own, shared, "one of the library's own things"), []), ...same("known functions", without(known, put, "the function "), []), ...same("in all", [shared.length, put.length], [14, 5])];
+    return [...same("the library's own", without(own, shared, "one of the library's own things"), []), ...same("known functions", without(known, put, "the function "), []), ...same("in all", [shared.length, put.length], [23, 5])];
   },
   "the program that records"() {
     const { source, made } = lowered(`class A { a: any = { x: [1] }; "m n"(x: any): any { x.push(1); return x.slice(); } }\nconst f = (y: any): any => [y];\nf(new A()["m n"]([2]));\n`);
