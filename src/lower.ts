@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ranges, span, type Host, type Known, type List } from "./ranges.ts";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, UNSAID, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, ANY_NAME, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty, putsOn } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, UNSAID, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, ANY_NAME, NUMBERED, RETURNS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty, putsOn } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, NOT_YET, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
@@ -1551,20 +1551,11 @@ class Lowering {
     this.refuseTheRest();
     // (what is an instance of the library's, now that all of its classes are there: an array of numbers and what comes from
     //  outside are the library's too)
-    // (where the program gives something another prototype, all that has got one may be an instance of any class. So each class of the
-    //  library's has a mark for its instances, which nothing else finds)
-    const mark = this.relinks && this.theirs.length && this.libraryIds.size ? this.place("", "value", this.file, undefined, 0) : undefined;
-    if (mark !== undefined) this.writing(0, () => {
-      this.emit(["const", mark, "sym", THEIRS], this.file);
-      for (const c of this.libraryIds.values()) { const home = this.temp(this.file); this.emit(["home", home, c], this.file); this.emit(["preset", home, THEIRS, mark], this.file); }
-    });
     for (const { fn, node, v, d } of this.theirs) this.writing(fn, () => {
       let thing = v;
       // (what is made as an object is none, whatever it inherits from)
       if (this.relinks) this.emit(["assume", thing = this.temp(node), v, ["made", "literal"], false], node);
-      const its = mark === undefined ? d : this.temp(node);
-      for (const c of this.libraryIds.values()) this.emit(["assume", its, thing, ["inst", this.classPlace(c, node)], true], node);
-      if (mark !== undefined) this.emit(["assume", d, its, ["tag", THEIRS, mark], true], node);
+      for (const c of this.libraryIds.values()) this.emit(["assume", d, thing, ["inst", this.classPlace(c, node)], true], node);
       for (const m of ["numbers", "outside"] as const) this.emit(["assume", d, v, ["made", m], true], node);
     });
     const hint = this.symbols.has(TO_PRIMITIVE) ? [this.place("", "value", this.file, undefined, 0)] : [];

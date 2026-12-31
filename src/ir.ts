@@ -301,8 +301,6 @@ export const ANEW_THERE = "\ue001anew there";
 /** What a proxy stands for, and whom it asks (src/proxies.ts). */
 export const BEHIND = "\ue001behind";
 export const ASKS = "\ue001asks";
-/** What the instances of the library's classes find, and nothing else. */
-export const THEIRS = "\ue001theirs";
 /** The library's symbols that are names here, by how the library calls them. */
 export const SYMBOLS: ReadonlyMap<string, string> = new Map([["iterator", ITERATOR], ["asyncIterator", ASYNC_ITERATOR], ["toPrimitive", TO_PRIMITIVE], ["toStringTag", TO_STRING_TAG], ["hasInstance", HAS_INSTANCE], ["isConcatSpreadable", SPREADABLE], ["dispose", DISPOSE], ["asyncDispose", ASYNC_DISPOSE]]);
 /** Where a certificate keeps what has been stored on an object under a number that nobody knows, and its accessors under such
