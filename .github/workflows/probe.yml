@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# What the numbers that are not there cost tsc-ts, source by source
+# What the numbers that are not there cost tsc-ts, with slots of their own
 name: probe
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        skip: [none, off, fields, unset, "fields,unset", "closures,calls,globals", "fields,unset,closures,calls,globals"]
+        skip: [none, class]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
