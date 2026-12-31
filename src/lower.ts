@@ -375,8 +375,8 @@ interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly t
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
 interface Bounded { fn: number; at: ts.Expression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
- *  something: it stores behind the end, or deletes (where the index, or the new length, stands `by`), or makes the list `shorter`. */
-interface Left { fn: number; node: ts.Node; o: number; by?: number; shorter?: true }
+ *  something: it stores behind the end (or `behind` so many), or deletes (where the index, or the new length, stands `by`), or makes the list `shorter`. */
+interface Left { fn: number; node: ts.Node; o: number; by?: number; shorter?: true; behind?: number }
 /** A bounds-checked `arr[idx] = val` write to verify for intervening length/property mutations in `settle()`. */
 interface BoundedWrite { fn: number; at: ts.Node; target: ts.ElementAccessExpression; of: number; idx: number; val: number; bound: Bound }
 /** A bounds-checked `arr.length = val` truncation to verify for intervening length/property mutations in `settle()`. */
@@ -2031,6 +2031,16 @@ class Lowering {
       }
       const args = this.checker.isTupleType(t) || this.checker.isArrayType(t) || this.isLibrarys(t.getSymbol()) ? this.typeArgumentsOf(t) : [], name = t.getSymbol()?.name ?? "";
       const text = (node === this.file ? this.checker.typeToString(t) : this.textOf(ts.getNameOfDeclaration(node as ts.Declaration) ?? node)).slice(0, 60);
+      // (a list of the program's own may have holes: where it goes to them by a type whose elements are never undefined, they find that there.
+      //  What stands under a type parameter's names is not asked: a store of their own by such a name leaves a hole here as well, though they leave none)
+      const tuple = this.checker.isTupleType(t) ? (t as ts.TupleTypeReference).target : undefined;
+      const inside = tuple ? args.filter((_, i) => ((tuple.elementFlags[i] ?? 0) & ts.ElementFlags.Variable) !== 0) : [this.underNames(t) ? undefined : this.checker.getIndexTypeOfType(t, ts.IndexKind.Number)];
+      for (const its of inside) {
+        const v = d(), goal = its && this.goalOf(its);
+        if (goal === undefined) continue;
+        this.emit(["elem", v, only(q, ["sparse"])], node);
+        this.emit(["assume", asked(`${text}: [...]`, node, goal), v, ["typeof", "undefined"], true], node);
+      }
       /** What the program has put on a thing of the library's, or a class of its own below the library's has, stands before what the library has there: on
        *  one of its own (`its`), and on one of theirs (`kept`). Of an interface (`made`) no more is asked than that it is one, and an array of numbers has
        *  been asked for whole. */
@@ -2625,9 +2635,14 @@ class Lowering {
   /** Notes what may leave a hole in a list of theirs, or make it shorter. The length of such a list stays a number whatever number is stored
    *  there: that it is another is told by what is `Left`. */
   private leaving(i: Instr, node: ts.Node): Instr {
-    const left = (o: number, by?: number, shorter?: true): void => { this.lefts.push({ fn: this.fn, node, o, ...(by !== undefined ? { by } : {}), ...(shorter ? { shorter } : {}) }); };
+    const left = (o: number, by?: number, shorter?: true, behind?: number): void => { this.lefts.push({ fn: this.fn, node, o, ...(by !== undefined ? { by } : {}), ...(shorter ? { shorter } : {}), ...(behind ? { behind } : {}) }); };
     switch (i[0]) {
-      case "setIndex": if (!i[4]) left(i[1], i[2]); return i;
+      // (nor does one behind as many as a list of the type always has: `t[1] = v` of a `[string, string?]`)
+      case "setIndex": {
+        const k = ts.isElementAccessExpression(node) ? this.parseConstNonNegInt(node.argumentExpression) : undefined;
+        if (!i[4]) left(i[1], i[2], undefined, k !== undefined && k <= 32 ? k : undefined);
+        return i;
+      }
       case "defineIndex": left(i[1], i[2]); return i;
       case "define": if (namesElement(i[2]) && i[2] !== "0") left(i[1]); return i;
       case "delete": if (i[2] === null || namesElement(i[2])) left(i[1]); return i;
@@ -2644,8 +2659,8 @@ class Lowering {
       default: return i;
     }
   }
-  /** The type of any list, or of any that has a first one by its type. */
-  private anyList(tuple: boolean): number { return this.internTy(tuple ? ["tuple", [0], 0] : ["arr", 0], tuple ? "[any, ...any[]]" : "any[]"); }
+  /** The type of any list, or of any that has a first one by its type, or as many. */
+  private anyList(tuple: boolean, least = 1): number { return this.internTy(tuple ? ["tuple", Array<number>(least).fill(0), 0] : ["arr", 0], tuple ? `[${"any, ".repeat(least)}...any[]]` : "any[]"); }
   /** Those of what stands there that are lists of whoever calls the module, as their type says, and all the others. (Of something that only has
    *  numbered things by its type nobody knows whether it is a list: it is with the others.) */
   private byWhose(q: number, node: ts.Node): { theirs: number; rest: number } {
@@ -2656,7 +2671,7 @@ class Lowering {
   }
   /** Asks where nothing may have been left (`Left`) whether that is what the type says of what is in the list, and leaves it there. */
   private leave(): void {
-    for (const { fn, node, o, by, shorter } of this.lefts.splice(0)) this.writing(fn, () => {
+    for (const { fn, node, o, by, shorter, behind } of this.lefts.splice(0)) this.writing(fn, () => {
       const hit = this.temp(node), left = this.place(this.textOf(node), "left", node, this.goalOf(this.inThere(node)));
       this.places[left]!.quiet = true;
       // (a list may become shorter. A tuple has as many as its type says)
@@ -2665,7 +2680,8 @@ class Lowering {
       if (!shorter || by !== undefined) {
         const lists = this.temp(node);
         this.emit(["assume", lists, o, ["isa", this.anyList(false)], true], node);
-        if (by === undefined) this.emit(["copy", hit, lists], node);
+        if (behind !== undefined) this.emit(["assume", hit, lists, ["isa", this.anyList(true, behind)], false], node);
+        else if (by === undefined) this.emit(["copy", hit, lists], node);
         else {
           const some = this.temp(node);
           this.emit(["assume", some, by, ["same", this.constant("num", "0", node)], false], node);

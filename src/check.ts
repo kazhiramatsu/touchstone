@@ -114,7 +114,8 @@ function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOp
   return { program, source };
 }
 
-export interface Step { what: string; node: ts.Node }
+/** (`through`: it is made of a hole, by whoever goes through the lists in this place.) */
+export interface Step { what: string; node: ts.Node; through?: number }
 
 /** A value that a goal does not let through, and how it gets there. */
 export interface Stray { value: AVal; name: string; route: Step[]; against?: string }
@@ -625,7 +626,11 @@ export function route(l: Lowered, proof: Proof, v: number, origin: Origin, node:
     if (!l.library.has(o.f) && !ts.isSourceFile(l.at[o.f]![o.n]!)) node = l.at[o.f]![o.n]!;
     if (asked) { node = asked; asked = undefined; }
     if (is && "all" in is) { asked = node; continue; }
-    if (o.from === 0) step("made", node);
+    if (o.from === 0) {
+      step("made", node);
+      const i = l.program.fns[o.f]!.code[o.n]!;
+      if (proof.cert.vals[v]![0] === "undef" && (i[0] === "elem" || i[0] === "spread")) steps.at(-1)!.through = i[2];
+    }
     else if (!is) continue;
     else if ("by" in is) step(is.by === "throw" ? "caught" : is.by === "prototype" ? "inherited from" : "an accessor", node);
     else if ("place" in is) { const q = l.places[is.place]!; if (q.kind !== "value") step(q.kind === "claim" ? `claimed by \`${q.name}\`` : q.kind === "given" ? `given by \`${q.name}\`` : q.kind === "nonnull" ? `asserted by \`${q.name}\`` : q.kind === "result" ? "returned" : q.kind === "receiver" ? `the object of \`${q.name}\`` : `\`${q.name}\``, q.node); }

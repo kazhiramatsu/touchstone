@@ -1886,6 +1886,12 @@ followed as before, and has it from then on. The place that is stored into has t
 module's own classes tells only of the instances that are made here, so with `--library` both are asked at the store. Where the type has undefined itself nothing is told, and
 the hole is there for whoever goes through the list. Another wrong value (`o.name = 5 as any`) still goes into everything of theirs by that type. `passed` takes the whole
 assignment for what is stored into: until then the report said of `o.name = s!` that the form is kept.
+**A hole in a list that callers get is told** (2026-12-31). `const xs = ["a"]; xs[n] = "b"; return xs;` wrongly counted as a `string[]` for whoever called it: no element in
+it is anything else, but whoever goes through it finds undefined, and hands that on as a text. The module's own loops had been told of such a hole, and callers not, so everything
+behind a function that takes a `string[]` was wrongly "proved" too. Now a list of the module's own that may have a hole is asked for undefined where callers get it by a type whose elements are never that
+("what comes of `f: [...]`"). In a `T[]` nobody asks, as nobody asks of an `any` that is put there. A store at a place that a tuple of theirs always has, or right
+behind those, leaves none (`behind` in `Left`: until then `t[1] = v` was open for a `[string, string]`). The report names the store that has left the hole (`Step.through`, `holesOf`),
+where it said until then that the form is kept.
 **The form in which types can be believed** (2026-12-30, `src/form.ts`). What may be done to a library, by its own text or by its callers, has no end, and
 to follow all of it was a race: of 44 kinds of wrong answers that `--library` gave between two versions of `main`, 20 began with the module itself doing what no type can
 survive, and 6 with callers who do. So the question is put in another order. First: does the module keep to a form in which types can be believed, and where does it not?

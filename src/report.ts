@@ -52,7 +52,15 @@ function alone(r: Result): { name: string; at: ts.Node }[] {
 }
 /** Where a library breaks the form, and which open goals come from there: a goal with none of them may be one that TypeScript lets through by itself, or one that cannot be shown here. */
 export function formOf(r: Result): { all: readonly Broken[]; behind: ReadonlyMap<GoalResult, readonly Broken[]>; harm: ReadonlySet<Broken> } {
-  const all = r.lowered.form, behind = new Map(r.goals.filter((g) => g.verdict === "open").map((g) => [g, passed(all, [g.place.node, ...g.strays.flatMap((s) => s.route.map((x) => x.node))])]));
+  const { form: all, program, at } = r.lowered;
+  /** Where something is done that leaves holes in these lists. (In a copy they are from the first one, which nobody has followed: any that has left one, then.) */
+  let left: { node: ts.Node; lists: ReadonlySet<number> }[] | undefined;
+  const holesOf = (q: number): ts.Node[] => {
+    left ??= program.fns.flatMap(({ code }, f) => code.flatMap((i, n) => (i[0] === "setIndex" && !i[4] || i[0] === "delete" || i[0] === "set" && i[2] === "length" ? [{ node: at[f]![n]!, lists: new Set(r.proof.at(i[1]).map(({ id }) => id)) }] : [])));
+    const those = r.proof.at(q).map(({ id }) => id), by = left.filter(({ lists }) => those.some((v) => lists.has(v)));
+    return passed(all, by.map(({ node }) => node)).length ? by.map(({ node }) => node) : all.flatMap(({ kind, node }) => (kind === "hole" || kind === "delete" ? [node] : []));
+  };
+  const behind = new Map(r.goals.filter((g) => g.verdict === "open").map((g) => [g, passed(all, [g.place.node, ...g.strays.flatMap((s) => s.route.flatMap((x) => [x.node, ...(x.through === undefined || !all.length ? [] : holesOf(x.through))]))])]));
   return { all, behind, harm: new Set([...behind.values()].flat()) };
 }
 const quoted = ({ node }: Broken): string => { const text = node.getText().replace(/\s+/g, " "); return `\`${text.length > 60 ? `${text.slice(0, 57)}...` : text}\``; };

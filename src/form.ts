@@ -88,7 +88,8 @@ export function broken(checker: ts.TypeChecker, file: ts.SourceFile, checked: bo
       if (to.name.text === "prototype" || to.name.text === "__proto__" || ts.isPropertyAccessExpression(bare(to.expression)) && (bare(to.expression) as ts.PropertyAccessExpression).name.text === "prototype") add(n, "prototype");
     } else if (ts.isElementAccessExpression(to)) {
       const on = checker.getTypeAtLocation(bare(to.expression)), by = to.argumentExpression;
-      if (checker.isArrayType(on)) add(n, "hole");
+      // (a tuple has what stands at its first places, whoever stores there)
+      if (checker.isArrayType(on) || checker.isTupleType(on) && !(ts.isNumericLiteral(by) && Number(by.text) <= (on as ts.TupleTypeReference).target.fixedLength)) add(n, "hole");
       else if (ts.isStringLiteralLike(by) && isMethod(checker.getPropertyOfType(on, by.text))) add(n, "replaced");
     }
   };
