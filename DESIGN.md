@@ -2535,6 +2535,9 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   to a class (literals, `Object.defineProperty`, computed accessor names, dynamic bases, prototype relinking).
 - **Syntactic non-falling control flow (`exits`) and exhaustive constant `switch` fallthrough (`emitFallthrough`).** Functions whose
   body syntactically cannot fall off the end — `switch` with `default` where every clause exits, `for (;;)` / `while (true)` without
+   - A list of numbers is none of texts, unless there is nothing in it, and then nothing can be taken out (2026-12-31, `areApart` and `mayBeOf`). So a module that has a `names.pop()` on a
+     caller's `string[]` leaves alone what goes through a `number[]` or a `Date[]` of theirs, and what it gives them as one. Two types are apart where they are of different kinds (text, number, ...),
+     or where the one is of an object that needs something no text has (a text is a `{ length: number }` too). Of two types of objects nothing is said: one object may be of both. Nor of a type parameter.
   reachable `break`, `try`/`catch`/`finally` where all paths exit, or labeled blocks — omit the implicit `return undefined` at function
   end without consulting TypeScript's `never` type. When a function can only fall off the end through `switch` statement(s) with no
   `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the

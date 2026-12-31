@@ -739,6 +739,8 @@ const asksFirst = (n: ts.Node): boolean => ts.isBinaryExpression(n) && [K.Questi
 /** The name under which the effects tell that a variable has been assigned: no property has one like it. */
 /** Where the program puts something into a list, leaves a hole in one, and makes one shorter (`takings`), and
  *  where it puts something anywhere under any name, or deletes something. */
+/** The kinds of what a type can say. */
+const ONE_KIND: readonly number[] = [ts.TypeFlags.StringLike, ts.TypeFlags.NumberLike, ts.TypeFlags.BigIntLike, ts.TypeFlags.BooleanLike, ts.TypeFlags.ESSymbolLike, ts.TypeFlags.Undefined | ts.TypeFlags.Void, ts.TypeFlags.Null, ts.TypeFlags.Object];
 const FILLED = "\ue001filled", HOLED = "\ue001holed", CUT = "\ue001cut", PUT = "\ue001put", LOST = "\ue001lost";
 const keptName = (q: number): string => `\ue001${q}`;
 /** The name of a part of an `ArrRef` that is the element of a list which a variable says: by the place of the variable. */
@@ -2156,7 +2158,7 @@ class Lowering {
         //  leave no hole, is taken for granted: `KEPT`. But what they hand on to the program may be made shorter there, by whatever type it says)
         if (name === "Array") {
           this.emit(["putElem", stores, theirs(args[0]!, node)], node);
-          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", from])], node);
+          for (const from of this.theirsDoneTo(CUT, node)) this.emit(["shrink", only(stores, ["there", this.mayBeOf(from, args[0]!, node)])], node);
         }
         else alikeIn((from, to) => { const v = d(); this.emit(["elem", v, from], node); this.emit(["putElem", to, v], node); });
         return;
@@ -2584,6 +2586,21 @@ class Lowering {
     const d = this.temp(node);
     this.emit(["assume", d, all, ["made", "typed"], true], node);
     return [d];
+  }
+  /** Of lists that callers have handed over those that may be a list `of` this: one of numbers is none of texts, unless there is nothing in it, and then nothing can be taken out. */
+  private mayBeOf(q: number, of: ts.Type, node: ts.Node): number {
+    for (const [id, t] of this.typeById) if (this.types[id]![0] === "arr" && this.checker.isArrayType(t) && this.areApart(of, this.typeArgumentsOf(t)[0]!)) { const others = this.temp(node); this.emit(["assume", others, q, ["isa", id], false], node); q = others; }
+    return q;
+  }
+  /** Is nothing both of the one type and of the other? (Of two objects one may be of any two types.) */
+  private areApart(t: ts.Type, u: ts.Type): boolean {
+    if (t.isUnion() || u.isUnion()) return (t.isUnion() ? t.types : [t]).every((a) => (u.isUnion() ? u.types : [u]).every((b) => this.areApart(a, b)));
+    const kindOf = (v: ts.Type): number => ONE_KIND.findIndex((flags) => (v.flags & flags) !== 0), a = kindOf(t), b = kindOf(u), last = ONE_KIND.length - 1;
+    if (a < 0 || b < 0) return false;
+    if (a < last && b < last) return a !== b;
+    // (a text is a `{ length: number }` too)
+    const lacks = (value: ts.Type, of: ts.Type): boolean => this.checker.getPropertiesOfType(of).some((p) => !(p.flags & ts.SymbolFlags.Optional) && !this.checker.getPropertiesOfType(this.checker.getApparentType(value)).some((q) => q.escapedName === p.escapedName));
+    return a !== b && (a === last ? lacks(u, t) : lacks(t, u));
   }
   /** What the type gives arguments to, as `Box<A>` does. (`Record<string, A>` is what comes of it, and has none itself.) */
   /** The library's types that this one extends, by way of others or not. What stands there for the type parameters of those that are gone through is told to `stand`. */
@@ -10913,6 +10930,14 @@ class Lowering {
       });
       return cut = { own, theirs, out, ownOut, bytes };
     };
+    /** Does nothing stand there but what `from` has? */
+    const sources = new Map<number, Map<number, number[]>>(), isOnlyOf = (fn: number, q: number, from: number): boolean => {
+      let by = sources.get(fn);
+      if (!by) { sources.set(fn, by = new Map()); for (const i of this.fns[fn]!.code) if (typeof i[1] === "number") push(by, i[1], i[0] === "assume" || i[0] === "copy" ? i[2] : -1); }
+      const met = new Set([from]), todo = [q];
+      for (let x = todo.pop(); x !== undefined; x = todo.pop()) { if (met.has(x)) continue; met.add(x); const its = by.get(x); if (!its || its.includes(-1) || !this.places[x]!.home) return false; todo.push(...its); }
+      return true;
+    };
     if (cutting.length) for (const { fn, at, of, to } of this.cuts) {
       const { changed, guards } = checkBound(fn, at, { arr: { base: of, names: [], key: `${of}` }, arrUntil: Infinity, from: at.end, tests: [at], region: [], spec: { kind: "minLen", min: 0 } }, at);
       if (!changed && !guards.size) continue;
@@ -10924,8 +10949,10 @@ class Lowering {
         const [mine, given] = this.libraryMode ? [only(undefined, list, ["made", "typed"], false), only(undefined, list, ["made", "typed"])] : [list];
         only(same, mine, ["same", own]);
         if (given !== undefined) {
-          for (const q of [ownOut, theirs]) only(same, given, ["same", q]);
-          only(same, only(undefined, mine, ["same", out]), ["same", theirs]);
+          const gone = ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression) ? at.expression.expression : ts.isForOfStatement(at) ? at.expression : undefined, from = gone && this.valueOf.get(gone), t = from !== undefined && isOnlyOf(fn, of, from) ? this.typeOf(gone!) : undefined;
+          const those = t && this.checker.isArrayType(t) ? this.mayBeOf(theirs, this.typeArgumentsOf(t)[0]!, at) : theirs;
+          for (const q of [ownOut, those]) only(same, given, ["same", q]);
+          only(same, only(undefined, mine, ["same", out]), ["same", those]);
         }
         const its = this.temp(at);
         this.emit(["get", its, only(undefined, of, ["made", "numbers"]), "buffer"], at);
