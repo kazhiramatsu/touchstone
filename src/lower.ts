@@ -6240,7 +6240,7 @@ class Lowering {
         this.writtenElsewhere.set(cls, t);
         const by = sym!.valueDeclaration, [, named] = this.namedElsewhere(t);
         // (what callers hand over is one, with what the class says of its instances: what the program stores in it has to keep to that)
-        const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ? this.buildObjTy(t) as Extract<Ty, ["obj", ...unknown[]]> : undefined;
+        const its = by && (ambient(by) || by.getSourceFile() !== this.file) ? this.buildObjTy(t) as Extract<Ty, ["obj", ...unknown[]]> : undefined;
         this.types[slot] = ["inter", [cls, this.internTy(["obj", [...named, ...its?.[1] ?? []], its?.[2] ?? null])]];
       }
       return slot;
@@ -14880,12 +14880,13 @@ class Lowering {
   /** The signature of the call, where that says more than the type of what is called. */
   private signedHere(e: Call, args: Args): ts.Signature | undefined {
     const s = this.libraryMode && ts.isCallExpression(e) ? this.checker.getResolvedSignature(e) : undefined, by = s?.declaration;
-    if (!s || !by || ts.isJSDocSignature(by) || !by.type || args[1] !== undefined) return undefined;
+    // (another module's function need not have written what it gives: that may then be any of its type parameters)
+    if (!s || !by || ts.isJSDocSignature(by) || args[1] !== undefined || !by.type && !((ts.isFunctionDeclaration(by) || ts.isMethodDeclaration(by) || ts.isArrowFunction(by) || ts.isFunctionExpression(by)) && by.body)) return undefined;
     if (!by.typeParameters?.length && this.checker.getNonNullableType(this.typeOf((e as ts.CallExpression).expression)).getCallSignatures().length < 2) return undefined;
     const self = by.parameters.filter((p) => ts.isIdentifier(p.name) && p.name.text === "this"), front = by.parameters.filter((p) => !self.includes(p)), handed = [...(ts.isPropertyAccessExpression(bare((e as ts.CallExpression).expression)) ? self : []), ...front.slice(0, args[0].length)];
     const known = (p: ts.TypeParameterDeclaration): boolean => {
       const of = this.checker.getSymbolAtLocation(p.name)!;
-      return p.default?.kind === K.NeverKeyword || handed.some((q) => q.type && this.gives(q.type, of, true)) || !(this.gives(by.type!, of, true) || front.some((q) => q.type && this.gives(q.type, of, false)));
+      return p.default?.kind === K.NeverKeyword || handed.some((q) => q.type && this.gives(q.type, of, true)) || !(!by.type || this.gives(by.type, of, true) || front.some((q) => q.type && this.gives(q.type, of, false)));
     };
     return (by.typeParameters ?? []).every(known) ? s : undefined;
   }

@@ -3095,7 +3095,7 @@ MUTANTS = [
     ('a module that is not there is code that nobody has read', U, ' || ts.resolveModuleName(name, from, program.getCompilerOptions(), ts.sys).resolvedModule !== undefined;', ' || true;'),
     ('a program of one module says nothing of an import without a rule', C, 'all.files.length === 1 && !all.unsaid && (', 'all.files.length === 1 && ('),
     ("what `require` loads imports nothing of the program's", U, '    if (requires(f, checker)) unread = true;\n', ''),
-    ('a program that requires something is no program of modules', C, ' && !requires(one.source, one.program.getTypeChecker())', ''),
+    ('a program that requires something is no program of modules', C, ' || requires(one.source, one.program.getTypeChecker()) ? asOne(one, file, opts) : one;', ' ? asOne(one, file, opts) : one;'),
     ("a `require` of the program's own is Node's", U, '!checker.getSymbolAtLocation(n)?.declarations?.some((d) => !(ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) && !d.getSourceFile().isDeclarationFile);', 'true;'),
     ('whoever declares a `require` loads something', U, '(n.parent as ts.NamedDeclaration).name !== n && !checker.', '!checker.'),
     ("fields that are assigned are the language's", L, 'if (this.wasOtherwise(m, k, fixed)) this.refuse(m, "a field as', ' if (false) this.refuse(m, "a field as'),
@@ -4251,7 +4251,7 @@ MUTANTS = [
     ('a constructor of theirs that says it in several ways makes nothing', L, '          this.emit(["assume", s ? none : other, theirs, ["unsaid", MAKES], true], e);\n', '          if (s) this.emit(["assume", none, theirs, ["unsaid", MAKES], true], e);\n'),
     ('what a constructor of theirs says of what it inherits from is what stands there', L, '(this.handedParts(t, "") ?? []).filter(([k]) => k !== "prototype")', '(this.handedParts(t, "") ?? [])'),
     ('a class that only a type names has none of what callers hand over', P, 'case "ctor": return a[0] === "cls" ? t[1].includes(a[1]) : a[0] === "typed" && this.t.isBelow(a[1], tid);', 'case "ctor": return a[0] === "cls" && t[1].includes(a[1]);'),
-    ('nothing is known of what callers hand over as a class that is only declared', L, 'const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ? ', 'const its = by && false ? '),
+    ('nothing is known of what callers hand over as a class that is only declared', L, 'const its = by && (ambient(by) || by.getSourceFile() !== this.file) ? ', 'const its = by && false ? '),
     ('a guard that is a method says nothing of what it has asked', L, 'return this.functionOfName(e) ?? this.methodUnder(e);', 'return this.functionOfName(e);'),
     ('whatever stands where a guard was found by its name is that guard', C, 'proof.runs(fn) && all.some(({ value: v }) => v[0] !== "fn" || writtenAt.get(v[1]) !== at) ? [at]', 'false ? [at]'),
     ('any function that stands where a guard was found by its name is that guard', C, 'v[0] !== "fn" || writtenAt.get(v[1]) !== at) ? [at]', 'v[0] !== "fn") ? [at]'),
@@ -4904,6 +4904,13 @@ MUTANTS = [
     ('what a module does to another one is told as done to a package', 'src/report.ts', '${r.lowered.singly ? "other modules" : "what it has from elsewhere"}', 'what it has from elsewhere'),
     ('a reader of the answers is not told that a module takes nothing out of another', 'src/report.ts', '(r.lowered.fromThere.length || r.lowered.singly) && { unkept', 'r.lowered.fromThere.length && { unkept'),
     ('what bounds a type parameter is looked through again for each type made of the same declaration', 'src/beside.ts', 'if (its) declared.add(its);', ''),
+    ("the instances of another module's class have nothing", 'src/lower.ts', 'const its = by && (ambient(by) || by.getSourceFile() !== this.file) ?', 'const its = by && (ambient(by) || by.getSourceFile().isDeclarationFile) ?'),
+    ("what another module's function gives is not known where it does not write it", 'src/lower.ts', '|| args[1] !== undefined || !by.type && !((ts.isFunctionDeclaration(by) || ts.isMethodDeclaration(by) || ts.isArrowFunction(by) || ts.isFunctionExpression(by)) && by.body)) return undefined;', '|| args[1] !== undefined || !by.type) return undefined;'),
+    ('a type parameter that nothing tells of is believed where it is not written that it comes back', 'src/lower.ts', '!(!by.type || this.gives(by.type, of, true) ||', '!(by.type && this.gives(by.type, of, true) ||'),
+    ('a module by itself is written out with those that it imports', 'src/check.ts', 'source.fileName, program.getCompilerOptions(), true)', 'source.fileName, program.getCompilerOptions())'),
+    ('a value that a module exports without a name has no rule by itself', 'src/check.ts', 'const its = isNameless(source) || hasElements(source)', 'const its = hasElements(source)'),
+    ('an element has no rule in a module by itself', 'src/check.ts', 'const its = isNameless(source) || hasElements(source) ||', 'const its = isNameless(source) ||'),
+    ('a module by itself does not see what another one declares for all', 'src/check.ts', 'alone ? one.program.getRootFileNames() : undefined', 'undefined'),
 ]
 
 

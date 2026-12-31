@@ -10,7 +10,8 @@
 // tests/rules    one program for each thing the rules say, all goals proved or open as their first line says
 //                (and proved in part as `// in part:` says at the end). `// as a library`: checked with --library, and `// nobody calls:` at its end says
 //                which of its functions and classes those are.
-// tests/joined   the same for programs of several modules. (bundle.ts: each does what its modules do, with the same types.)
+// tests/joined   the same for programs of several modules. (bundle.ts: each does what its modules do, with the same types; apart.ts:
+//                each module by itself gets the same answer beside the others as beside their declarations.)
 // tests/refused  programs with something there is no rule for, at the places their first line says. Each refusal that is
 //                written in the lowering has to be met by one of them: one that is lost makes what it stood for invisible.
 //
@@ -185,6 +186,10 @@ piece("the modules as one text", () => {
   const p = spawnSync(process.execPath, [here("bundle.ts"), here("joined")], { encoding: "utf8", env: { ...process.env, [WORKER]: undefined } });
   if (p.status !== 0) fail("the modules as one text", p.stdout + p.stderr);
 });
+piece("each module by itself, beside the others and beside their declarations", () => {
+  const p = spawnSync(process.execPath, [here("apart.ts"), "commands/apart", "joined/elements_of_no_function"], { encoding: "utf8", env: { ...process.env, [WORKER]: undefined } });
+  if (p.status !== 0) fail("each module by itself, beside the others and beside their declarations", p.stdout + p.stderr);
+});
 for (const [name, wrongs] of Object.entries(parts)) piece(name, () => { for (const w of wrongs()) fail(name, w); });
 piece("tables of whole numbers", () => {
   const p = spawnSync(process.execPath, [here("numbers.ts")], { encoding: "utf8", timeout: 20_000 });
@@ -218,6 +223,10 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "commands/form/no_numbers.ts"], 0, /^(?![^]*into an array of numbers)[^]*7 goals, 7 proved/],
     // (each module by itself. One that imports another in a ring may be called before that has made its `enum`, and one that only names a type of it makes no ring)
     [["check", "--library", "--apart", "commands/apart/entry.ts"], 1, /^commands\/apart\/total\.ts: 17 goals, 13 proved, 2 never reached, 2 open from 1 cause\n[^]* towards other modules: the types there may be wrong from then on:\n +3:89 +changes something that every module has\n\n +5:22 +the result of `\(function\)` has to be typeof Kind\n +it can be undefined\n[^]*\ncommands\/apart\/shape\.ts: [^\n]* open from 2 causes\n[^]* 5:78 +the cast[^]* 7:21 +the result of `\(function\)` has to be typeof Kind\n +it can be undefined\n[^]*\ncommands\/apart\/entry\.ts: 18 goals, 16 proved, 2 in part\n[^]* 4:47 +makes a list shorter that it may have from `\.\/shape\.ts`\n[^]*\n3 modules, each by itself: \d+ goals, \d+ proved, 2 in part, \d+ open from 3 causes\n +not all that is asked of whoever calls a library is kept towards the others in commands\/apart\/total\.ts, commands\/apart\/entry\.ts\n\n +what a module has from another one[^]*\n +as long as whoever calls it keeps to its types/],
+    [["check", "--library", "--apart", "commands/apart/boxes.ts"], 0, /\n2 modules, each by itself: (\d+) goals, \1 proved\n\n/],
+    [["check", "--library", "--apart", "commands/apart/taker.ts"], 1, /taker\.ts: 4 goals, 1 proved, 3 open from 1 cause\n[^]*what comes of `taken<number>\("a"\)` has to be number\n/],
+    [["check", "--library", "--apart", "joined/elements_as_calls/entry.tsx"], 1, /\n3 modules, each by itself: 173 goals, 160 proved, 5 open from 3 causes\n\n/],
+    [["check", "--library", "--apart", "joined/elements_of_no_function/entry.tsx"], 3, /named\.tsx: 8 goals, 8 proved\n[^]*\n6 modules, each by itself: 13 goals, 13 proved\n +it cannot tell of [^\n]*parts\.tsx/],
     [["check", "--library", "--apart", "commands/apart/typed_too.ts"], 0, /\n2 modules, each by itself: (\d+) goals, \1 proved\n\n/],
     [["check", "--library", "--apart", "commands/apart/kept.ts"], 0, /^commands\/apart\/twice\.ts: 4 goals, 4 proved\n(?![^]*as long as[^]*kept\.ts)[^]*\ncommands\/apart\/kept\.ts: 7 goals, 7 proved\n[^]*\n2 modules, each by itself: 11 goals, 11 proved\n\n/],
     [["check", "--library", "--apart", "commands/apart/changing.ts"], 1, /changing\.ts: 6 goals, 6 proved\n[^]* 3:46 +changes something that every module has\n[^]* 10 goals, 10 proved\n +not all[^\n]+ in commands\/apart\/changing\.ts\n/],

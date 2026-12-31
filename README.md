@@ -359,6 +359,7 @@ node tests/library.ts                    # every function of the library, with a
 node tests/forms.ts                      # every way to write a class type, at every kind of place: is one not asked?
 node tests/properties.ts 100 1           # random programs: what must not change the answer, and does it not?
 node tests/bundle.ts DIR|ENTRY...        # do several modules do the same as one text, and has it the same types?
+node tests/apart.ts [NAME...]            # does a module by itself get the same answer beside the others as beside their declarations?
 node tests/snippets/run.mjs flow 10      # a thousand random snippets (also: names, data, classes, mixed, anew, keys, narrow, asked, born, flags, called, linked, made, shown, worked, decorated, titled, handed, spaces, returned, based, yields, awaits, streams)
 node tests/fuzz.ts 500 1                 # 500 random programs, through the kernel and Node: is an answer ever wrong?
 node tests/proxied.ts 300 1              # the same question for random programs with proxies

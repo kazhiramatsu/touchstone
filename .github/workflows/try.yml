@@ -25,7 +25,7 @@ jobs:
           - { name: the tests, run: "npx tsc -p . && node tests/run.ts --once" }
           - { name: "the tests, in a function that is called many times", run: "node tests/run.ts --again" }
           - { name: each function of the library, run: "node tests/library.ts && node tests/library.ts --functions && node tests/forms.ts && node tests/tables.ts" }
-          - { name: from where each function is called, run: "node tests/called.ts && node tests/brought.ts" }
+          - { name: from where each function is called, run: "node tests/apart.ts && node tests/called.ts && node tests/brought.ts" }
           - { name: what goes wrong first, run: "node tests/fixtures.ts --first tests/rules tests/open tests/closed" }
           - { name: new faults in the checker (1), run: "python3 tests/mutants.py -j4 --shard 1/4 --since origin/general" }
           - { name: new faults in the checker (2), run: "python3 tests/mutants.py -j4 --shard 2/4 --since origin/general" }

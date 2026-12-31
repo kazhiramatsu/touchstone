@@ -1973,6 +1973,10 @@ what its type says would have to come from a module that has been given one, and
 - Modules that import each other in a ring may call one of them before it has run. A `const`, a `let` and a `class` throw then, and a `var` is asked for undefined anyway where it stands. An `enum` or a `namespace` is undefined: in a
   ring that is added to it, for the module that has it and for those that import it. An import of types only makes no ring.
 - The summary at the end gives the sum of the goals, and names the modules of which nothing can be told. The exit status is that of the worst one, and 1 where something is not kept.
+- The answer must not depend on what stands in the other modules, only on what they are declared to be. `tests/apart.ts` asks each module of `tests/joined` and `tests/commands/apart` twice, beside the others as they are and
+  beside what TypeScript writes as their declarations, and wants the same answer. (It found that the instances of another module's classes had no fields, and that `same(1)` was open where `same<T>(x: T)` does not write that
+  it gives a `T`.)
+- A module that exports something without a name (`export default 1`), or in which an element of JSX is a call, is written out by `src/bundle.ts` first, as one text of this module alone.
 - What this loses: what one module knows of the values of another. `const LIMIT = 5` is a `5` there by its type, but a function that never gives `undefined` though its type allows it is taken by its type.
 
 **A class that extends one from elsewhere** (2026-12-31, `standsBelow` and `writeTold` in `src/lower.ts`). `class SignJWT extends JWTClaimsBuilder` and `class Bus extends EventEmitter` had no rule, and
@@ -3156,6 +3160,7 @@ less precise shows there.
 | `tests/proxied.ts` | proxies with random traps, and what may be done with a thing done with them and with what stands behind them | the values under Node, and whether a type is wrong that nothing is said of |
 | `tests/theirs.ts` | modules, and importers that keep to their types | what the module's own code gets to see (`--library`) |
 | `tests/called.ts` | (the programs of the tests) | from where V8's stack says that each function was called, against `calls` |
+| `tests/apart.ts` | (the programs of several modules) | whether a module by itself gets the same answer beside the others as beside their declarations |
 | `tests/brought.ts` | (written out in `brought.txt`) the ways in which a function comes to where it is called, with the ways in which it cuts a list | whether a list may be shorter than it was when its length was asked |
 | `tests/callers.ts` | values of the types that the exports of any module ask for, and what callers do with what comes back | what each function is entered with, against what `premises --library` says of it, and what their own functions are handed |
 

@@ -269,15 +269,15 @@ function places(pieces: readonly Piece[], length: number): Pick<Joined, "origin"
     },
   };
 }
-/** (`leave`: the elements that stay as they are, by what `given` calls them.) */
-export function joined(program: ts.Program, entry: ts.SourceFile, leave: ReadonlySet<string> = new Set()): Joined {
+/** (`leave`: the elements that stay as they are, by what `given` calls them. `alone`: the entry by itself, to which the others are what packages are.) */
+export function joined(program: ts.Program, entry: ts.SourceFile, leave: ReadonlySet<string> = new Set(), alone = false): Joined {
   const checker = program.getTypeChecker() as Resolver, options = program.getCompilerOptions();
 
   // ----- the modules -----
 
   /** The module of the program that the text between the quotes names. */
   const local = (e: ts.Expression | undefined): ts.SourceFile | undefined => {
-    const d = e && ts.isStringLiteralLike(e) ? checker.getSymbolAtLocation(e)?.valueDeclaration : undefined;
+    const d = e && !alone && ts.isStringLiteralLike(e) ? checker.getSymbolAtLocation(e)?.valueDeclaration : undefined;
     return d && ts.isSourceFile(d) && !d.isDeclarationFile && !d.fileName.endsWith(".json") && !program.isSourceFileFromExternalLibrary(d) ? d : undefined;
   };
   const isType = (n: ts.Identifier | ts.ModuleExportName): boolean => {

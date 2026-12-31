@@ -78,11 +78,15 @@ export function compilerOptions(file: string, tsconfig?: string | false): ts.Com
 export function load(file: string, text?: string, options?: LoadOptions): { program: ts.Program; source: ts.SourceFile } {
   const opts = compilerOptions(file, text !== undefined && options?.text === undefined ? (options?.tsconfig ?? false) : options?.tsconfig);
   const one = modulesWith(file, text, opts);
-  if (!isJoined(one.source) && !hasElements(one.source) && !requires(one.source, one.program.getTypeChecker())) return one;
+  return isJoined(one.source) || hasElements(one.source) || requires(one.source, one.program.getTypeChecker()) ? asOne(one, file, opts) : one;
+}
+/** As bundle.ts writes it (`alone`: without the modules that it imports), in a program of its own; or as it is, where that says no more. */
+function asOne(one: { program: ts.Program; source: ts.SourceFile }, file: string, opts: ts.CompilerOptions, alone = false): { program: ts.Program; source: ts.SourceFile } {
   for (const leave = new Set<string>(); ;) {
-    const all = joined(one.program, one.source, leave);
+    const all = joined(one.program, one.source, leave, alone);
     if (all.files.length === 1 && !all.unsaid && (all.elements || !hasElements(one.source)) && !isNameless(one.source)) { if (all.open.size) tellOpen(one.source); return one; }
-    const whole = modulesWith(file, all.text, opts, all.elements ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    // (what another module declares for all of them is there by itself too)
+    const whole = modulesWith(file, all.text, opts, all.elements ? ts.ScriptKind.TSX : ts.ScriptKind.TS, alone ? one.program.getRootFileNames() : undefined);
     // (a function in an element has its parameters' types from what `JSX` says of the element. Where the call says something else of
     //  it, or nothing, what is asked of the function would be another question)
     const others = all.given.filter((g) => typeText(whole.program.getTypeChecker(), parameterAt(whole.source, g.at, whole.source)!, all.names) !== g.type);
@@ -98,7 +102,7 @@ export function modules(file: string, text?: string, options?: LoadOptions): { p
   return modulesWith(file, text, compilerOptions(file, text !== undefined ? (options?.tsconfig ?? false) : options?.tsconfig));
 }
 /** (`kind`: with elements in it, a text is read in another way: `<T>x` is a cast in the one and begins an element in the other.) */
-function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOptions, kind?: ts.ScriptKind): { program: ts.Program; source: ts.SourceFile } {
+function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOptions, kind?: ts.ScriptKind, besides: readonly string[] = []): { program: ts.Program; source: ts.SourceFile } {
   const host = ts.createCompilerHost(opts), read = host.getSourceFile.bind(host), library = host.getDefaultLibLocation!();
   const keyPrefix = `${opts.target ?? ""}:`;
   host.getSourceFile = (f, v, e, fresh) => {
@@ -108,7 +112,7 @@ function modulesWith(file: string, text: string | undefined, opts: ts.CompilerOp
     if (!libraries.has(k)) libraries.set(k, read(f, v, e, fresh));      // (the library's declarations are read once)
     return libraries.get(k);
   };
-  const program = ts.createProgram({ rootNames: [file], options: opts, host });
+  const program = ts.createProgram({ rootNames: [file, ...besides], options: opts, host });
   const source = program.getSourceFile(file);
   if (!source) throw new Error(`${file}: no such file`);
   return { program, source };
@@ -190,7 +194,15 @@ export function check(path: string, limit = Infinity, meant?: Meant, options?: L
 /** The answers for each module of the program that begins with the file, asked by itself: what it has from the others is what that is declared to be. */
 export function* singly(path: string, meant?: Meant, options?: LoadOptions): Generator<Result> {
   const { program } = modules(path, undefined, options);
-  for (const source of program.getSourceFiles()) if (!source.isDeclarationFile && /\.(ts|mts|tsx)$/.test(source.fileName) && !program.isSourceFileFromExternalLibrary(source)) yield checkSource(program, source, Infinity, { ...meant, library: true, singly: true });
+  for (const source of program.getSourceFiles()) if (isOwn(program, source)) yield single(program, source, meant);
+}
+/** Is it a module of the program, and no declaration and nothing of a package's? */
+export const isOwn = (program: ts.Program, source: ts.SourceFile): boolean => !source.isDeclarationFile && /\.(ts|mts|tsx)$/.test(source.fileName) && !program.isSourceFileFromExternalLibrary(source);
+/** The answer for one of them. */
+export function single(program: ts.Program, source: ts.SourceFile, meant?: Meant): Result {
+  // (`export default 1` has a name only as bundle.ts writes it, and an element is a call only there)
+  const its = isNameless(source) || hasElements(source) || requires(source, program.getTypeChecker()) ? asOne({ program, source }, source.fileName, program.getCompilerOptions(), true) : { program, source };
+  return checkSource(its.program, its.source, Infinity, { ...meant, library: true, singly: true });
 }
 /** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
 function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.SourceFile; lowered: Lowered } {
