@@ -960,6 +960,8 @@ function isReceived(e: ts.Expression): boolean {
   if (ts.isPropertyAccessExpression(p)) return p.expression === e && isReceiving(p.name.text);
   return ts.isCallExpression(p) && p.arguments[0] === e && ts.isPropertyAccessExpression(p.expression) && p.expression.name.text === "apply" && ts.isIdentifier(p.expression.expression) && p.expression.expression.text === "Reflect";
 }
+/** Is it an accessor that has a setter and nothing that gives what stands there? */
+const onlySet = (p: ts.Symbol): boolean => p.declarations !== undefined && p.declarations.length > 0 && p.declarations.every(ts.isSetAccessor);
 /** What the class extends. */
 const extendedBy = (d: ts.ClassLikeDeclaration): ts.Expression | undefined => d.heritageClauses?.find((h) => h.token === K.ExtendsKeyword)?.types[0]?.expression;
 /** Does it give a value back anywhere, as a constructor may? */
@@ -5436,8 +5438,9 @@ class Lowering {
       if (seen.has(k)) continue;
       seen.add(k);
       const pt = this.checker.getTypeOfSymbolAtLocation(p, this.file);
-      const opt = (p.flags & ts.SymbolFlags.Optional) !== 0 || this.isMetadata(p);
-      props.push([k, opt, this.lowerType(pt)]);
+      // (what has a setter alone gives undefined where it is read, though the type of that is what it takes)
+      const opt = (p.flags & ts.SymbolFlags.Optional) !== 0 || this.isMetadata(p), unread = onlySet(p), id = this.lowerType(pt);
+      props.push([k, opt || unread, unread ? this.unionTy([id, this.internTy(["undef"], "undefined")]) : id]);
     }
     const strIdx = t.getStringIndexType(), each = this.underNames(t);
     let idx: number | null = null;

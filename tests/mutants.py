@@ -4765,6 +4765,7 @@ MUTANTS = [
     ('what something from outside is called for has not gone out but for the first', P, 'else if (this.vals[g]![0] !== "shared") this.goes(self);', ''),
     ('a function from outside that was there first is not called', P, 'for (const g of [...(been.length ? [] : old), ...gs]) if (this.t', 'for (const g of gs) if (this.t'),
     ('functions from outside are handed all at the places of the first', P, 'way = `${rt} ${to.join(" ")}`;', 'way = `${rt}`;'),
+    ('what has a setter alone gives what that takes', L, 'unread = onlySet(p), id', 'unread = false, id'),
 ]
 
 
