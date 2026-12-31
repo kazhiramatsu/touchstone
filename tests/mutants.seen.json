@@ -4340,7 +4340,7 @@
  "what is spread over a function's parameters is what stands there": "rules/a_tag_given_to_what_is_handed_on.ts",
  "what is static in a class of a package is not there": "joined/what_a_class_below_one_of_a_package_does_itself/entry.ts",
  "what is static in a class of a package is not told apart": "joined/what_stands_in_place_of_a_method_of_a_package/entry.ts",
- "what is static in a class of a package may be missing": "joined/a_class_below_one_of_a_package/entry.ts",
+ "what is static in a class of a package may be missing": "joined/a_static_of_a_package_beside_a_delete/entry.ts",
  "what is stored as an array's length is not asked for a number": "rules/a_text_stores_and_runs.ts",
  "what is stored for a proxy under a key that is an object asks that for no text": "rules/what_stands_between_the_brackets_of_a_proxy.ts",
  "what is stored in `arguments` never comes back into a parameter": "refused/arguments_of_a_script.ts",
