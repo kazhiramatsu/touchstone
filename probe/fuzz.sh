@@ -5,11 +5,11 @@ G=$1; P=$2; cd "$G"
 export PYTHONDONTWRITEBYTECODE=1
 rc=0
 for j in 0 1 2 3; do
-  a=$((60000 + (P * 4 + j) * 90)); bash scripts/fuzz/run.sh absent $a $((a + 89)) > absent$j.log 2>&1 &
+  a=$((80000 + (P * 4 + j) * 90)); bash scripts/fuzz/run.sh absent $a $((a + 89)) > absent$j.log 2>&1 &
 done
 wait
 for k in writes numbers; do for j in 0 1; do
-  a=$((70000 + (P * 2 + j) * 40)); bash scripts/fuzz/run.sh $k $a $((a + 39)) > $k$j.log 2>&1 &
+  a=$((90000 + (P * 2 + j) * 40)); bash scripts/fuzz/run.sh $k $a $((a + 39)) > $k$j.log 2>&1 &
 done; done
 wait
 for f in absent?.log writes?.log numbers?.log; do echo "== $f"; grep -v "\] at " $f | head -30; done
