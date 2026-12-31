@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tsc.sh GARNET VARIANT: the KPIs of tsc-ts, its instructions by function, and the C it is made of
-cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_INT_STORE_FIELDS_LOG=1 TSAOT_INT32_STORE_FIELDS_LOG=1
+cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_STRUCTURAL_LOG=1 TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_INT_STORE_FIELDS_LOG=1 TSAOT_INT32_STORE_FIELDS_LOG=1
 case "$2" in off) export TSAOT_UNSURE_NUMBERS=0;; class) export TSAOT_UNSURE_NUMBERS_LOADS=class;; nonew) export TSAOT_UNSURE_NEW=0;; esac
 bash scripts/gate.sh kpi tsc build/kpi.tsv
 echo "== $2"; cat build/kpi.tsv

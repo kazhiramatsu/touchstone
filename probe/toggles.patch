@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
-index d3706a8..09432bd 100644
+index d3706a8..d064736 100644
 --- a/analyzer/src/emit_c.rs
 +++ b/analyzer/src/emit_c.rs
 @@ -1719,7 +1719,7 @@ fn compute_class_dfs(classes: &[ClassDef]) -> ClassDfs {
@@ -132,7 +132,7 @@ index d3706a8..09432bd 100644
              }
          }
      }
-@@ -21298,27 +21329,99 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21298,27 +21329,78 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          .filter_map(|f| Some((f.id.0, properties.get(f.name.as_deref()?)?.clone())))
          .collect();
      let mut callers: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
@@ -164,9 +164,8 @@ index d3706a8..09432bd 100644
 +    let mut stored_names: BTreeSet<&str> = BTreeSet::new();
 +    let field_names: BTreeMap<u32, &str> = program.fields.iter().filter_map(|f| Some((f.id.0, f.name.as_deref()?))).collect();
 +    let method_names: BTreeMap<u32, &str> = program.classes.iter().flat_map(|c| &c.own_methods).filter_map(|m| Some((m.name.0, m.prop_name.as_deref()?))).collect();
-+    // by function: an object literal's local (the one made and its copies), the names stored into it (none: not known)
-+    let mut literals: Vec<BTreeMap<u32, u32>> = Vec::new();
-+    let mut literal_names: BTreeMap<(usize, u32), Option<BTreeSet<&str>>> = BTreeMap::new();
++    // by function: the locals that hold an object literal made there
++    let mut literals: Vec<BTreeSet<u32>> = Vec::new();
 +    let mut set_globals: BTreeSet<u32> = BTreeSet::new();
 +    let mut by_method: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
      let mut constructors: BTreeSet<usize> = BTreeSet::new();
@@ -177,34 +176,13 @@ index d3706a8..09432bd 100644
          let mut text: BTreeMap<u32, &str> = BTreeMap::new();
 +        let mut defs: BTreeMap<u32, u32> = BTreeMap::new();
 +        flat.iter().filter_map(|inst| inst_def(inst)).for_each(|d| *defs.entry(d).or_default() += 1);
-+        let mut made: BTreeMap<u32, u32> = BTreeMap::new();
++        let mut made: BTreeSet<u32> = BTreeSet::new();
 +        for inst in &flat {
 +            match inst {
-+                Inst::AllocObject { dst, class_id: None, .. } if defs.get(&dst.0) == Some(&1) => {
-+                    made.insert(dst.0, dst.0);
-+                    literal_names.insert((i, dst.0), Some(BTreeSet::new()));
-+                }
-+                Inst::Copy { dst, src } if defs.get(&dst.0) == Some(&1) => if let Some(&root) = made.get(&src.0) { made.insert(dst.0, root); },
++                Inst::AllocObject { dst, class_id: None, .. } if defs.get(&dst.0) == Some(&1) => { made.insert(dst.0); }
++                Inst::Copy { dst, src } if defs.get(&dst.0) == Some(&1) && made.contains(&src.0) => { made.insert(dst.0); }
++                Inst::StoreField { field, .. } => stored_names.extend(field_names.get(&field.0).copied()),
 +                _ => {}
-+            }
-+        }
-+        for inst in &flat {
-+            if let Inst::StoreField { obj, field, .. } = inst {
-+                let name = field_names.get(&field.0).copied();
-+                stored_names.extend(name);
-+                if let Some(names) = made.get(&obj.0).and_then(|&root| literal_names.get_mut(&(i, root))) {
-+                    match name {
-+                        Some(name) => names.iter_mut().for_each(|of| { of.insert(name); }),
-+                        None => *names = None,
-+                    }
-+                }
-+            } else if !matches!(inst, Inst::Call { .. } | Inst::Return { .. } | Inst::Copy { .. } | Inst::LoadField { .. } | Inst::StoreIndex { .. } | Inst::If { .. } | Inst::Loop { .. } | Inst::TryCatch { .. }) {
-+                // (a spread, a computed key, an accessor)
-+                for (&local, &root) in &made {
-+                    if inst_uses_any(inst, &BTreeSet::from([local])) {
-+                        literal_names.insert((i, root), None);
-+                    }
-+                }
 +            }
 +        }
          for inst in flat {
@@ -223,6 +201,7 @@ index d3706a8..09432bd 100644
 +                Inst::Await { dst: Some(dst), .. } | Inst::Yield { dst: Some(dst), .. } => mark.push((i, dst.0)),
 +                Inst::LoadGlobal { dst, gref } => globals.entry(gref.0).or_default().push((i, dst.0)),
 +                Inst::StoreGlobal { gref, .. } => { set_globals.insert(gref.0); }
++                Inst::StoreField { obj, field, cls, .. } => slots(i, obj.0, *cls, field.0).iter().for_each(|slot| { declarers.entry(field.0).or_default().insert(slot.0); }),
 +                Inst::LoadField { dst, obj, field, cls, .. } => {
 +                    for slot in slots(i, obj.0, *cls, field.0) {
 +                        loads.entry(slot).or_default().push((i, dst.0));
@@ -236,7 +215,7 @@ index d3706a8..09432bd 100644
                  }
                  Inst::LoadFieldDynamic { key, .. } => {
                      let of = text.get(&key.0).and_then(|name| properties.get(*name));
-@@ -21338,22 +21441,111 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21338,22 +21420,108 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
                  _ => {}
              }
          }
@@ -244,52 +223,49 @@ index d3706a8..09432bd 100644
      }
 -    for f in program.fields.iter().filter(|f| f.name.as_ref().is_some_and(|n| getters.contains(n))) {
 -        mark.extend(loads.get(&f.id.0).into_iter().flatten().copied());
-+    // What a class's instance has by name, from its ancestors too (none: not known). Another class's instance, or an object
-+    // literal, stands behind a class type where it has every member that the class asks for (`ClassDef.required_members`).
-+    let mut members: BTreeMap<u32, Option<BTreeSet<&str>>> = BTreeMap::new();
++    // What stands behind a class type: the class's instances and its subclasses', and, where the exporter saw something else
++    // flow into the type (`ClassDef.closed_type`), an object literal and the instances of every class that has what the type
++    // asks for (`required_members`). A specialization of a generic class stands behind the class and the class behind it.
++    let mut members: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
 +    for c in &program.classes {
-+        let mut of = Some(BTreeSet::new());
++        let of = members.entry(c.id.0).or_default();
 +        let mut at = Some(c);
 +        while let Some(k) = at {
-+            if k.error_proto_kind.is_some() {
-+                of = None;
-+            }
-+            if let Some(names) = &mut of {
-+                names.extend(k.own_fields.iter().filter_map(|f| field_names.get(&f.0)));
-+                names.extend(k.own_methods.iter().filter_map(|m| m.prop_name.as_deref()));
-+            }
++            of.extend(k.own_fields.iter().filter_map(|f| field_names.get(&f.0)));
++            of.extend(k.own_methods.iter().filter_map(|m| m.prop_name.as_deref()));
 +            at = k.parent.and_then(|p| classes.get(&p.0).copied());
 +        }
-+        members.insert(c.id.0, of);
 +    }
 +    let by_class = std::env::var("TSAOT_UNSURE_NUMBERS_LOADS").as_deref() == Ok("class");
-+    let fits = |names: &Option<BTreeSet<&str>>, c: u32| -> bool {
-+        let required = classes.get(&c).filter(|k| !k.is_internal_ctx).map(|k| k.required_members.as_ref());
-+        !by_class && match (required, names) {
-+            (None, _) => false,
-+            (Some(Some(required)), Some(names)) => required.iter().all(|name| names.contains(name.as_str())),
-+            _ => true,
-+        }
-+    };
-+    let below = |mut d: u32, c: u32| -> bool {
-+        loop {
-+            match classes.get(&d).and_then(|k| k.parent) {
-+                Some(p) if p.0 == c => return true,
-+                Some(p) => d = p.0,
++    let open: BTreeSet<u32> = program.classes.iter().filter(|c| !by_class && !c.is_internal_ctx && !c.closed_type).map(|c| c.id.0).collect();
++    let family = |c: u32| classes.get(&c).and_then(|k| k.specialization_of).map_or(c, |o| o.0);
++    let behind = |c: u32| -> BTreeSet<u32> {
++        let below = |mut q: u32| loop {
++            if q == c {
++                return true;
++            }
++            match classes.get(&q).and_then(|k| k.parent) {
++                Some(p) => q = p.0,
 +                None => return false,
 +            }
-+        }
++        };
++        let fits = |q: &ClassDef| {
++            let required = classes.get(&c).and_then(|k| k.required_members.as_ref());
++            open.contains(&c) && !q.is_internal_ctx && (q.error_proto_kind.is_some() || required.map_or(true, |names| names.iter().all(|n| members[&q.id.0].contains(n.as_str()))))
++        };
++        program.classes.iter().filter(|q| below(q.id.0) || family(q.id.0) == family(c) || fits(q)).map(|q| q.id.0).collect()
 +    };
-+    let stands_in = |d: u32, c: u32| -> bool { below(d, c) || (classes.get(&d).is_some_and(|k| !k.is_internal_ctx) && fits(&members[&d], c)) };
++    let behind: BTreeMap<u32, BTreeSet<u32>> = declarers.values().flatten().filter(|&&c| c != ANY).map(|&c| (c, behind(c))).collect();
 +    let of = |c: u32, f: u32| loads.get(&(c, f)).into_iter().flatten().copied();
 +    let declared = |f: u32| declarers.get(&f).into_iter().flatten().copied();
 +    // The loads that a value of the field in `slot` can be read by: the class's own, one through a type that says no class, and
-+    // those of a class whose type the instance can stand behind.
++    // those of a class whose type an object behind the slot's class can stand behind too.
 +    let read = |slot: (u32, u32)| -> Vec<(usize, u32)> {
 +        let (d, f) = slot;
-+        declared(f).filter(|&c| d == ANY || c == ANY || c == d || stands_in(d, c)).flat_map(|c| of(c, f)).collect()
++        let shared = |c: u32| (open.contains(&c) && open.contains(&d)) || behind.get(&c).zip(behind.get(&d)).is_some_and(|(a, b)| !a.is_disjoint(b));
++        declared(f).filter(|&c| d == ANY || c == ANY || c == d || shared(c)).flat_map(|c| of(c, f)).collect()
 +    };
-+    let read_literal = |names: &Option<BTreeSet<&str>>, f: u32| -> Vec<(usize, u32)> { declared(f).filter(|&c| c == ANY || fits(names, c)).flat_map(|c| of(c, f)).collect() };
++    let read_literal = |f: u32| -> Vec<(usize, u32)> { declared(f).filter(|c| *c == ANY || open.contains(c)).flat_map(|c| of(c, f)).collect() };
 +    let field_ids: BTreeMap<&str, u32> = field_names.iter().map(|(&f, &n)| (n, f)).collect();
 +    let mut origins: BTreeMap<(usize, u32), String> = BTreeMap::new();
 +    let mut told = 0;
@@ -356,7 +332,7 @@ index d3706a8..09432bd 100644
              }
          }
          if check.is_empty() {
-@@ -21361,24 +21553,47 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21361,24 +21529,47 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          }
          for i in std::mem::take(&mut check) {
              let f = &program.functions[i];
@@ -391,8 +367,8 @@ index d3706a8..09432bd 100644
 +                    }
 +                    Inst::StoreField { obj, field, src, cls, .. } if unsure.contains(&src.0) => {
 +                        let to = slots(i, obj.0, *cls, field.0);
-+                        if let Some(root) = literals[i].get(&obj.0).filter(|_| to.contains(&(ANY, field.0))) {
-+                            mark.extend(read_literal(&literal_names[&(i, *root)], field.0));
++                        if literals[i].contains(&obj.0) && to.contains(&(ANY, field.0)) {
++                            mark.extend(read_literal(field.0));
 +                            told!("{} of a literal in {} ({})", field_names.get(&field.0).unwrap_or(&"?"), f.name.as_deref().unwrap_or("?"), f.id.0);
 +                            continue;
 +                        }
@@ -411,7 +387,7 @@ index d3706a8..09432bd 100644
                      }
                      Inst::Call { callee, .. } | Inst::CallSpread { callee, .. } => {
                          // (a spread hands over what the array holds, and may hold less than there are parameters)
-@@ -21392,10 +21607,14 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21392,10 +21583,14 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
                              CalleeRef::Method { method, .. } => mark.extend(methods.get(&method.0).into_iter().flatten().flat_map(|&g| given(g, &args))),
                              _ => {}
                          }
@@ -427,7 +403,7 @@ index d3706a8..09432bd 100644
                      }
                      Inst::CallBuiltinStatic { builtin, .. } if builtin == "reflect.construct" => {
                          mark.extend(constructors.iter().flat_map(|&g| every(g)));
-@@ -21405,15 +21624,65 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21405,15 +21600,65 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
              }
          }
      }
@@ -464,7 +440,8 @@ index d3706a8..09432bd 100644
 +            };
 +            eprintln!("[unsure-numbers]   {of}.{}: {first}", field_names.get(&f).unwrap_or(&"?"));
 +        }
-+    }
+     }
+-    // what can be undefined is no raw double in the object either
 +    if trace {
 +        for (i, f) in program.functions.iter().enumerate() {
 +            for l in needs_box_numeric_locals(f, &maybe_undef_numeric_locals(f)) {
@@ -472,8 +449,7 @@ index d3706a8..09432bd 100644
 +                eprintln!("[unsure-origin] {} {} {l} {name}: {}", cname(f), if f.params.iter().any(|p| p.0 == l) { "param" } else { "local" }, origins.get(&(i, l)).map_or("-", |w| w.as_str()));
 +            }
 +        }
-     }
--    // what can be undefined is no raw double in the object either
++    }
 +    let mut declared_slots: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
 +    unsure_field.iter().for_each(|&(c, f)| { declared_slots.entry(f).or_default().insert(c); });
 +    // the slot of a field that can hold undefined says so (`FieldKind::Number`)
@@ -481,7 +457,7 @@ index d3706a8..09432bd 100644
 +        .classes
 +        .iter()
 +        .flat_map(|q| q.own_fields.iter().map(move |f| (q.id.0, f.0)))
-+        .filter(|&(q, f)| declared_slots.get(&f).into_iter().flatten().any(|&c| c == ANY || (c != q && stands_in(q, c))))
++        .filter(|&(q, f)| declared_slots.get(&f).into_iter().flatten().any(|&c| c == ANY || (c != q && behind.get(&c).is_some_and(|b| b.contains(&q)))))
 +        .collect();
      for c in &mut program.classes {
 -        c.field_types.retain(|field, kind| kind != "number" || !field.parse().is_ok_and(|f: u32| unsure_field.contains(&f)));
@@ -499,7 +475,7 @@ index d3706a8..09432bd 100644
      }
  }
  
-@@ -21476,6 +21745,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21476,6 +21721,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
                          *func = FunctionId(g);
                      }
                  }
@@ -514,7 +490,7 @@ index d3706a8..09432bd 100644
                  Inst::Loop { cond_body, body, .. } => { enter(cond_body, clone_of); enter(body, clone_of); }
                  Inst::If { then_body, else_body, .. } => { enter(then_body, clone_of); enter(else_body, clone_of); }
                  Inst::TryCatch { try_body, catch_body, finally_body, .. } => {
-@@ -21501,9 +21778,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21501,9 +21754,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
      }
  }
  
@@ -531,7 +507,7 @@ index d3706a8..09432bd 100644
      let mut unboxed: BTreeSet<u32> = f
          .locals
          .iter()
-@@ -26085,6 +26368,7 @@ fn emit_i64_function(
+@@ -26085,6 +26344,7 @@ fn emit_i64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -539,7 +515,7 @@ index d3706a8..09432bd 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26360,6 +26644,7 @@ fn emit_f64_function(
+@@ -26360,6 +26620,7 @@ fn emit_f64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -547,7 +523,7 @@ index d3706a8..09432bd 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26576,6 +26861,7 @@ fn emit_function(
+@@ -26576,6 +26837,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -555,7 +531,7 @@ index d3706a8..09432bd 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26679,6 +26965,7 @@ fn emit_function(
+@@ -26679,6 +26941,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -563,7 +539,7 @@ index d3706a8..09432bd 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26782,6 +27069,7 @@ fn emit_function(
+@@ -26782,6 +27045,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -571,7 +547,7 @@ index d3706a8..09432bd 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -27169,6 +27457,7 @@ fn emit_function(
+@@ -27169,6 +27433,7 @@ fn emit_function(
      }
  
      let mut ctx = Ctx {
@@ -579,7 +555,7 @@ index d3706a8..09432bd 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params,
-@@ -29305,10 +29594,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
+@@ -29305,10 +29570,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
  
  /// Locals that ever hold a non-numeric value (undef/null/bool/string const, or a
  /// typeof result) cannot use the unboxed `double` representation; keep them boxed
@@ -593,7 +569,7 @@ index d3706a8..09432bd 100644
          for inst in body {
              match inst {
                  Inst::Const { dst, value } => {
-@@ -29339,23 +29628,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29339,23 +29604,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      out.insert(operand.0);
                  }
                  Inst::Copy { dst, src } => {
@@ -622,7 +598,7 @@ index d3706a8..09432bd 100644
                  }
                  Inst::TryCatch {
                      try_body,
-@@ -29363,15 +29652,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29363,15 +29628,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      finally_body,
                      ..
                  } => {
@@ -642,7 +618,7 @@ index d3706a8..09432bd 100644
  }
  
  /// Is (class `c`, field `field`) a monomorphized numeric (unboxed double) field?
-@@ -29510,13 +29799,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
+@@ -29510,13 +29775,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
  // Values recorded in ts_class_field.numeric. A descriptor tells the runtime the
  // width even when generated units use the unpacked layout.
  #[derive(Clone, Copy, PartialEq, Eq)]
@@ -658,7 +634,7 @@ index d3706a8..09432bd 100644
              Self::Int32 => "int32_t",
              Self::Integer | Self::WideInt32 => "long long",
              Self::Compact | Self::CompactObject => "ts_cref",
-@@ -29528,7 +29817,8 @@ impl FieldKind {
+@@ -29528,7 +29793,8 @@ impl FieldKind {
      fn integer(self) -> bool {
          matches!(self, Self::Int32 | Self::Integer | Self::WideInt32)
      }
@@ -668,7 +644,7 @@ index d3706a8..09432bd 100644
      fn holds_value(self) -> bool {
          matches!(self, Self::Boxed | Self::Compact | Self::CompactObject)
      }
-@@ -29575,11 +29865,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
+@@ -29575,11 +29841,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
          Some("int32") if int_fields_enabled() => {
              if pack_structs_enabled() { FieldKind::Int32 } else { FieldKind::WideInt32 }
          }
@@ -683,7 +659,7 @@ index d3706a8..09432bd 100644
          _ if c.compact_fields.contains(&field) => {
              if COMPACT_OBJECTS.read().unwrap().contains(&(c.id.0, field)) { FieldKind::CompactObject } else { FieldKind::Compact }
          }
-@@ -29631,7 +29922,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
+@@ -29631,7 +29898,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
              continue;
          }
          for f in &c.own_fields {
@@ -692,7 +668,7 @@ index d3706a8..09432bd 100644
                  && declaring_class(c.id.0, f.0, &classes) == Some(c.id.0)
              {
                  cands.insert((c.id.0, f.0));
-@@ -40562,8 +40853,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
+@@ -40562,8 +40829,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
              } else {
                  s.push_str(&ctx.set_num_nonnan(dst, &format!("(double){}", st)));
              }
@@ -704,7 +680,7 @@ index d3706a8..09432bd 100644
          } else {
              s.push_str(&ctx.set_val(dst, &kind.value_of(st)));
          }
-@@ -40578,6 +40871,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
+@@ -40578,6 +40847,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
          FieldKind::Compact => format!("ts_cref_of_k({}, {field}u)", ctx.val(src)),
          FieldKind::CompactObject => format!("ts_cref_of_object_k({}, {field}u)", ctx.val(src)),
          FieldKind::Double => ctx.num(src),
@@ -714,7 +690,7 @@ index d3706a8..09432bd 100644
          FieldKind::Integer if ctx.int_local.contains(&src) => format!("d{src}"),
          FieldKind::Integer => format!("ts_int_field_value_k({}, {field}u)", ctx.num(src)),
          FieldKind::Int32 | FieldKind::WideInt32 if ctx.narrow.contains(&src) || ctx.signed_int32_defs.contains(&src)
-@@ -40625,7 +40921,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
+@@ -40625,7 +40897,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
          let tctx = TmplCtx::new()
              .bool("is_else", open)
              .str("cond", &cond)
@@ -723,7 +699,7 @@ index d3706a8..09432bd 100644
              .str("src", &src_name)
              .bool("check_frozen", frozen_tests_on() && !elided_nf)
              .bool("proof_unfrozen", elided_nf && proof_check_enabled())
-@@ -41049,7 +41345,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41049,7 +41321,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -733,7 +709,7 @@ index d3706a8..09432bd 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -41111,7 +41408,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41111,7 +41384,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -743,7 +719,7 @@ index d3706a8..09432bd 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -43963,6 +44261,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -43963,6 +44237,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
              } else if ctx.unboxed.contains(&dst.0) {
                  let number = boxed_sum_as_number(s, src.0, ctx).unwrap_or_else(|| ctx.num(src.0));
                  s.push_str(&ctx.set_num(dst.0, &number));
@@ -752,7 +728,7 @@ index d3706a8..09432bd 100644
              } else {
                  s.push_str(&ctx.set_val(dst.0, &ctx.val(src.0)));
              }
-@@ -44069,14 +44369,22 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -44069,14 +44345,22 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          format!("(({test}) ? {value} : {direct})")
                      };
                      let kind = field_kind(c, field.0, ctx.classes);
@@ -778,15 +754,17 @@ index d3706a8..09432bd 100644
                          s.push_str(&ctx.set_val(dst.0, &guarded(kind.value_of(st), "")));
                      }
 diff --git a/analyzer/src/escape_ir.rs b/analyzer/src/escape_ir.rs
-index a6af5c2..1688ac2 100644
+index a6af5c2..54828dc 100644
 --- a/analyzer/src/escape_ir.rs
 +++ b/analyzer/src/escape_ir.rs
-@@ -242,6 +242,10 @@ pub struct ClassDef {
+@@ -242,6 +242,12 @@ pub struct ClassDef {
      /// the constructor (undefined until then).
      #[serde(default, skip_serializing_if = "Vec::is_empty")]
      pub unset_fields: Vec<u32>,
-+    /// The names that an object must have to be assignable to the class's type (the members that are not optional; "#": a
-+    /// private or protected one, which only a subclass has). None: not known, anything can stand behind the type.
++    /// Nothing but the class's instances stands behind its type: the exporter saw no other value flow into it. Where one does, the
++    /// names that an object must have to be assignable to the type (None: not known), "#" where only an instance has them.
++    #[serde(default)]
++    pub closed_type: bool,
 +    #[serde(default, skip_serializing_if = "Option::is_none")]
 +    pub required_members: Option<Vec<String>>,
      /// Diagnostic: why the class was demoted to unstable (empty if stable).
@@ -805,13 +783,14 @@ index 69bc089..3a2d6bf 100644
      }
      match mode {
 diff --git a/analyzer/src/soundness/mod.rs b/analyzer/src/soundness/mod.rs
-index bcf676a..56ae447 100644
+index bcf676a..ddc8c85 100644
 --- a/analyzer/src/soundness/mod.rs
 +++ b/analyzer/src/soundness/mod.rs
-@@ -87,6 +87,7 @@ mod tests {
+@@ -87,6 +87,8 @@ mod tests {
      fn make_class(id: u32, name: &str, parent: Option<u32>, fields: &[u32]) -> ClassDef {
          ClassDef {
              unset_fields: Vec::new(),
++            closed_type: true,
 +            required_members: None,
              id: ClassId(id),
              name: Some(name.into()),
@@ -829,24 +808,83 @@ index 53106e6..c60b541 100644
                  .filter_map(|(k, _)| k.parse::<u32>().ok().map(|fid| (c.id.0, fid)))
          })
          .collect();
+diff --git a/exporter/class_extract.ts b/exporter/class_extract.ts
+index 713b4b8..294fa4a 100644
+--- a/exporter/class_extract.ts
++++ b/exporter/class_extract.ts
+@@ -643,6 +643,11 @@ export class ClassExtractor {
+   // between classes (an upcast or a downcast carries the value along) and to
+   // the ancestors (an inherited method reads its `this` as the ancestor).
+   private flowSeed = new Map<number, string>();
++  /** The classes a cast claims a value to be of that its own type does not say (`{} as C`, `JSON.parse(s) as C`), and from
++   *  there as the flows go: such a value can lack a member. */
++  readonly partial = new Set<number>();
++  /** Whether something other than the class's instances can stand behind its type. */
++  openType(c: number): boolean { return this.flowSeed.has(c); }
+   private flowEdges = new Map<number, Set<number>>();
+   private leafCache = new Map<ts.Type, Map<number, ts.Type>>();
+ 
+@@ -779,7 +784,7 @@ export class ClassExtractor {
+     const narrows = kind !== "flow" && kind !== "param";
+     const claims = kind !== "flow";
+     if (s.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) {
+-      for (const c of this.classLeaves(t).keys()) this.seedFlow(c, `${kind}: any${this.flowSite(at)}`);
++      for (const c of this.classLeaves(t).keys()) { this.seedFlow(c, `${kind}: any${this.flowSite(at)}`); if (kind === "cast") this.partial.add(c); }
+       // a function of no known type: what it returns is read as the target's result
+       if (throughSignatures) {
+         for (const m of t.isUnionOrIntersection() ? t.types : [t]) {
+@@ -832,6 +837,7 @@ export class ClassExtractor {
+     const c = this.classIdOfInstanceType(t);
+     if (c !== undefined) {
+       const d = this.classIdOfInstanceType(s);
++      if (kind === "cast" && d === undefined && !this.checker.isTypeAssignableTo(s, t)) this.partial.add(c);
+       if (d !== undefined) {
+         if (d === c) return;
+         if (this.relatedClasses(d, c)) { this.flowEdge(d, c); return; }
+@@ -1160,7 +1166,7 @@ export class ClassExtractor {
+       grew = false;
+       for (const { param, arg, at } of this.passedTypes) {
+         if (!this.anyParameters.has(param)) continue;
+-        for (const c of this.classLeaves(arg).keys()) this.seedFlow(c, `the type argument of a parameter an any value flows into${this.flowSite(at)}`);
++        for (const c of this.classLeaves(arg).keys()) { this.seedFlow(c, `the type argument of a parameter an any value flows into${this.flowSite(at)}`); this.partial.add(c); }
+         for (const q of this.parametersIn(arg, new Set())) if (!this.anyParameters.has(q)) { this.anyParameters.add(q); grew = true; }
+       }
+     }
+@@ -1169,6 +1175,8 @@ export class ClassExtractor {
+     this.closeParameterFlows();
+     const work = [...this.flowSeed.keys()];
+     const done = new Set<number>();
++    const onward = (c: number): number[] => [...this.flowEdges.get(c) ?? [], ...(this.classes[c].parentId !== undefined ? [this.classes[c].parentId!] : [])];
++    for (const c of this.partial) for (const d of onward(c)) this.partial.add(d);   // (a Set is walked to its end as it grows)
+     while (work.length > 0) {
+       const c = work.pop()!;
+       if (done.has(c)) continue;
+@@ -1185,7 +1193,7 @@ export class ClassExtractor {
+       }
+     }
+     if (process.env.TSAOT_STRUCTURAL_LOG === "1") {
+-      for (const c of done) process.stderr.write(`[structural] ${this.classes[c].name}: ${this.flowSeed.get(c)}\n`);
++      for (const c of done) process.stderr.write(`[structural] ${this.classes[c].name}: ${this.flowSeed.get(c)}${this.partial.has(c) ? " (can lack a member)" : ""}\n`);
+     }
+   }
+ 
 diff --git a/exporter/exporter.ts b/exporter/exporter.ts
-index 3c6c182..7b45e09 100644
+index 3c6c182..5cd66f3 100644
 --- a/exporter/exporter.ts
 +++ b/exporter/exporter.ts
-@@ -13353,6 +13353,40 @@ class Exporter {
+@@ -13353,11 +13353,35 @@ class Exporter {
      } catch { return []; }
      return out;
    }
-+  /** The names an object must have to be assignable to the class's type; "#" where the type has a private or protected
-+   *  member, which only a subclass has. undefined: not known, or an object literal is asserted to be one (`{} as C`). */
++  /** The names an object must have to be assignable to the class's type, where something else than its instances flows into
++   *  the type; "#" where the type has a private or protected member, which only an instance has. undefined: nothing else
++   *  does, or it may lack a member (a cast claimed it). */
 +  requiredMembers(c: ClassInfo): string[] | undefined {
-+    const decl = this.classNodeOfId.get(c.id);
-+    const symbol = decl && (decl as unknown as { symbol?: ts.Symbol }).symbol;
-+    if (!decl || !symbol || c.isInternalCtx || this.untyped || this.assertedClasses().has(symbol)) return undefined;
++    const symbol = (this.classNodeOfId.get(c.id) as unknown as { symbol?: ts.Symbol } | undefined)?.symbol;
++    if (!symbol || this.untyped || !this.classExtractor.openType(c.id) || this.classExtractor.partial.has(c.id)) return undefined;
 +    const names: string[] = [];
 +    for (const m of this.checker.getPropertiesOfType(this.checker.getDeclaredTypeOfSymbol(symbol))) {
-+      const hidden = (m.declarations ?? []).some((d) => (ts.getCombinedModifierFlags(d) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) !== 0);
-+      if (hidden) return ["#"];
++      if ((m.declarations ?? []).some((d) => (ts.getCombinedModifierFlags(d) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) !== 0)) return ["#"];
 +      // (every object has the members of Object.prototype; a symbol's name is not known to the analyzer; a private name is
 +      // one per class)
 +      if ((m.flags & ts.SymbolFlags.Optional) !== 0 || m.name.startsWith("__@") || m.name in Object.prototype) continue;
@@ -854,30 +892,28 @@ index 3c6c182..7b45e09 100644
 +    }
 +    return names;
 +  }
-+  /** The classes that an object literal is asserted to be an instance of. */
-+  private assertedClasses(): Set<ts.Symbol> {
-+    if (this.assertedClassSymbols) return this.assertedClassSymbols;
-+    const out = this.assertedClassSymbols = new Set<ts.Symbol>();
-+    const bare = (e: ts.Expression): ts.Expression =>
-+      ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) ? bare(e.expression) : e;
-+    const visit = (n: ts.Node): void => {
-+      if ((ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) && ts.isObjectLiteralExpression(bare(n.expression))) {
-+        const type = this.checker.getTypeAtLocation(n);
-+        for (const t of type.isUnionOrIntersection() ? type.types : [type]) if (t.symbol && (t.symbol.flags & ts.SymbolFlags.Class) !== 0) out.add(t.symbol);
-+      }
-+      ts.forEachChild(n, visit);
-+    };
-+    for (const sf of this.program.getSourceFiles()) if (!sf.isDeclarationFile) visit(sf);
-+    return out;
-+  }
-+  private assertedClassSymbols: Set<ts.Symbol> | undefined;
    /** The number fields an instance can be read without: declared with no value (`x!: number`, a project that does not
-    *  ask for one), and not assigned by the constructor on every way through it, or read there before they are. */
+-   *  ask for one), and not assigned by the constructor on every way through it, or read there before they are. */
++   *  ask for one), and not assigned by the constructor on every way through it, or read there before they are. All of them
++   *  where a cast claims an instance (`{} as C`). */
    unsetNumberFields(c: ClassInfo): number[] {
-@@ -20462,6 +20496,7 @@ class Exporter {
+     const decl = this.classNodeOfId.get(c.id);
+     if (!decl || c.isInternalCtx) return [];
++    if (this.classExtractor.partial.has(c.id)) {
++      // (`{} as C`: the literal has what it has)
++      const params = decl.members.filter(ts.isConstructorDeclaration).flatMap((m) => m.parameters.filter((p) => ts.isParameterPropertyDeclaration(p, m)));
++      return [...decl.members.filter((m): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && !this.isStaticMember(m)), ...params]
++        .filter((m) => memberKeyName(m.name as ts.PropertyName) !== undefined && this.refKindOf(m.name) === "primitive")
++        .map((m) => this.internField(memberKeyName(m.name as ts.PropertyName)!));
++    }
+     const open = new Map<string, ts.PropertyDeclaration>();
+     for (const m of decl.members) {
+       if (!ts.isPropertyDeclaration(m) || m.initializer || this.isStaticMember(m)) continue;
+@@ -20462,6 +20486,8 @@ class Exporter {
          compactFields: isSpecializationClone || hasSpecializations ? [] : this.compactFieldIds(c, false),
          compactObjects: isSpecializationClone || hasSpecializations ? [] : this.compactFieldIds(c, true),
          unsetFields: this.unsetNumberFields(c),
++        closedType: c.isInternalCtx === true || (!this.untyped && !this.classExtractor.openType(c.id)),
 +        requiredMembers: this.requiredMembers(c),
          errorProtoKind: errorProtoKind ?? null,
        };
