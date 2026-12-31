@@ -1,0 +1,4 @@
+interface Token { kind: number; start: number; end: number }
+function scan(text: string): Token[] { const out: Token[] = []; let i = 0; while (i < text.length) { const c = text.charCodeAt(i), start = i; let kind = 0; if (c >= 97 && c <= 122) { kind = 1; while (i < text.length && text.charCodeAt(i) >= 97 && text.charCodeAt(i) <= 122) i++; } else if (c >= 48 && c <= 57) { kind = 2; while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) i++; } else i++; out.push({ kind, start, end: i }); } return out; }
+function main() { const text = "let abc = 123 + foo(x1, 45); ".repeat(400); let sum = 0; for (let r = 0; r < 60; r++) { const ts = scan(text), by = new Map<number, number>(); for (const t of ts) { sum += (t.end - t.start) * t.kind; by.set(t.kind, (by.get(t.kind) ?? 0) + 1); } sum += by.get(1)!; } console.log(sum); }
+main();

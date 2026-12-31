@@ -1,0 +1,3 @@
+function mul(a: number[][], b: number[][], n: number): number[][] { const c: number[][] = []; for (let i = 0; i < n; i++) { const row: number[] = []; for (let j = 0; j < n; j++) { let s = 0; for (let k = 0; k < n; k++) s += a[i][k] * b[k][j]; row.push(s); } c.push(row); } return c; }
+function main() { const n = 220, a: number[][] = [], b: number[][] = []; for (let i = 0; i < n; i++) { const x: number[] = [], y: number[] = []; for (let j = 0; j < n; j++) { x.push((i * j) % 7 + 0.5); y.push((i + j) % 5 + 0.25); } a.push(x); b.push(y); } const c = mul(a, b, n); let t = 0; for (const r of c) for (const v of r) t += v; console.log(t); }
+main();
