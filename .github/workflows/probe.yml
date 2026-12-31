@@ -1,0 +1,32 @@
+# Looking into something, and no check: git push -f origin HEAD:probe
+name: probe
+on:
+  push:
+    branches: [probe]
+concurrency:
+  group: probe
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  count:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-latest, ubuntu-24.04-arm]
+    name: can instructions be counted on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          uname -a; cc --version | head -1; cc -O2 probe/count.c -o count
+          if [ "$(uname -s)" = Darwin ]; then
+            for i in 1 2 3; do /usr/bin/time -l ./count 200000 2>&1 | grep "instructions\|cycles\|real"; done; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+          else
+            nproc; free -g | head -2
+            sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" valgrind > apt.log 2>&1 || tail -3 apt.log
+            sudo sysctl -w kernel.perf_event_paranoid=-1
+            for i in 1 2 3; do perf stat -e instructions:u,cycles:u ./count 200000 2>&1 | grep "instructions\|cycles\|elapsed\|not supported" || true; done
+            time valgrind --tool=none ./count 2000 2>&1 | tail -1; time valgrind --tool=callgrind --callgrind-out-file=/dev/null ./count 2000 2>&1 | grep "Collected\|refs" || true
+          fi
