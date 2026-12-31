@@ -79,6 +79,8 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   const t = checkSource(program, source, Infinity, { tested: true }), key = (res: Result, g: GoalResult): string => `${g.place.kind} ${g.place.node.pos} ${g.place.node.end} ${g.place.name} ${formatTy(res.lowered.program, g.place.goal!, res.lowered.typeNames, res.lowered.copies)}`;
   const open = new Set(r.goals.flatMap((g) => (g.verdict === "open" ? [key(r, g)] : [])));
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
+  // (only of a library is it known what a class is that comes from elsewhere, and what is tested here is a program)
+  if (r.lowered.extended.length) return [];
   if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
   // (a type that says something of an instance's fields says more than a test for its class sees)
   const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };

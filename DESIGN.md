@@ -1933,7 +1933,25 @@ each name, for now the answer rests on them too. Without `--library` nothing is 
 - When a program is run, a function that a package has got from it comes back from there under its own name; the certificate knows it by its type. That is no contradiction: what somebody
   may do with a thing by its type is all in the certificate, whatever thing it is (`compare` in `src/observe.ts`).
 - `export { x } from "package"` and `export * from "package"` hand on what the package says of it (2026-12-31): nothing of it runs here, and the report names the package among what is taken at its word.
-- There is no rule yet for a class that extends one from a package.
+- An accessor that has a setter alone gives undefined when it is read, whatever its type says: `h.heard` with `set heard(f: (n: number) => void)` is no function (2026-12-31, `onlySet`). TypeScript lets one read it.
+
+**A class that extends one from elsewhere** (2026-12-31, `standsBelow` and `writeTold` in `src/lower.ts`). `class SignJWT extends JWTClaimsBuilder` and `class Bus extends EventEmitter` had no rule, and
+with them a module had no answer at all. With `--library` a class stands now for the one above, made of what is declared of it:
+- Its instances have what the declaration says from the time on that `super(...)` has returned: the fields, the accessors (which may give something else each time, whatever has been stored there), and methods
+  that take and give what they say, call the functions that they are handed, and may throw anything. What the class itself has (`static of(...)`) is there from the beginning. What is `abstract` is not there.
+- An instance has more from there than that: nobody knows what `Object.keys(this)` gives, or `(this as any).more`.
+- The package has the instance, by the type of its own class: so it may call `taken(text)` of the class below with every text that its own `taken` takes, and store any label into it. That is where
+  an override that takes less is found, which TypeScript allows for a method.
+- What `super(...)` hands over is asked for by the signature that TypeScript has chosen for it, and for `new` of a class without a constructor of its own the same.
+- What the program puts in place of such a method is called there, and what a class below has in place of it.
+- `const Base: new () => Less = Shelf; class Books extends Base` is a class below Shelf, and the package calls what Shelf says, though `Less` does not tell of that. Where Shelf has type parameters
+  and `Base` says none it is not known which instances those are: no rule.
+- The answer rests on one promise more, which the report makes with the names of those classes: while one of these makes an instance it shows it to nobody and calls nothing that a class below has, and it gives back
+  no other object. A constructor that calls a method of the class below, before the fields of that are there, breaks it (as it does in one program, where that is looked at).
+- Of the library's own classes this is so for `EventEmitter` alone: `Map` and the errors have rules of their own, and an array, a promise or a buffer has in it what no declaration tells of.
+- What cannot be shown yet: a class's own type parameter handed up (`class Same<T> extends Box<T>`: what comes back for T is something from outside), a class that callers hand over as what is to be extended,
+  and `x instanceof Shelf`, which tells nothing of an `x: unknown`.
+- When such a program is run, what a package keeps in an instance beside what it declares is no contradiction, nor is a function of the package that the program has read from an instance (`compare` in `src/observe.ts`).
 
 **Names beside an index signature** (2026-12-31, `namedBeside` in `src/lower.ts`). In `{ exp?: number; [name: string]: unknown }` the index signature allows callers to store a text under a name that they have
 worked out, and that name may be "exp": TypeScript does not look. So every `claims.exp` was open. Callers now store nothing so under a name that the type tells of, where its type is not one that takes all that

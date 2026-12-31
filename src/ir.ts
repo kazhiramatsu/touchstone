@@ -337,6 +337,8 @@ export function target(i: Instr): number | undefined {
 const standsForOne = (t: Ty): boolean => t[0] === "obj" && t[1].some(([k]) => k === BEHIND);
 /** The name by which the type of an instance says which class it is of, where that class is written elsewhere: none here makes one. */
 export const ELSEWHERE = "\ue001class ";
+/** What an instance of a class below one from elsewhere has from there under names of which the declaration of that says nothing. */
+export const UNSAID = " \ue001unsaid";
 export const isElsewhere = (t: Ty | undefined): boolean => t?.[0] === "obj" && t[1].some(([k]) => k.startsWith(ELSEWHERE));
 /** Extract the class IDs when `tid` is a pure class or nullable class union (used by `--tested-casts`). */
 export function classGoals(p: Pick<Program, "types">, tid: number): number[] | undefined {
@@ -387,7 +389,9 @@ export function formatTy(p: Program, tid: number, names?: ReadonlyMap<number, st
     return named ? `\`${named}\`, which nothing in the program is` : "never";
   }
   const named = names?.get(tid);
-  if (named) return t[0] === "inter" && t[1].length === 2 && isElsewhere(p.types[t[1][1]!]) ? `\`${named}\`, which nothing in the program is` : named;
+  // (one of the program's classes may stand below such a one)
+  const ofNone = (u: Ty): boolean => u[0] !== "cls" || (u[1].length === 1 && p.classes[u[1][0]!]!.name === ELSEWHERE);
+  if (named) return t[0] === "inter" && t[1].length === 2 && isElsewhere(p.types[t[1][1]!]) && ofNone(p.types[t[1][0]!]!) ? `\`${named}\`, which nothing in the program is` : named;
   if (seen.has(tid)) return "...";
   const around = new Set([...seen, tid]), of = (id: number): string => formatTy(p, id, names, copies, deep, around);
   switch (t[0]) {
