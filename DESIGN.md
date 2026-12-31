@@ -2206,10 +2206,15 @@ name and not of the thing.
 **As long as nothing happens that has no rule** (2026-12-30, `src/provided.ts`; `touchstone check`). One place for which there is no rule kept a whole module without an answer, and
 most often the thing that has none cannot really be there: `p.provisional = 1` might store on `lstatSync`, as far as can be seen. Now such a place says that it does not. In front of
 the instruction the things of that kind go to a place of their own, from where nothing goes on, and all else is asked once more. The status stays "cannot tell", with the places, and
-the goals are answered on that condition: until the first such thing comes to one of these places, a run is one of the program that was asked. The kernel knows nothing of it, as with
-`--first`. There is no such answer where the place is the library's own, where the lowering itself has no rule for what is written (`norule`), and where nothing else can stand there:
-a condition that is never kept would make anything true. (Something from outside that comes from where one
-of those without a rule does may be that one, and is no other.) That the condition is kept in any run is not shown.
+the goals are answered on that condition (in `--json`, proved goals carry `"verdict": "provided"` rather than `"proved"`): until the first such thing comes to one of these places,
+a run is one of the program that was asked. The kernel knows nothing of it, as with `--first`. A function is separated by its body (`["body", f]`), and whether a value passes a
+condition test is asked of the search itself (`proof.passes`). There is no such answer where the place is the library's own, where the lowering itself has no rule for what is
+written (`norule`), where a gap cannot be isolated from ruled values at the same place (such as `"the library's symbol ..."` or two values of the same coarse test where only one has
+no rule), or where nothing else can stand there: a condition that is never kept would make anything true. (Something from outside that comes from where one of those without a rule
+does may be that one, and is no other.) When filtering non-number keys for an array of numbers on `setIndex`, other target objects are split off by `["made", "numbers"]` and keep
+all keys; all reasons sharing a test are preserved, and chained rewrites of an instruction are followed to the final instructions in `direct`, `byCallers`, `fromJson`, and `libraryBy`.
+That the condition is kept in any run is not shown — in particular, because object fields and joined branches are flow-insensitive, a place that in every run holds only an unruled
+value (such as a field initialized to `{}` and unconditionally overwritten with `lstatSync` before being read) still appears to have a ruled value beside it and receives a conditional answer.
 
 **What a guard of theirs says** (2026-12-30, `asksTheirs`, `asGuarded`). The other way round, a function of a caller's or of a package that is not read, whose type says `x is T`,
 `this is T`, `asserts x is T` or `asserts x`, is believed: it is right where it says yes and where it says no, and changes nothing while it looks. The report says so of those that are
