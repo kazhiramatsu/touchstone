@@ -491,8 +491,8 @@ void [gives(), has.gives(), two.m, (new Two() as any).m];`), text = (at: string)
   "the places where the form is not kept"() {
     const { program, source } = load(fileURLToPath(new URL("commands/form/places.ts", import.meta.url)));
     const found = (checked: boolean): string => broken(program.getTypeChecker(), source, checked).map((b) => `${position(b.node)} ${b.kind}`).join(" ");
-    const all = "2:57 loosened 3:53 cast 4:40 any 5:48 nonnull 6:98 index 6:106 index 6:115 index 7:22 guard 8:22 unset 9:63 delete 9:107 delete 9:115 loosened 9:128 delete 10:58 hole 10:71 hole 10:86 hole 11:71 shorter 13:45 replaced 13:62 replaced 14:48 prototype 14:80 prototype 14:125 prototype 15:71 writable 16:136 wider 16:140 wider 17:85 called 18:67 assigned 19:67 declared 20:60 any 21:42 cast";
-    return [...same("the places", found(false), all), ...same("where an index is asked for", found(true), all.replace(/ 6:\d+ index/g, ""))];
+    const all = "2:57 loosened 3:53 cast 4:40 any 5:48 nonnull 6:98 index 6:106 index 6:115 index 7:22 guard 8:22 unset 9:63 delete 9:107 delete 9:115 loosened 9:128 delete 10:58 hole 10:71 hole 10:86 hole 11:71 shorter 13:45 replaced 13:62 replaced 14:48 prototype 14:80 prototype 14:125 prototype 15:71 writable 16:136 wider 16:140 wider 17:85 called 18:67 assigned 19:67 declared 20:60 any 21:42 cast 24:163 index 24:192 index 24:204 index 24:220 index 24:244 index 25:130 index 25:150 index 25:169 index 25:195 index";
+    return [...same("the places", found(false), all), ...same("where an index is asked for", found(true), all.replace(/ \d+:\d+ index/g, ""))];
   },
   // (the same part asked for beside each of five others: what has been found so far is not to be written once more for each of the ways that led there)
   "a part that is asked for again and again"() {

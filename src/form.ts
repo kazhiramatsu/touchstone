@@ -99,6 +99,33 @@ export function broken(checker: ts.TypeChecker, file: ts.SourceFile, checked: bo
     const s = k === undefined ? undefined : checker.getPropertyOfType(on, k);
     return s !== undefined && (s.flags & ts.SymbolFlags.Optional) !== 0;
   };
+  /** Is there one under that name by no more than what the type says of every index, or of every name? */
+  const isGuessed = (from: ts.Type, k: string | undefined, list: boolean): boolean => !isVague(from) && !(from.flags & ts.TypeFlags.Never) && !(k !== undefined && checker.getPropertyOfType(checker.getApparentType(from), k)) &&
+    (list || checker.getIndexInfosOfType(checker.getApparentType(from)).length > 0);
+  const nameIn = (n: ts.PropertyName): string | undefined => ts.isIdentifier(n) || ts.isPrivateIdentifier(n) || ts.isStringLiteralLike(n) || ts.isNumericLiteral(n) ? n.text : ts.isComputedPropertyName(n) && ts.isStringLiteralLike(n.expression) ? n.expression.text : undefined;
+  /** `const [a] = xs`, `const { a } = all`: what is taken out of it so is read as `xs[0]` and `all.a` are. (What has an initial value has that where there is none.) */
+  const takenOut = (p: ts.BindingPattern): void => {
+    const from = checker.getTypeAtLocation(p), list = ts.isArrayBindingPattern(p);
+    p.elements.forEach((e, i) => {
+      if (ts.isOmittedExpression(e) || e.dotDotDotToken || e.initializer) return;
+      if (isGuessed(from, list ? String(i) : nameIn(e.propertyName ?? (e.name as ts.Identifier)), list)) add(e, "index");
+    });
+  };
+  /** The same for `[a] = xs` and `({ a } = all)`. */
+  const takenInto = (p: ts.Expression, from: ts.Type | undefined): void => {
+    if (!from) return;
+    const to = (e: ts.Expression, k: string | undefined, list: boolean): void => {
+      if (ts.isBinaryExpression(e) && e.operatorToken.kind === K.EqualsToken) return;
+      if (isGuessed(from, k, list)) add(e, "index");
+      const its = k === undefined ? undefined : checker.getPropertyOfType(checker.getApparentType(from), k);
+      if (ts.isArrayLiteralExpression(bare(e)) || ts.isObjectLiteralExpression(bare(e))) takenInto(bare(e), its ? checker.getTypeOfSymbol(its) : list ? checker.getIndexTypeOfType(from, ts.IndexKind.Number) : checker.getIndexTypeOfType(from, ts.IndexKind.String));
+    };
+    if (ts.isArrayLiteralExpression(p)) p.elements.forEach((e, i) => { if (!ts.isOmittedExpression(e) && !ts.isSpreadElement(e)) to(e, String(i), true); });
+    else if (ts.isObjectLiteralExpression(p)) for (const e of p.properties) {
+      if (ts.isPropertyAssignment(e)) to(e.initializer, nameIn(e.name), false);
+      else if (ts.isShorthandPropertyAssignment(e) && !e.objectAssignmentInitializer && isGuessed(from, e.name.text, false)) add(e, "index");
+    }
+  };
   const visit = (n: ts.Node): void => {
     // (what stands in a type says nothing of a value)
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
@@ -124,8 +151,10 @@ export function broken(checker: ts.TypeChecker, file: ts.SourceFile, checked: bo
       if (LINKING.has(k) && ts.isIdentifier(on) && (on.text === "Object" || on.text === "Reflect")) add(n, k === "deleteProperty" ? "delete" : "prototype");
       if (k === "assign" && ts.isIdentifier(on) && on.text === "Object" && n.arguments[0] && !isFresh(n.arguments[0])) add(n, "assigned");
       if (k === "stringify" && ts.isIdentifier(on) && on.text === "JSON" && n.arguments[0] && mayBeNothing(checker.getTypeAtLocation(n.arguments[0]))) add(n, "declared");
-    } else if (ts.isBinaryExpression(n) && n.operatorToken.kind >= K.FirstAssignment && n.operatorToken.kind <= K.LastAssignment) {
+    } else if ((ts.isArrayBindingPattern(n) || ts.isObjectBindingPattern(n)) && !checked) takenOut(n);
+    else if (ts.isBinaryExpression(n) && n.operatorToken.kind >= K.FirstAssignment && n.operatorToken.kind <= K.LastAssignment) {
       stores(n, n.left);
+      if (n.operatorToken.kind === K.EqualsToken && !checked) takenInto(bare(n.left), checker.getTypeAtLocation(n.right));
       // (`n += x` asks nothing of x)
       if (n.operatorToken.kind !== K.EqualsToken && isAny(checker.getTypeAtLocation(n.right)) && !isVague(checker.getTypeAtLocation(n.left))) add(n.right, "any");
     }

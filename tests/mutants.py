@@ -4809,6 +4809,18 @@ MUTANTS = [
     ('what a store may do is asked for each part of where it is stored', L, '    this.splitUp.set(own, o).set(theirs, undefined);\n', ''),
     ('a hole that is told is in everything of theirs', L, 'if (goal === undefined || tyAcceptsNullish({ types: this.types }, goal, "undef")) this.emit(["putElem", hit, left], node);', 'this.emit(["putElem", hit, left], node);'),
     ('what stands beside what is stored is not on its way', 'src/form.ts', 'ts.isBinaryExpression(e.parent) && e.parent.left === e && e.parent.operatorToken', 'ts.isBinaryExpression(e.parent) && e.parent.left !== e && e.parent.operatorToken'),
+    ('a pattern takes one more out of a list than there is', L, 'bound = arr && this.minBound(arr, list.end, k + 1);\n    return bound', 'bound = arr && this.minBound(arr, list.end, k);\n    return bound'),
+    ('a pattern takes nothing out of a list by its length', L, 'if (!list || !this.bounds.length || !types.every(', 'if (list || !types.every('),
+    ('what a pattern begins with runs nothing before the rest is read', L, ' || !before.every((x) => ts.isBindingElement(x.node) && ts.isIdentifier(x.node.name) && !x.initial)) return undefined;', ' || !before) return undefined;'),
+    ('no list of the module gets shorter before a pattern takes it apart', L, '    this.bounded.push({ fn: this.fn, at: list, to, of: rest, idx, bound });\n', ''),
+    ("no list of a caller's gets shorter before a pattern takes it apart", L, '      this.bounded.push({ fn: this.fn, at: list, to, of: theirs, idx, bound });\n', ''),
+    ('a pattern takes apart the list that has been asked for its length', L, '    for (const other of this.otherLists(list, bound.arr, node)) this.emit(["index", to, other, idx], node);\n', ''),
+    ('what a pattern gives an initial value is taken to be there', 'src/form.ts', 'if (ts.isOmittedExpression(e) || e.dotDotDotToken || e.initializer) return;', 'if (ts.isOmittedExpression(e) || e.dotDotDotToken) return;'),
+    ('what the type names is taken to be there', 'src/form.ts', '!(k !== undefined && checker.getPropertyOfType(checker.getApparentType(from), k)) &&', ''),
+    ('nothing that a pattern declares is taken to be there', 'src/form.ts', '    } else if ((ts.isArrayBindingPattern(n) || ts.isObjectBindingPattern(n)) && !checked) takenOut(n);', '    }'),
+    ('nothing that a pattern assigns is taken to be there', 'src/form.ts', 'if (n.operatorToken.kind === K.EqualsToken && !checked) takenInto(', 'if (false) takenInto('),
+    ('what a pattern in a pattern assigns is there', 'src/form.ts', 'if (ts.isArrayLiteralExpression(bare(e)) || ts.isObjectLiteralExpression(bare(e))) takenInto(', 'if (false) takenInto('),
+    ('a pattern asks for what it takes even where every index is asked for', 'src/form.ts', 'ts.isObjectBindingPattern(n)) && !checked) takenOut(n);', 'ts.isObjectBindingPattern(n))) takenOut(n);'),
 ]
 
 

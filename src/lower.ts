@@ -373,7 +373,7 @@ const OF_NONE: ArrRef = { base: -1, names: [], key: "" };
 interface Bound { arr: ArrRef; arrUntil: number; from: number; tests: readonly ts.Node[]; region: readonly ts.Node[]; parent?: Bound; also?: Bound; guards?: readonly Guard[]; needsProtoSafe?: true; noGrow?: { skipDst?: number; making?: ts.Node }; mayBeNaN?: true; rounds?: true; cut?: readonly ts.Node[]; spec: BoundKind }
 // (`cut`: the `xs.length` of `xs.length = n`, from which on it is known how long the list is: that store is none in between)
 /** A bounds-checked `arr[idx]` read to verify for intervening length/property mutations in `settle()`. */
-interface Bounded { fn: number; at: ts.ElementAccessExpression; to: number; of: number; idx: number; bound: Bound }
+interface Bounded { fn: number; at: ts.Expression; to: number; of: number; idx: number; bound: Bound }
 /** Where the program does something to a list of whoever calls the module after which nothing may stand in it where its type says that there is
  *  something: it stores behind the end, or deletes (where the index, or the new length, stands `by`), or makes the list `shorter`. */
 interface Left { fn: number; node: ts.Node; o: number; by?: number; shorter?: true }
@@ -10909,10 +10909,10 @@ class Lowering {
     this.writeRare();
   }
   /** May it be a text that is read there, and does the bound say nothing but how long that one is, which stands in a variable? */
-  private ofOneText(at: ts.ElementAccessExpression, bound: Bound): boolean {
+  private ofOneText(at: ts.Expression, bound: Bound): boolean {
     let one = !bound.arr.names.length;
     this.eachBound(bound, ({ arr, spec }) => { for (const r of [arr, ...(spec.kind === "copyOf" ? [spec.src] : []), ...(spec.kind === "lenLe" ? [spec.other] : [])]) if (r.key !== bound.arr.key) one = false; });
-    const t = this.typeOf(at.expression);
+    const t = this.typeOf(ts.isElementAccessExpression(at) ? at.expression : at);
     return one && (t.isUnion() ? t.types : [t]).some((u) => u.flags & ts.TypeFlags.StringLike);
   }
   /** What stands there where that may happen: what the program has given to things from outside, now that everything is known that may get
@@ -15318,13 +15318,36 @@ class Lowering {
         continue;
       }
       const its = this.temp(node);
-      if (apart !== undefined) this.emit(["copy", its, this.libraryPart(`${apart}.${key as string}`, node)], node); else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
+      const bound = array && typeof key === "string" ? this.partInRange(p, types, parts, node, Number(key)) : undefined;
+      if (apart !== undefined) this.emit(["copy", its, this.libraryPart(`${apart}.${key as string}`, node)], node);
+      else if (bound) this.partAsItIs(its, there, Number(key), bound, node);
+      else if (typeof key === "string") this.emit(["get", its, there, key], node); else this.emit(["index", its, there, this.expr(key)], node);
       const raw = initial ? this.temp(node) : q;
       this.emit(["copy", raw, this.alsoPut(its, typeof key === "string" ? key : undefined, node)], node);
       if (other !== undefined) { this.emit(["copy", raw, other], node); this.emit(["assume", raw, this.undef(node), ["there", rest!], true], node); }
       if (initial) { this.emit(["assume", q, raw, ["typeof", "undefined"], false], node); this.emit(["copy", q, this.expr(initial)], node); }
       to(q, [...this.partTypes(types, array, typeof key === "string" ? key : this.typeOf(key), from), ...(initial ? [this.typeOf(initial)] : [])], 0);
     }
+  }
+  /** What says that a list which a pattern takes apart has one there: `if (xs.length > 1) { const [, x] = xs; }`. (Only where nothing runs before it is read:
+   *  what stands in front of it takes no initial value, and is a name that is declared there.) */
+  private partInRange(p: ts.Node, types: readonly ts.Type[], parts: readonly Part[], node: ts.Node, k: number): { list: ts.Expression; bound: Bound } | undefined {
+    const list = ts.isVariableDeclaration(p.parent) ? p.parent.initializer : undefined, before = parts.slice(0, parts.findIndex((x) => x.node === node));
+    if (!list || !this.bounds.length || !types.every((t) => this.checker.isArrayType(t)) || !before.every((x) => ts.isBindingElement(x.node) && ts.isIdentifier(x.node.name) && !x.initial)) return undefined;
+    const arr = this.arrRefOf(list), bound = arr && this.minBound(arr, list.end, k + 1);
+    return bound && { list, bound };
+  }
+  /** Reads that one, as `xs[k]` would be read there (`elementAsItIs`). */
+  private partAsItIs(to: number, there: number, k: number, { list, bound }: { list: ts.Expression; bound: Bound }, node: ts.Node): void {
+    const idx = this.temp(node), { theirs, rest } = this.libraryMode ? this.byWhose(there, node) : { theirs: undefined, rest: there };
+    this.emit(["const", idx, "num", String(k)], node);
+    this.emit(["index", to, rest, idx, true], node);
+    if (theirs !== undefined) {
+      this.emit(["elem", to, theirs], node);
+      this.bounded.push({ fn: this.fn, at: list, to, of: theirs, idx, bound });
+    }
+    for (const other of this.otherLists(list, bound.arr, node)) this.emit(["index", to, other, idx], node);
+    this.bounded.push({ fn: this.fn, at: list, to, of: rest, idx, bound });
   }
   /** The parts of the pattern on the left of an assignment. */
   private partsOf(t: ts.ArrayLiteralExpression | ts.ObjectLiteralExpression): Part[] {

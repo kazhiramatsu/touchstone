@@ -21,3 +21,5 @@ export const added = (x: any): number => { let n = 0; n += x; return n; };
 export const taken = (x: any): string => x as string, bothWays = (xs: readonly string[], o: { a: string }): [readonly string[], { a: string }] => [xs, o];
 // (a type that tells of a guard is no guard)
 export interface Asks { is(x: unknown): x is string }
+export const patterns = (xs: string[], t: [string, ...string[]], m: RegExpExecArray, d: { [k: string]: string; b: string }, of: Set<string>): unknown => { const [a, , b = "", ...c] = xs, [e, f] = t, [g, h] = m, { b: i, j, k = "", ...l } = d, [n] = of; return [a, b, c, e, f, g, h, i, j, k, l, n]; };
+export const into = (xs: string[], d: { [k: string]: string; b: string }, n: { xs: string[] }): string => { let a = "", b = ""; [a, b = ""] = xs; ({ a, b } = d); ({ a: b, b: a } = d); ({ xs: [, a] } = n); [a, b] = [b, a]; return a + b; };

@@ -1893,6 +1893,8 @@ Then: what holds. `broken` lists the places where TypeScript takes somebody's wo
 hole, a method that is replaced, a `readonly` that is forgotten). `passed` says which of them an open goal has on its way, by the nodes of its route.
 - The list goes by the types and the text, like a linter, and nothing that is proved rests on it: the prover follows what comes of such a place as before. It is there to say
   *where*. A kind that is missing in it leaves a goal without a reason, and proves nothing.
+- What a pattern takes out of a list, or by a name that only an index signature tells of, is taken to be there as `xs[0]` is (`takenOut`, `takenInto`, since 2026-12-31: until then the
+  report said that the form is kept there). What has an initial value is not, nor is what a tuple names.
 - The prover takes from it what a linter cannot: the places from which nothing open comes are only counted.
 - Of 419 open causes in the 78 fixtures of what `--library` had wrong, 365 have such a place on their way. Most of the others are holes that show where the list is gone through
   (the place itself is another cause), what TypeScript lets through by itself, and what cannot be shown here.
@@ -2439,7 +2441,8 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
         `writeLe` (any plain variable `q < arr.length` / `q <= arr.length`; `matchBound` for reads ignores `writeLe`), and any of those
         transferred across a zero-arg `ys = xs.slice()` copy (`copyOf`, including lazy copy-on-write `let ys = undefined; ... ys = xs.slice()`)
         or `lenLe` (`xs.length <= ys.length`), where `noGrow` rejects intervening `INDEX` growth of `xs` while allowing direct writes on
-        the freshly copied `ys`.
+        the freshly copied `ys`. A pattern reads by these bounds too (2026-12-31, `partInRange`): `const [, x] = xs` after `xs.length > 1` takes
+        what `xs[1]` would. Only in a declaration, and only behind plain names: an initial value in front of it, or a target that is a property, may run something.
      3. Property receivers `base.prop` (and `base["prop"]` / `base.#prop`) emit `unsteady(base, prop)` fallbacks as unbounded `setIndex`,
         and `settle()` verifies `boundedWrites` (and `boundedLengths` for `.length = n`, `["length"] = n`, `.length -= k`, `.length--`
         truncations, which lower real program arrays with numeric `n <= arr.length` to `shrink` and fall back to `set "length"` for
