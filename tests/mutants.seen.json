@@ -1530,7 +1530,7 @@
  "a proxy's trap is told no symbol that the program names": "refused/symbols_told_to_traps.ts",
  "a read before an assignment in the same condition is none": "rules/what_a_test_assigns_twice.ts",
  "a reader of the answer is not told what is taken out of what a package has": "touchstone check --library --json joined/what_it_takes_out_of_what_a_package_has/entry.ts",
- "a reader of the answers is not told that a module takes nothing out of another": "touchstone check --library --apart --json commands/apart/entry.ts",
+ "a reader of the answers is not told that a module takes nothing out of another": "touchstone check --library --apart --json commands/apart/taken.ts",
  "a rejected promise is shown without why": "rules/a_rejected_promise_is_shown_with_why.ts",
  "a rejection is not thrown": "rules/settled_in_odd_ways.ts",
  "a request has no signal": "rules/a_controller_has_one_signal.ts",
