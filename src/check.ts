@@ -187,6 +187,11 @@ export function check(path: string, limit = Infinity, meant?: Meant, options?: L
     return answer(file, lowered, limit);
   });
 }
+/** The answers for each module of the program that begins with the file, asked by itself: what it has from the others is what that is declared to be. */
+export function* singly(path: string, meant?: Meant, options?: LoadOptions): Generator<Result> {
+  const { program } = modules(path, undefined, options);
+  for (const source of program.getSourceFiles()) if (!source.isDeclarationFile && /\.(ts|mts|tsx)$/.test(source.fileName) && !program.isSourceFileFromExternalLibrary(source)) yield checkSource(program, source, Infinity, { ...meant, library: true, singly: true });
+}
 /** (By itself, so that nobody holds TypeScript's program and its checker any more when the search needs the memory.) */
 function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.SourceFile; lowered: Lowered } {
   const { program, source } = load(path, options?.text, options);

@@ -4,18 +4,20 @@ import { existsSync, statSync, writeFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { joinOf } from "./bundle.ts";
 import ts from "typescript";
-import { check, describe, load, position, type LoadOptions, type Result } from "./check.ts";
+import { check, describe, load, position, singly, type LoadOptions, type Result } from "./check.ts";
 import { keep, undone, worse, type Kept, type Undone } from "./confirm.ts";
 import { observe, type Observation } from "./observe.ts";
 import { calls } from "./calls.ts";
 import { premises } from "./premises.ts";
-import { asked, CALLS, callsOf, callsReport, checkOf, premisesOf, premisesReport, report } from "./report.ts";
+import { asked, CALLS, callsOf, callsReport, checkOf, premisesOf, premisesReport, report, single, singles, type Single } from "./report.ts";
 import { show } from "./show.ts";
 import { lower, type Meant } from "./lower.ts";
 import { withTests } from "./write.ts";
 
 const USAGE = `touchstone check FILE...     what each typed place in the program can hold
   --library                  assume exported functions, classes, and APIs are called externally with typed arguments
+  --apart                    with --library: each module of the program that begins with the file by itself, with what it has from the others taken for what
+                             that is declared to be
   --classes                  ask only which class it is of what is typed by classes: undefined and null go through as any of
                              them, and nothing else is asked for
   --first                    what is plainly none of what a type allows goes no further than the place that says so: names the places at
@@ -121,6 +123,18 @@ function shown(path: string, r: Result, flags: Set<string>, out: unknown[]): num
   else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
   return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0;
 }
+/** Prints the answers for the modules of the program, each asked by itself, or adds them to `out`. */
+function shownApart(f: string, flags: Set<string>, out: unknown[]): number {
+  const path = resolve(f), all: Single[] = [];
+  for (const r of singly(path, meantBy(flags), projectOf(flags))) {
+    const its = r.file.fileName;
+    shown(its, r, flags, out);
+    if (!flags.has("--json")) console.log("");
+    all.push(single(relative(process.cwd(), its), r));
+  }
+  if (!flags.has("--json")) console.log(singles(all));
+  return all.some((s) => s.status === "cannot tell") ? 3 : all.some((s) => s.unkept || s.status !== "proved") ? 1 : 0;
+}
 /** The same for its functions. */
 function shownOf(path: string, r: Result, flags: Set<string>, out: unknown[]): number {
   if (r.status === "cannot tell") { if (flags.has("--json")) out.push({ ...premisesOf(path, r, []) }); else console.log(report(relative(process.cwd(), path), r)); return 3; }
@@ -134,13 +148,15 @@ function shownCalls(path: string, r: Result, flags: Set<string>, out: unknown[])
   if (flags.has("--json")) out.push(callsOf(path, r, all)); else console.log(all ? callsReport(relative(process.cwd(), path), r, all) : report(relative(process.cwd(), path), r));
   return all ? 0 : 3;
 }
+const meantBy = (flags: Set<string>): Meant => ({ tested: flags.has("--tested-casts"), mayThrow: flags.has("--tested-casts") || flags.has("--may-throw"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first"), provided: true });
+const projectOf = (flags: Set<string>): LoadOptions | undefined => { const at = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length); return at === undefined ? undefined : { tsconfig: resolve(at) }; };
 const COMMANDS: Record<string, { says: typeof shown; none: object }> = { check: { says: shown, none: { causes: 0, goals: [] } }, premises: { says: shownOf, none: { functions: [] } }, calls: { says: shownCalls, none: { format: CALLS, functions: null, unknown: null } } };
 /** The exit status for the file, with what it prints or what it adds to `out`. */
 function checked(f: string, flags: Set<string>, out: unknown[], { says, none } = COMMANDS.check!): number {
   const path = resolve(f);
-  const proj = [...flags].find((x) => x.startsWith(PROJECT))?.slice(PROJECT.length);
   try {
-    const meant = { tested: flags.has("--tested-casts"), mayThrow: flags.has("--tested-casts") || flags.has("--may-throw"), library: flags.has("--library"), classes: flags.has("--classes"), first: flags.has("--first"), provided: says === shown }, options = proj !== undefined ? { tsconfig: resolve(proj) } : undefined;
+    if (flags.has("--apart")) return shownApart(path, flags, out);
+    const meant = { ...meantBy(flags), provided: says === shown }, options = projectOf(flags);
     const held: { r?: Result } = { r: check(path, Infinity, meant, options) }, status = says(path, held.r!, flags, out), to = [...flags].find((f) => f.startsWith(WRITE))?.slice(WRITE.length);
     return (to === undefined ? 0 : write(held, to, path, meant, options)) || status;
   } catch (e) {
@@ -158,9 +174,10 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--may-throw", "--library", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
+  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--may-throw", "--library", "--apart", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
   const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
   const projects = [...flags].filter((f) => f.startsWith(PROJECT));
+  if (flags.has("--apart") && (command !== "check" || !flags.has("--library") || files.length > 1 || to.length || flags.has("--observe") || flags.has("--tested-casts"))) return usage();
   if (flags.has("--first") && (flags.has("--tested-casts") || flags.has("--may-throw")) || to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   const functions = command === "premises" || command === "calls";

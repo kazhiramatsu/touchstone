@@ -7,7 +7,7 @@
 //  - The comparison with Node (observe.ts): `valueOf` says where every expression's value stands.
 import ts from "typescript";
 import { ranges, span, type Host, type Known, type List } from "./ranges.ts";
-import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, UNSAID, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, ANY_NAME, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty } from "./ir.ts";
+import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, UNSAID, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, ANY_NAME, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty, putsOn } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
 import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
@@ -94,6 +94,10 @@ export interface Lowered {
   instanceOnly: readonly string[];
   /** From where a library has something that is taken to be what is declared of it: a module that is not the program's, or a name that `declare` says is there. */
   elsewhere: readonly string[];
+  /** Is it one of several modules, asked by itself (`Meant.singly`)? */
+  singly: boolean;
+  /** Where the global object stands, with what the module puts on it, if it does. */
+  globals: number | undefined;
   /** Where all stands that it has from each of them. */
   fromThere: readonly { from: string; all: number }[];
   /** Where the module takes something out of a list or an object (`unkept` in src/keeps.ts): by which instruction, out of what, and under which name, if that is known. */
@@ -911,8 +915,9 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`retold`: for these names of what does not stand in objects out of JSON it puts that there.) */
 /** (`mayThrow`: `x!.k` throws where x is undefined or null, which is what JavaScript does. With `tested` that is so as well.) */
 /** (`from`: the search has no room for this in the ways before that one.) */
-export interface Meant { from?: number; provided?: boolean; mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
-/** (`marked`: the program puts something under a name on a promise, a pattern, memory or an array of numbers that a caller has handed over.) */
+export interface Meant { from?: number; provided?: boolean; mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; singly?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
+/** (`singly`: it is one of several modules, asked by itself: what it has from the others is what that is declared to be.)
+ *  (`marked`: the program puts something under a name on a promise, a pattern, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */
 export type Told = "read" | "stored";
@@ -1146,6 +1151,7 @@ class Lowering {
   private readonly typeNames = new Map<number, string>([[0, "any"]]);
   private readonly tsTypeIds = new Map<ts.Type, number>();
   private readonly libraryMode: boolean;
+  private readonly singly: boolean;
   private readonly onlyClasses: boolean;
   /** The object and the index of a member access that has been read: what `x.n += 1` stores goes to the same. */
   private readonly parts = new Map<ts.Node, { object: number; index?: number }>();
@@ -1433,7 +1439,7 @@ class Lowering {
   private targetsAt: number | undefined;
   private sayingAt: number | undefined;
 
-  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, mayThrow = tested, allApart = false, library = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), claimants = new Map(), others = new Set(), bases = new Map(), common = new Set(), alone = new Set() }: Meant) {
+  constructor(program: ts.Program, file: ts.SourceFile, { tested = false, mayThrow = tested, allApart = false, library = false, singly = false, classes = false, meets = false, strangers = false, puts = false, equips = false, owns = false, protoIndexed = false, adds = new Set(), strays = false, heard, marked = false, unfollowed = false, touched = false, addresses = false, retold = new Set(), claimants = new Map(), others = new Set(), bases = new Map(), common = new Set(), alone = new Set() }: Meant) {
     this.alone = alone;
     this.claimants = claimants;
     this.others = others;
@@ -1448,6 +1454,7 @@ class Lowering {
     this.mayThrow = mayThrow;
     this.allApart = allApart;
     this.libraryMode = library;
+    this.singly = singly;
     this.onlyClasses = classes;
     this.strangers = strangers;
     this.puts = puts;
@@ -1604,8 +1611,9 @@ class Lowering {
       if (this.meets) this.fromOutside(out, this.keeps);
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
+    const others = new Set(this.singly ? this.importsOf(this.file).map(({ by }) => by) : []);
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], takes: this.takesOut, fromThere: [...this.fromElsewhere.values()].map(({ from, all }) => ({ from, all })), ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], beside: [...this.untold].sort((a, b) => Number(OF_TEXTS.has(a)) - Number(OF_TEXTS.has(b))), instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...[...this.fromElsewhere.values(), ...this.toldAbove.values()].map((x) => x.from), ...(this.libraryMode ? this.passedOn : [])])].sort(), extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), extendedHave: new Set(this.bodyOfTold.values()), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, namedBeside: [...this.namedBeside].sort(), numbersHeld: this.numbersHeld, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], takes: this.takesOut, globals: this.ownGlobals, singly: this.singly, fromThere: [...this.fromElsewhere.values()].map(({ from, all }) => ({ from, all })), ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], beside: [...this.untold].sort((a, b) => Number(OF_TEXTS.has(a)) - Number(OF_TEXTS.has(b))), instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...[...this.fromElsewhere.values(), ...this.toldAbove.values()].map((x) => x.from), ...(this.libraryMode ? this.passedOn : [])])].filter((from) => !others.has(from)).sort(), extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), extendedHave: new Set(this.bodyOfTold.values()), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, namedBeside: [...this.namedBeside].sort(), numbersHeld: this.numbersHeld, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1687,6 +1695,8 @@ class Lowering {
     if (!this.libraryMode) return;
     for (const [f, { code }] of this.fns.entries()) if (!this.library.has(f)) for (const [n, i] of code.entries()) {
       if (i[0] === "shrink" || i[0] === "set" && i[2] === "length") this.takesOut.push({ f, n, on: i[1], is: "cut", k: null });
+      const on = this.singly ? i[0] === "assign" || i[0] === "delete" || i[0] === "relink" ? i[1] : putsOn(i) : undefined;
+      if (on !== undefined) this.takesOut.push({ f, n, on, is: "shared", k: null });
       if (i[0] === "delete") this.takesOut.push(...(i[2] === null || namesElement(i[2]) ? [{ f, n, on: i[1], is: "hole", k: i[2] } as const] : []), { f, n, on: i[1], is: "lost", k: i[2] });
       if (i[0] === "set" || i[0] === "define" || i[0] === "getter") push(this.puttings, i[2], [f, i[1]] as const);
       else if (i[0] === "delete" && !this.holing.has(i)) push(this.takings, i[2], [f, i[1]] as const);
@@ -2370,6 +2380,12 @@ class Lowering {
       const join = joinOf(this.file);
       if (join?.exported.size) for (const n of this.file.statements.flatMap((s) => declared(s))) if (join.exported.has(n.text)) runDecl(this.checker.getSymbolAtLocation(n)!);
       for (const { all, type, node } of [...this.fromElsewhere.values(), ...this.toBeSaid]) this.emit(["copy", all, theirs(type, node)], node);
+      // (what is declared by `let`, `const` or `class` throws where it is read before that, and a `var` is asked for undefined where it stands)
+      if (this.singly && this.inRing()) {
+        const late = (d: ts.Declaration | undefined): boolean => d !== undefined && (ts.isEnumDeclaration(d) || ts.isModuleDeclaration(d)) && !ambient(d);
+        for (const [s, { all, node }] of this.fromElsewhere) if (late(s.valueDeclaration)) this.emit(["undef", all], node);
+        for (const s of this.file.statements) if (late(s as unknown as ts.Declaration)) { const its = this.checker.getSymbolAtLocation((s as ts.EnumDeclaration | ts.ModuleDeclaration).name), q = its && this.variables.get(key(its)!); if (q !== undefined) this.emit(["undef", q], s); }
+      }
       for (const { q, type, node } of this.heldThereBy) hand(q, type, node);
       for (const { d, on, k, args, node, fn, but } of this.toldCalls) if (this.putsElse || this.puttings.has(k)) this.writing(fn, () => {
         const all = this.temp(node), else_ = this.temp(node);
@@ -13012,8 +13028,23 @@ class Lowering {
   private readonly passedOn = new Set<string>();
   /** Is the import one of a module of the program's: the one that it stands in, or one that is used as a value? */
   private ofTheProgram(i: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
-    const module = this.checker.getSymbolAtLocation(i.moduleSpecifier!)?.declarations?.[0];
-    return joinOf(this.file)?.spaces.has(i.getStart(this.file)) === true || module !== undefined && ts.isSourceFile(module) && !module.isDeclarationFile;
+    return joinOf(this.file)?.spaces.has(i.getStart(this.file)) === true || !this.singly && this.moduleOf(i) !== undefined;
+  }
+  /** The module of the program from which something is imported. */
+  private moduleOf(i: ts.ImportDeclaration | ts.ExportDeclaration): ts.SourceFile | undefined {
+    const module = i.moduleSpecifier && this.checker.getSymbolAtLocation(i.moduleSpecifier)?.declarations?.[0];
+    return module && ts.isSourceFile(module) && !module.isDeclarationFile ? module : undefined;
+  }
+  /** What the module imports from others of the program, where it is asked by itself. */
+  private importsOf(f: ts.SourceFile): { by: string; module: ts.SourceFile }[] {
+    return f.statements.flatMap((s) => { const module = ts.isImportDeclaration(s) && s.importClause?.phaseModifier !== K.TypeKeyword || ts.isExportDeclaration(s) && !s.isTypeOnly ? this.moduleOf(s) : undefined; return module ? [{ by: ((s as ts.ImportDeclaration).moduleSpecifier as ts.StringLiteral).text, module }] : []; });
+  }
+  /** Do modules that import each other make a ring with this one in it? Then one of them may call a function here before this module has run, or this one what
+   *  stands in a module that has not. */
+  private inRing(): boolean {
+    const met = new Set<ts.SourceFile>(), todo = [this.file];
+    for (let f = todo.pop(); f; f = todo.pop()) for (const { module } of this.importsOf(f)) { if (module === this.file) return true; if (!met.has(module)) { met.add(module); todo.push(module); } }
+    return false;
   }
   /** What a library has from elsewhere is what is declared of it, if something is: another module, or what `declare` speaks of, keeps to its types as those do who call (`KEPT`). */
   private byDeclaration(e: ts.Node, s: ts.Symbol, from: string): number | undefined {

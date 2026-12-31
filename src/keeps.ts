@@ -1,14 +1,16 @@
 // What a module does to what it has from another one, or from the environment, that whoever calls a library is asked not to do (`KEPT` in src/report.ts).
-// The answer for the module takes for granted that those keep to their types, and they do that as long as it takes nothing out of what is theirs.
+// The answer for the module takes for granted that those keep to their types, and they do that as long as it takes nothing out of what is theirs, and changes nothing
+// that all of them have.
 import type * as ts from "typescript";
 import type { Program } from "./ir.ts";
 import type { Lowered } from "./lower.ts";
 import type { Proof } from "./prove.ts";
 
-/** What is taken: an element behind which there is none, one of which a hole stays, or what a dictionary has under a name. */
-export type Taking = "cut" | "hole" | "lost";
+/** What is taken: an element behind which there is none, one of which a hole stays, or what a dictionary has under a name. (And `shared`: something is put on what every module has.) */
+export type Taking = "cut" | "hole" | "lost" | "shared";
 export interface Unkept { node: ts.Node; is: Taking; from: readonly string[] }
-export const TAKES: Record<Taking, string> = { cut: "makes a list shorter", hole: "leaves a hole in a list", lost: "takes away what a type says to be there" };
+const TAKES: Record<Taking, string> = { cut: "makes a list shorter", hole: "leaves a hole in a list", lost: "takes away what a type says to be there", shared: "changes something that every module has" };
+export const says = ({ is, from }: Unkept): string => `${TAKES[is]}${from.length ? ` that it may have from ${from.map((k) => `\`${k}\``).join(" or ")}` : ""}`;
 
 /** The types of all that somebody gives who has something of these: what is in it, what a function gives, and what one hands to a function that it is given. */
 function given({ types }: Program, from: Iterable<number>): Set<number> {
@@ -27,8 +29,8 @@ function given({ types }: Program, from: Iterable<number>): Set<number> {
   return met[0];
 }
 
-export function unkept({ program: p, at, takes, fromThere }: Lowered, proof: Proof): Unkept[] {
-  if (!takes.length || !fromThere.length) return [];
+export function unkept({ program: p, at, takes, fromThere, globals }: Lowered, proof: Proof): Unkept[] {
+  if (!takes.length) return [];
   const by = new Map<string, Set<number>>();
   for (const { from, all } of fromThere) { const its = proof.at(all).flatMap(({ value: v }) => (v[0] === "typed" ? [v[1]] : [])); by.set(from, new Set([...(by.get(from) ?? []), ...given(p, its)])); }
   const mayBeUndefined = (id: number): boolean => { const t = p.types[id]!; return t[0] === "any" || t[0] === "undef" || t[0] === "union" && t[1].some(mayBeUndefined) || t[0] === "inter" && t[1].every(mayBeUndefined); };
@@ -42,8 +44,9 @@ export function unkept({ program: p, at, takes, fromThere }: Lowered, proof: Pro
     const field = t[1].find(([name]) => name === k);
     return field ? !field[1] : t[2] !== null && !mayBeUndefined(t[2]);
   };
-  const all = new Map<ts.Node, Unkept>();
+  const all = new Map<ts.Node, Unkept>(), everyones = new Set(globals === undefined ? [] : proof.at(globals).map(({ id }) => id));
   for (const { f, n, on, is, k } of takes) if (proof.runs(f)) {
+    if (is === "shared") { const node = at[f]![n]!; if (!all.has(node) && proof.at(on).some(({ id, value: v }) => v[0] === "shared" || everyones.has(id))) all.set(node, { node, is, from: [] }); continue; }
     const those = [...new Set(proof.at(on).flatMap(({ value: v }) => (v[0] === "typed" && isAsked(v[1], is, k) ? [v[1]] : [])))], from = [...by].flatMap(([name, its]) => (those.some((id) => its.has(id)) ? [name] : [])).sort(), node = at[f]![n]!;
     if (from.length && !all.has(node)) all.set(node, { node, is, from });
   }

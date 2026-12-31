@@ -1964,6 +1964,17 @@ what is wrong then is wrong in the package.
 - Not looked at yet, of the same promises: a method that is read by itself and called on something else, a list, a function or a `Map` that is handed over where the type tells of none, and an object with more than its type
   tells of. (That a method is replaced is a break of the form, and told as that.) With these, and the names that each module's report asks for, modules that are asked one by one could be put together to an answer for all of them.
 
+**Each module by itself** (2026-12-31, `--library --apart`, `Meant.singly`). Modules that import each other become one text (`src/bundle.ts`), and the answer is one for all of them. For a library of some size that takes long,
+or never ends, and one place without a rule leaves all of it without an answer. With `--apart` each module that the file reaches is asked by itself, as a library: what it has from another one is what that is declared to be, or
+what TypeScript has worked out for it, as with a package. The other module is asked for exactly that where it stands, and each is asked what it hands to the others. So where all of them are proved the first value that is not
+what its type says would have to come from a module that has been given one, and there is none before the first. (domutils: 8 modules in 4 seconds, 1,073 of 1,253 goals proved. As one program it had no answer after 10 minutes.)
+- That is so as long as the modules keep towards each other what callers are asked to keep, and the report says so once, for all of them. `unkept` looks at a part of it, and the list above says which.
+- `unkept` has one kind more here: something is put on what every module has (`globalThis.last = n`). By itself another module cannot know of it.
+- Modules that import each other in a ring may call one of them before it has run. A `const`, a `let` and a `class` throw then, and a `var` is asked for undefined anyway where it stands. An `enum` or a `namespace` is undefined: in a
+  ring that is added to it, for the module that has it and for those that import it. An import of types only makes no ring.
+- The summary at the end gives the sum of the goals, and names the modules of which nothing can be told. The exit status is that of the worst one, and 1 where something is not kept.
+- What this loses: what one module knows of the values of another. `const LIMIT = 5` is a `5` there by its type, but a function that never gives `undefined` though its type allows it is taken by its type.
+
 **A class that extends one from elsewhere** (2026-12-31, `standsBelow` and `writeTold` in `src/lower.ts`). `class SignJWT extends JWTClaimsBuilder` and `class Bus extends EventEmitter` had no rule, and
 with them a module had no answer at all. With `--library` a class stands now for the one above, made of what is declared of it:
 - Its instances have what the declaration says from the time on that `super(...)` has returned: the fields, the accessors (which may give something else each time, whatever has been stored there), and methods
@@ -2524,6 +2535,9 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
      `shift` leave of such a list stands under numbers, not under any name (`numberedOf` in `putElem` of the checker; the rule always said so).
    - In `--library` a list that a caller hands over may be one that the module has given out before, or one that the caller cuts through the module; and it is
      none that the module keeps for itself. What a caller does to it without the module is one of the promises that the report names.
+   - A list of numbers is none of texts, unless there is nothing in it, and then nothing can be taken out (2026-12-31, `areApart` and `mayBeOf`). So a module that has a `names.pop()` on a
+     caller's `string[]` leaves alone what goes through a `number[]` or a `Date[]` of theirs, and what it gives them as one. Two types are apart where they are of different kinds (text, number, ...),
+     or where the one is of an object that needs something no text has (a text is a `{ length: number }` too). Of two types of objects nothing is said: one object may be of both. Nor of a type parameter.
 
 ### Narrowing false opens for whole types
 
@@ -2535,9 +2549,6 @@ Several lowering and kernel refinements remove common false `undefined` and mixe
   to a class (literals, `Object.defineProperty`, computed accessor names, dynamic bases, prototype relinking).
 - **Syntactic non-falling control flow (`exits`) and exhaustive constant `switch` fallthrough (`emitFallthrough`).** Functions whose
   body syntactically cannot fall off the end — `switch` with `default` where every clause exits, `for (;;)` / `while (true)` without
-   - A list of numbers is none of texts, unless there is nothing in it, and then nothing can be taken out (2026-12-31, `areApart` and `mayBeOf`). So a module that has a `names.pop()` on a
-     caller's `string[]` leaves alone what goes through a `number[]` or a `Date[]` of theirs, and what it gives them as one. Two types are apart where they are of different kinds (text, number, ...),
-     or where the one is of an object that needs something no text has (a text is a `{ length: number }` too). Of two types of objects nothing is said: one object may be of both. Nor of a type parameter.
   reachable `break`, `try`/`catch`/`finally` where all paths exit, or labeled blocks — omit the implicit `return undefined` at function
   end without consulting TypeScript's `never` type. When a function can only fall off the end through `switch` statement(s) with no
   `default` whose clauses all exit without breaking and whose `case` labels are finite pure constants, `emitFallthrough` guards the
