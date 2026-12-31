@@ -7,7 +7,7 @@ import ts from "typescript";
 import { isAround } from "./around.ts";
 
 const K = ts.SyntaxKind;
-export type Break = "any" | "loosened" | "cast" | "nonnull" | "index" | "guard" | "unset" | "delete" | "hole" | "shorter" | "replaced" | "prototype" | "writable" | "wider" | "called" | "assigned" | "declared";
+export type Break = "any" | "loosened" | "cast" | "nonnull" | "index" | "guard" | "unset" | "delete" | "hole" | "shorter" | "replaced" | "prototype" | "writable" | "wider" | "called" | "assigned" | "declared" | "names" | "overload";
 /** What is said of each. */
 export const SAYS: Record<Break, string> = {
   any: "is `any`, and is taken for what is asked for there",
@@ -27,6 +27,8 @@ export const SAYS: Record<Break, string> = {
   called: "is called there with `any`",
   assigned: "gets whatever that has, by its type or not",
   declared: "gives undefined for some values, though TypeScript's own declaration says that it does not",
+  names: "may have anything under a name of which more is said here",
+  overload: "says more of a call than the function itself does",
 };
 export interface Broken { node: ts.Node; kind: Break }
 
@@ -52,11 +54,27 @@ export function broken(checker: ts.TypeChecker, file: ts.SourceFile, checked: bo
     if ((ts.isAsExpression(up) || ts.isTypeAssertionExpression(up)) && up.expression === e) return undefined;
     return checker.getContextualType(e);
   };
+  /** Does the one say of every name what does not fit one that the other may have? TypeScript asks only for those that have to be there. */
+  const mayHoldOther = (from: ts.Type, to: ts.Type): boolean => {
+    const each = from.getStringIndexType();
+    return each !== undefined && !isAny(each) && !(to.isUnion() && to.types.some((t) => !mayHoldOther(from, t) && checker.isTypeAssignableTo(from, t))) &&
+      (to.isUnion() ? to.types : [to]).some((t) => checker.isTypeAssignableTo(from, t) && checker.getPropertiesOfType(t).some((p) => (p.flags & ts.SymbolFlags.Optional) !== 0 && !checker.getPropertyOfType(from, p.name) && !checker.isTypeAssignableTo(each, checker.getTypeOfSymbol(p))));
+  };
+  /** One of several signatures: TypeScript asks only that the function itself may give the same, and may take it. (Of one with type parameters of its own nothing is said.) */
+  const overloaded = (d: ts.FunctionDeclaration | ts.MethodDeclaration): void => {
+    const its = d.body || !d.name ? undefined : checker.getSymbolAtLocation(d.name)?.declarations?.find((x) => (ts.isFunctionDeclaration(x) || ts.isMethodDeclaration(x)) && x.body !== undefined) as typeof d | undefined;
+    const one = checker.getSignatureFromDeclaration(d), all = its && checker.getSignatureFromDeclaration(its);
+    if (!one || !all || all.typeParameters?.length) return;
+    const fits = (from: ts.Type, to: ts.Type): boolean => isAny(from) || (to.flags & ts.TypeFlags.Void) !== 0 || checker.isTypeAssignableTo(from, to);
+    if (!fits(all.getReturnType(), one.getReturnType()) || one.parameters.some((p, i) => { const q = all.parameters[i]; return q !== undefined && !fits(checker.getTypeOfSymbol(p), checker.getTypeOfSymbol(q)); })) add(d, "overload");
+  };
   const handedOn = (e: ts.Expression): void => {
     const to = asked(e);
     if (!to || isVague(to) || to.flags & ts.TypeFlags.TypeParameter) return;
     const from = checker.getTypeAtLocation(e);
     if (isAny(from)) { if (!isAround(e)) add(e, "any"); return; }
+    // (of what is spread into an object that is asked of the whole)
+    if (!isAround(e) && !ts.isSpreadAssignment(e.parent) && mayHoldOther(from, to)) { add(e, "names"); return; }
     // (`setTimeout(f)`: whoever is handed it there may call it with anything)
     const takes = from.getCallSignatures()[0];
     if (takes?.parameters.some((p) => !isVague(checker.getTypeOfSymbolAtLocation(p, e))) && callsLoosely(to)) { add(e, "called"); return; }
@@ -130,6 +148,7 @@ export function broken(checker: ts.TypeChecker, file: ts.SourceFile, checked: bo
   const visit = (n: ts.Node): void => {
     // (what stands in a type says nothing of a value)
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return;
+    if (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) overloaded(n);
     if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) {
       if (!ts.isConstTypeReference(n.type)) {
         const from = checker.getTypeAtLocation(n.expression), to = checker.getTypeAtLocation(n);

@@ -1,7 +1,8 @@
-// open: 15:14, 15:21, 15:42, 16:14, 16:22, 16:44, 17:14, 17:22, 18:14, 18:21, 18:50, 19:14, 19:23, 19:46, 20:14, 20:21, 20:57
+// open: 16:14, 16:21, 16:42, 17:14, 17:22, 17:44, 19:14, 19:21, 19:50, 20:14, 20:23, 20:46, 21:14, 21:21, 21:57
 // as a library
 // `{ name?: unknown }` asks nothing of what has properties: a `name` may be there or not, and be what it likes. So whatever TypeScript knows to have properties is one,
-// a list and a function as well. (One that says what `name` is asks for more, and one that says that it is there.)
+// a list and a function as well. (One that says what `name` is asks for more, and one that says that it is there.
+// Only of a type that says what it has callers promise that it has nothing else there: `other`.)
 export interface Named { name?: unknown }
 export interface Told { name?: string }
 export interface There { name: unknown }

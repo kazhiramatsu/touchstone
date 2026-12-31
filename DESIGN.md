@@ -509,7 +509,7 @@ The second part of slice 3: accessors, `static`, `#names`, class expressions and
 - **A field is asked for what the object's own property holds** (`own`), an instruction that no program has. Asked by an
   ordinary read, a type would have run the getter of another class, and types are never evidence.
 - **Node reads by name what it prints**, and an accessor can have the name: the `href` of an object, as it might be a URL,
-  the `name` of its class and of those above it, and of what nobody catches its `name`, `stack` and `message`. Which
+  the `name` of its class and of those above it, and of what nobody catches its `name`, `stack` and `message` (not with `--library`: whoever calls catches it). Which
   names these are the tests ask Node itself (`tests/run.ts`), for the next version may have others. An object of which no
   `constructor` says whose instance it is is shown with the last of its prototypes, and that is asked the same (`unnamed` in
   `src/library.ts`).
@@ -591,7 +591,8 @@ The third part of slice 3: `(...xs) =>`, `f(a, ...xs)`, `[a, ...xs]`, `{ ...o }`
   hands over had anything under every name, for that `src` may have a property that nobody has told of. Now the copy has what the type says
   under each name that it tells of, and under all others what it says of all names, or anything. The certificate keeps this apart
   (`other`, and in `apart` the names that it does not stand under), and a reader of a name that is not listed there gets it: so
-  `{ y: 1n, ...src }` is still not proved to have a bigint `y`, and `const m: { more?: bigint } = { ...src }` stays open. What the caller's
+  `{ y: 1n, ...src }` is still not proved to have a bigint `y`, and `const m: { more?: bigint } = { ...src }` stays open, where a type parameter stands for
+  the type of `src` (of any other type callers promise that it has nothing there: "What a type does not tell of"). What the caller's
   object only inherits a copy would not have. That it has everything itself is one more promise, and the report says so.
   What the library gives an error, its message among it, is not listed, and nobody can promise that it is: a copy of an `Error` of theirs has none of it (`handedClass`), though TypeScript says so.
 - **`structuredClone`** (2026-12-31) made one object and one list for all that is in what it clones, so a clone of what callers hand over was anything at all. Where the type tells of data alone (`isData`: nothing
@@ -1977,6 +1978,25 @@ the signature allows, and the report names those. What they store under the name
 Nor do they store into an array of numbers that they have as something else (`inNumbers`), as when `x as Record<string, unknown>` gives them back what they have handed over as `unknown`: for that there is no rule (the name may be a
 number's or not), and all of the module was without an answer. The report says so where they can have one. By a type that is a list's or a tuple's nobody has one who has not been given it by a cast, and of
 `string[] | Uint8Array` an array of numbers is the second alone: they put no text on it. (Every module of jose that takes a key by `CryptoKey | JWK | Uint8Array` was without an answer for that.)
+
+**What a type does not tell of** (2026-12-31, `src/beside.ts`, `moreOf` and `spreadInto` in `src/lower.ts`). TypeScript takes an `{ alg: string }` for a `{ alg: string; crit?: string[] }`, though the thing may have
+anything under `crit`, and `{ ...given, ...more }` for what has all that `given` tells of, though `more` may have something else under one of those names. That is no mistake of the module's, and hardly ever one of its
+callers': of jose's `general/decrypt.ts` 424 of 470 goals were open for that, most of them. So callers promise one thing more: that an object has nothing under a name that its type does not tell of, where something of that type is taken
+here for something of a type that does. The report names those names, and where there are none it says nothing of it.
+- `besides` looks through the text for what is taken for what: an expression where another type is expected, what a list, a promise, a dictionary or a function has in it, a class for the one above it, what is spread
+  into an object or put there by `Object.assign`, and what is taken for something that is taken for a third. What it misses leaves a goal open and proves nothing. A cast counts where TypeScript had let it through without one.
+- A caller's thing has then a `crit?: never` in its type, the same that is there for a name that `in` asks for (`parting`).
+- Nothing is promised of what bounds a type parameter, or is in it: whoever calls `f<T extends A>(x: T)` chooses a type that may well tell of more, and has broken nothing. Nor of a `{}` or an `object`.
+- What is spread from such a thing has nothing under those names, not even undefined, so that what was there stays. Which values that is so for is asked of each value by its own type, and not by the type of the
+  expression. It has no `toString`, `valueOf` or `[Symbol.toPrimitive]` of its own either where the type tells of none (a copy with one runs code of the caller's when it is made a text, which they promise not to have).
+- A thing that is taken for a dictionary (`f(claims)` with `f: (all: Record<string, unknown>) => void`) may have something stored into it under any name. Under those for which its own type has something else they store nothing.
+- What is the module's own is followed as before: an object of its own that has more than its type tells of is found, whatever is promised.
+- Two such places are breaks of the form, and are told as that: something with an index signature that is taken for what has a name of its own beside others (`names`; an `unknown` under "crit" may be anything), and an
+  overload that says more than the function itself does (`overload`: nobody checks the one against the other).
+- What cannot be shown yet: a function `(x: B) => void` that is given back as an `(x: A) => void`. By what goes in there the callers promise it, but the function may be called here with something else.
+
+**What a library throws** (2026-12-31). Whoever calls catches it, and it is among all that they have got hold of: what they may ask of that they may ask of this. Until then it was also shown as Node shows what nobody has caught,
+and a `throw` of what a package had given as `unknown` was asked for its `name`, its `message` and its `cause`, whatever it was: with an error class of the module's own all of it was open.
 
 **A text that is offered** (2026-12-31). `"red" | (string & {})` and `"red" | (string & { _?: never })` are what one writes to be offered the "red" where any text will do. There is no more to such a type than that it is a text, and so it
 is lowered: as an intersection, what callers handed over by it was not shown to be of it.

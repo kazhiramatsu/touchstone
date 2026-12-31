@@ -1,4 +1,4 @@
-// open: 4:1, 6:3, 6:34, 6:78, 6:78, 6:84, 6:96, 7:56, 7:61, 7:130
+// open: 6:34, 6:78, 6:96
 // as a library
 // What callers throw themselves they could have shown in any case: a `throw` in the module says nothing of what they have.
 export class Things {

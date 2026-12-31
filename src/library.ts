@@ -37,6 +37,8 @@ export interface Out {
   primitive(v: number): boolean;
   /** The names that the type of this argument tells of. */
   told(idx: number): readonly string[];
+  /** What the argument there has is put into an object. */
+  puts(to: number, from: number, idx: number): void;
   /** The names under which an object of a literal's may have an accessor, if they are known. */
   readonly loose: readonly string[] | undefined;
   /** What the program looks for in what this call gives, or in what each call of a method by this name gives (src/looks.ts). */
@@ -1600,10 +1602,10 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     o.emit(["assume", literal, to, ["made", "literal"], true]);
     o.emit(["assume", other, to, ["made", "literal"], false]);
     const ks = [...new Set([to, ...from].flatMap((_, i) => o.told(i)))];
-    for (const s of from) {
+    for (const [i, s] of from.entries()) {
       copying(o, s);
       const name = alsoSymbols(o, listed(o, s), s), own = o.temp(), rest = o.temp(), more = o.temp(), by = o.settable.size ? to : other;
-      if (by === other) o.emit(["assign", literal, s, []]);
+      if (by === other) o.puts(literal, s, i + 1);
       if (ks.length) { o.emit(["obj", own]); o.emit(["assign", own, s, []]); }
       for (const k of ks) { const x = o.temp(); o.emit(["own", x, own, k]); o.emit(["set", by, k, x]); }
       o.emit(["obj", rest]); o.emit(["assign", rest, s, [...ks]]); o.emit(["values", more, rest]);

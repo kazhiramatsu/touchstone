@@ -158,7 +158,8 @@ place of a method that an object has, that they take nothing out of an array or 
 `delete`; TypeScript would let them), that nobody hands over, or gives back, one object under two types that do not agree, that what
 they hand over neither changes nor calls back by being read or made a text, that it has itself what its type says, and does not inherit it
 (`{ ...o }` would leave that out), that it is no function, no array and nothing of the library's where the type tells of none (`{ a: number }` is none), and that
-a `Map` or a `Promise` is one of the library's own. What the module imports from a package, or `declare` says is there, is what its declaration says,
+a `Map` or a `Promise` is one of the library's own. Where the module takes an `{ a: string }` for an `{ a: string; b?: number }`, as TypeScript lets it, they hand over
+nothing for the first that has something under `b`: the report says for which names that matters. What the module imports from a package, or `declare` says is there, is what its declaration says,
 and so is what the environment has and no rule here tells of (`crypto.subtle`, `document`),
 and keeps to its types as callers do; the report names where it has something from. A function of theirs whose type says `x is T` or `asserts x` is right about that, and
 changes nothing while it looks; those that are asked are named too. Where the module looks into something that they hand over or give back as `unknown`

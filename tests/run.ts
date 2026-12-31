@@ -216,6 +216,7 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "commands/form/stored.ts"], 1, /2:67 +what is stored in `o\.name`[^]*\n +for the form is not kept at 2:76\n/],
     [["check", "--library", "commands/form/numbers_as_names.ts"], 1, /stores nothing into an array of numbers that it has as something else;/],
     [["check", "--library", "commands/form/no_numbers.ts"], 0, /^(?![^]*into an array of numbers)[^]*7 goals, 7 proved/],
+    [["check", "--library", "rules/what_bounds_a_type_parameter.ts"], 1, /under one of these names where its type does not name it, and puts nothing there: `d`,\n/],
     [["check", "--library", "commands/their_guards.ts"], 0, /is so, and stays so, and they change nothing while they look: `isBig`, `isSmall`;/],
     [["check", "--library", "--json", "commands/form/uncalled.ts"], 1, /"alone": \[\s+\{\s+"name": "cast",\s+"at": "1:7"\s+\},\s+\{\s+"name": "new Left",\s+"at": "2:1"\s+\}/],
     [["check", "commands/form/broken.ts"], 0, /^\S+: \d+ goals, \d+ proved, \d+ never reached\n$/],
