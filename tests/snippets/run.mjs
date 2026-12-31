@@ -86,7 +86,7 @@ const THEIRS = `(() => {
 
 /** (Where what one snippet does may be done to all of a batch, that is more than is worth waiting for: half of the batch is less
  *  than half of that.) */
-const proven = (l, room = grammar === "handed" ? 2_000_000 : Infinity) => prove(l.program, { ...l, room, most: room });
+const proven = (l, room = grammar === "handed" ? 500_000 : Infinity) => prove(l.program, { ...l, room, most: room });
 /** Does the program put something of its own on one of the library's things? That is looked for everywhere then. (Every other batch does.) */
 let more = false;
 /** The snippets with what each `see` saw that the certificate lacks; undefined for a batch that is refused. */
