@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# garnet's KPIs (docs/kpi.md there), before its own run has them
+# What garnet pays in tsc-ts for a test at each place where it believes a type
 name: probe
 on:
   push:
@@ -10,20 +10,24 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  kpi:
+  tsc:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        kind: [base, tsc]
-    name: kpi (${{ matrix.kind }})
+        include:
+          - { name: plain, define: "", hints: "0" }
+          - { name: num, define: "-DTS_MEASURE_NUM_CHECK", hints: "0" }
+          - { name: count, define: "-DTS_MEASURE_NUM_CHECK -DTS_MEASURE_NUM_COUNT", hints: "0" }
+          - { name: hints, define: "", hints: "1" }
+          - { name: both, define: "-DTS_MEASURE_NUM_CHECK", hints: "1" }
+    name: tsc-ts (${{ matrix.name }})
     steps:
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 2d687fe86d1f6c09f6cd255a76b3aa9e92518f40
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: here }
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 3c5ca0aaf49a21181c217c3aa3d3b5786855bc18 && python3 here/probe/num_check.py garnet
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
-      - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1)
-      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi
-      - run: cd garnet && mkdir -p build && scripts/kpi.sh ${{ matrix.kind }} build/kpi.tsv
-      - if: always()
-        run: sed 's/^/KPI /' garnet/build/kpi.tsv
+      - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
+      - run: bash here/probe/measure2.sh "$PWD/garnet" "${{ matrix.name }}" "${{ matrix.define }}" "${{ matrix.hints }}"
