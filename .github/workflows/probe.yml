@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# Where garnet's tsc-ts dies on Linux: the binary of run 52946980058, under gdb
+# garnet's KPIs (docs/kpi.md there), before its own run has them
 name: probe
 on:
   push:
@@ -9,19 +9,21 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-  actions: read
 jobs:
-  crash:
+  kpi:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [base, tsc]
+    name: kpi (${{ matrix.kind }})
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: here }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: bin-plain, path: bin, run-id: 52946980058, github-token: "${{ github.token }}" }
-      - run: |
-          chmod +x bin/tsc-ts; sudo apt-get update -q > /dev/null; sudo apt-get install -y -q gdb > /dev/null 2>&1; which gdb; ulimit -a | grep -i "stack\|virtual\|lock"; cat /proc/sys/vm/overcommit_memory /proc/sys/vm/max_map_count
-          mkdir -p libs p; (cd libs && npm pack -s @scriptc/cli-darwin-arm64@0.4.0 > /dev/null && tar xzf *.tgz); export TSC_TS_LIB_DIR=$PWD/libs/package/dist/lib/typescript/lib TSAOT_CPUS=1 TSC_TS_CACHE=0; ls $TSC_TS_LIB_DIR | wc -l
-          echo 'const a: number = "x"; export { a };' > p/a.ts; echo '{"compilerOptions":{"strict":true,"noEmit":true},"files":["a.ts"]}' > p/tsconfig.json; cd p
-          for v in "--version" "--help" "-p . --singleThreaded"; do echo "== $v"; TSAOT_CRASH_TRACE=1 ../bin/tsc-ts $v 2>&1 | head -40 | cut -c1-200; echo "exit ${PIPESTATUS[0]}"; done
-          gdb -q -batch -ex "set pagination off" -ex "handle SIGSEGV stop nopass" -ex run -ex "info registers pc sp x0 x1 x2 x3 x8 x9 x19 x20" -ex "x/6i \$pc-12" -ex "bt 30" -ex "info proc mappings" --args ../bin/tsc-ts -p . --singleThreaded 2>&1 | cut -c1-220 | tail -110
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 2d687fe86d1f6c09f6cd255a76b3aa9e92518f40
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: garnet/.node-version }
+      - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1)
+      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi
+      - run: cd garnet && mkdir -p build && scripts/kpi.sh ${{ matrix.kind }} build/kpi.tsv
+      - if: always()
+        run: sed 's/^/KPI /' garnet/build/kpi.tsv
