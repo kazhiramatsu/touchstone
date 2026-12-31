@@ -9,7 +9,7 @@ import ts from "typescript";
 import { ranges, span, type Host, type Known, type List } from "./ranges.ts";
 import { ABOVE, ANEW, ANEW_THERE, ASKS, ASYNC_ITERATOR, BEHIND, CUSTOM, ELSEWHERE, UNSAID, isElsewhere, HAS_INSTANCE, ITERATOR, MAKES, NO_LIST, ANY_NAME, NUMBERED, RETURNS, THEIRS, WHATEVER, SPREADABLE, SYMBOLS, TO_PRIMITIVE, TO_STRING_TAG, classGoals, spell, sources, target as instrTarget, tyAcceptsNullish, type Answer, type Args, type AVal, type Bitwise, type Class, type Fn, type Instr, type Makes, type Numeric, type PKind, type Program, type Made, type PropTest, type Test, type Ty, putsOn } from "./ir.ts";
 import { arrayCoercers, coercers, functionMembers, isIndex, namesElement, objectMembers, mayEq, mayTruthy, ownSymbols, sharedNames, Tables, unmadeNames } from "./tables.ts";
-import { declared, inert, isOpen, joinOf, refers } from "./bundle.ts";
+import { declared, inert, isOpen, joinOf, NOT_YET, refers } from "./bundle.ts";
 import { isAround, isFilled } from "./around.ts";
 import { freeIn } from "./common.ts";
 import { CLONED_WHOLE, LESS, OF_THE_WEB, SEARCHED, URL_PARTS, alike, opaque, alsoCalled, ownly, APART, applied, arrayCalls, ASYNC_GENERATOR, asyncEnds, awaited, awaitedEach, BARE, below, borrowed, byIterator, construct, delegated, copying, disposed, DOING_MORE, EACH, ends, ownNames, ownValues, ERRORS, MADE_ALONE, OF_ERRORS, everyName, FILLING, FLAGS, GENERATOR, RETURNED, HELPER, KEYS, STORED, slot, holding, instance, isTheirName, iterate, ofLists, keyQuestion, libraryCalls, libraryClasses, libraryConstants, libraryNews, MADE, madeOutside, numberCalls, numericCalls, OF_ALL, OF_ARRAYS, OF_FUNCTIONS, OF_THE_LANGUAGE, outsideCalls, patternCalls, PROMISE, promised, prototypeOf, refusedWhere, REJECT, REJECTED, RESOLVE, SENT, settle, shownByItself, SIZES, stringCalls, theirOwn, uncaught, UNLIKE, unwritten, VALUES, where, analyzeRegex, BUFFER, NUMBERS, makeNums, SHARED_SLICE, OF, matchAllAny, matchAllWithPattern, matchAny, matchWithPattern, replaceAny, execWritten, splitAny, patternExec, searchAny, UNKNOWN_PATTERN, type ArrayCall, type Asked, type Constant, type LibraryFunction, type Out, type Through, type LibraryClass, type LiteralVal, type PatternInfo, shownByCallers } from "./library.ts";
@@ -12896,7 +12896,7 @@ class Lowering {
     if (lib !== undefined) return lib === "Symbol" ? this.asItIs(lib, e) : this.libraryPart(lib, e);
     const why = this.noVariable(e, s);
     if (s && s.flags & ts.SymbolFlags.Enum && !this.enumsAsObjects.has(key(s)) && this.enumValues(s)) throw new Error("an enum is read where nobody was seen to ask for it");
-    if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, `${e.text}, ${why}`);
+    if (!s || why) return this.elsewhere(e, s) ?? this.refuse(e, e.text.startsWith(NOT_YET) ? "an `export default` of what is not there yet, or is declared again" : `${e.text}, ${why}`);
     const q = this.read(this.variable(s), e), by = key(s);
     // (where the program assigns to a class's name, TypeScript writes another variable for it inside of the class, which is set
     //  only when the static fields and blocks have run. For one that has decorators itself it does as well: that is set when they have run)

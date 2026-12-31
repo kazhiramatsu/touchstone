@@ -4369,6 +4369,7 @@
  "what is put into theirs by what it came as is not found by the class": "rules/what_instanceof_says_of_theirs.ts",
  "what is put on a caller's map is theirs all the same": "rules/a_method_put_on_a_callers_map.ts",
  "what is put on a class is put on whatever its name stands for": "rules/class_whose_name_is_assigned.ts",
+ "what is put on a function is another declaration of it": "joined/default_of_a_function_with_more_on_it/entry.ts",
  "what is put on a promise of theirs is on no other type of it": "rules/a_name_put_on_their_promise.ts",
  "what is put on a thing of theirs has to be nothing else than a method": "rules/put_on_what_only_callers_make.ts",
  "what is put on a thing of theirs is asked only of what the module makes as well": "rules/put_on_what_only_callers_make.ts",

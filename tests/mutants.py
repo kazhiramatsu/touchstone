@@ -4915,6 +4915,7 @@ MUTANTS = [
     ('what a run finds in a thing is held against the first of the lists that it may be in', O, 'some = (is: (all: Sight[]) => boolean): boolean => [...there].some((s) => is(values(s)));', 'some = (is: (all: Sight[]) => boolean): boolean => [...there].slice(0, 1).some((s) => is(values(s)));'),
     ('what a run finds is held against the list of values that was put together first', O, '(lists[s] ??= cert.sets[s]!.flatMap(sight))', '(lists[0] ??= cert.sets[s]!.flatMap(sight))'),
     ('what a value may look like is what the first may', O, '(shown[i] ??= look(cert.vals[i]!))', '(shown[0] ??= look(cert.vals[i]!))'),
+    ('what is put on a function is another declaration of it', U, '(x.declarations ?? []).filter((d) => !ts.isExpression(d))', '(x.declarations ?? [])'),
 ]
 
 

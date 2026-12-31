@@ -269,6 +269,9 @@ function places(pieces: readonly Piece[], length: number): Pick<Joined, "origin"
     },
   };
 }
+/** What stands for an `export default x` that is not what x is later: nothing has the name, so whoever asks for it has no rule. */
+export const NOT_YET = "default_of_what_is_not_there_yet_or_is_declared_again";
+
 /** (`leave`: the elements that stay as they are, by what `given` calls them. `alone`: the entry by itself, to which the others are what packages are.) */
 export function joined(program: ts.Program, entry: ts.SourceFile, leave: ReadonlySet<string> = new Set(), alone = false): Joined {
   const checker = program.getTypeChecker() as Resolver, options = program.getCompilerOptions();
@@ -377,7 +380,8 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     const once = (x: ts.Symbol): boolean => {
       if (!(x.flags & ts.SymbolFlags.Value)) return true;
       // (a namespace adds to what has the name, and has to have done so)
-      const all = x.declarations ?? [], g = all[0]?.getSourceFile();
+      // (nor does it matter what is put on a function later, which TypeScript counts among its declarations: `f.version = 1`)
+      const all = (x.declarations ?? []).filter((d) => !ts.isExpression(d)), g = all[0]?.getSourceFile();
       if (!g || g.statements.flatMap((t) => declared(t)).filter((n) => n.text === x.name).length !== all.length) return false;
       const before = (d: ts.Declaration): boolean => (g === f ? d.end <= s.pos : files.indexOf(g) < files.indexOf(f));
       return all.every((d) => ts.isFunctionDeclaration(d) || ts.isInterfaceDeclaration(d) || (before(d) && (ts.isClassDeclaration(d) || ts.isModuleDeclaration(d) || (ts.isVariableDeclaration(d) && all.length === 1))));
@@ -385,7 +389,7 @@ export function joined(program: ts.Program, entry: ts.SourceFile, leave: Readonl
     if (e && tops.has(e) && !assigned.has(e) && once(e)) continue;
     // (that has no rule: the name is used where the export stands, so that a program that names it as a type alone is
     //  refused too)
-    if (e && tops.has(e) && !assigned.has(e)) { tops.set(t, { file: f, text: "default_of_what_is_not_there_yet_or_is_declared_again", ambient: false }); unthere.add(s as ts.ExportAssignment); continue; }
+    if (e && tops.has(e) && !assigned.has(e)) { tops.set(t, { file: f, text: NOT_YET, ambient: false }); unthere.add(s as ts.ExportAssignment); continue; }
     copies.set(t, s as ts.ExportAssignment);
     tops.set(t, { file: f, text: "default", ambient: false });
   }
