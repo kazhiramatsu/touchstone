@@ -220,10 +220,10 @@ const MANY_KINDS = 1000;
 const REBASED = 32;
 /** So many names at most are asked for one by one, where the type does not say which there are. */
 const MANY_NAMES = 24;
-/** What an error has itself, and no copy of it: these are not counted. */
 /** Is that a class's type or an interface, or one of those with type arguments? What there is to know of one is what these are: the rest is said where it is declared. */
 const isNamedType = (t: ts.Type): boolean => t.isClassOrInterface() || (((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0 && (t as ts.TypeReference).target.isClassOrInterface());
 const MANY_TYPES = 200;
+/** What an error has itself, and no copy of it: these are not counted. */
 const uncounted: ReadonlySet<string> = new Set(["message", "stack", "cause", "errors"]);
 const sizeOf = (ps: readonly Path[]): number => ps.reduce((n, p) => n + p.length + 1, 0);
 const sameTest = (s: Path[number], t: Path[number]): boolean => s.truth === t.truth && s.test[0] === t.test[0] && s.given === t.given && s.through === t.through && s.of === t.of && s.made === t.made && s.fresh === t.fresh && JSON.stringify(s.test) === JSON.stringify(t.test);
@@ -5160,13 +5160,13 @@ class Lowering {
     const f = d.getSourceFile();
     return this.program.isSourceFileDefaultLibrary(f) || (f.isDeclarationFile && /\/@types\/node\//.test(f.fileName));
   }
-  /** Is there such a type in this one, as far as this looks? (`bound` gets the type parameters of the functions in it. With `closed` nothing is looked for in what the library
-   *  says that its own have: what is a type parameter there is one of a method's, or stands for what is said beside the name.) */
-  private typeIn(t: ts.Type, is: (u: ts.Type) => boolean, bound = new Set<ts.Type>(), closed = false): boolean {
+  /** Is there such a type in this one, as far as this looks? (`bound` gets the type parameters of the functions in it. What is a type parameter in a class, an interface or a tuple is one of a
+   *  method's, or stands for what is said beside the name.) */
+  private typeIn(t: ts.Type, is: (u: ts.Type) => boolean, bound = new Set<ts.Type>()): boolean {
     const met = new Set([t]), typed = (p: ts.Symbol): ts.Type => this.checker.getTypeOfSymbolAtLocation(p, this.file);
     const signed = (g: ts.Signature): ts.Type[] => { for (const u of g.typeParameters ?? []) bound.add(u); return [g.getReturnType(), ...g.getParameters().map(typed)]; };
     const inside = (u: ts.Type): readonly ts.Type[] => u.isUnionOrIntersection() ? u.types : u.flags & ts.TypeFlags.Index ? [(u as ts.IndexType).type]
-      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(isNamedType(u) || closed && (this.checker.isTupleType(u) || this.isDefaultLibOnly(u.getSymbol())) ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
+      : u.flags & ts.TypeFlags.Object ? [...this.typeArgumentsOf(u), ...u.aliasTypeArguments ?? [], ...(isNamedType(u) || this.checker.isTupleType(u) ? [] : [...this.checker.getPropertiesOfType(u).map(typed), ...[...u.getCallSignatures(), ...u.getConstructSignatures()].flatMap(signed)])]
       : u.flags & ts.TypeFlags.Instantiable ? [this.checker.getBaseConstraintOfType(u) ?? u] : [];
     for (let some: readonly ts.Type[] = [t], deep = 0; some.length && deep < 7; deep++) {
       if (some.some(is)) return true;
@@ -12347,7 +12347,7 @@ class Lowering {
   private openlyTaken(c: ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression): number | undefined {
     if (!this.libraryMode || ts.isSatisfiesExpression(c)) return undefined;
     const C = this.checker, t = C.getTypeFromTypeNode(c.type), of = this.typeOf(bare(c)), its = new Set<ts.Type>();
-    if (!this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter ? !its.has(u) : (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).some((v) => !its.has(v))), its, true) || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;
+    if (!this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter ? !its.has(u) : (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).some((v) => !its.has(v))), its) || !(of.flags & ts.TypeFlags.Any) && C.isTypeAssignableTo(of, t)) return undefined;
     return this.takenOpenly(t);
   }
   private takenOpenly(t: ts.Type): number {
@@ -12362,7 +12362,7 @@ class Lowering {
    *  T, nobody sees here whether it is one. (`this is Ok<T, E>` speaks of the T of the thing it is called on.) */
   private claimedOpenly(is: ts.Type, whole: ts.Type | undefined): number | undefined {
     const C = this.checker, goal = this.goalOf(is), of = (t: ts.Type): readonly ts.Type[] => (t.isUnion() ? t.types : [t]), nothing = (t: ts.Type): boolean => (t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)) !== 0;
-    const open = (t: ts.Type): boolean => this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter) !== 0 || (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).length > 0, new Set(), true);
+    const open = (t: ts.Type): boolean => this.typeIn(t, (u) => (u.flags & ts.TypeFlags.TypeParameter) !== 0 || (u.flags & ts.TypeFlags.Instantiable) !== 0 && this.paramsIn(u).length > 0);
     if (!whole || !open(is)) return goal;
     const [fits, others] = [true, false].map((so) => of(whole).filter((u) => C.isTypeAssignableTo(u, is) === so)) as [ts.Type[], ts.Type[]];
     // (`Exclude<T, undefined>` of an `x: T`)

@@ -6,4 +6,4 @@ export const map = (o: Texts): string[] => Object.keys(o).sort().map((k) => o[k]
 let n: number | undefined = 1;
 export function set(): void { n = undefined; }
 export const kept = (o: Texts): number => { if (n !== undefined) { Object.keys(o); return n; } return 0; };
-export const some = (): unknown => WebAssembly.validate(new Uint8Array(1));
+export const some = (): unknown => import.meta;
