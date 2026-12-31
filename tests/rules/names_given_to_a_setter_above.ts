@@ -1,4 +1,4 @@
-// open: 5:44, 6:7, 6:62, 6:69, 6:81
+// open: 6:7, 6:62, 6:69, 6:81
 // `Object.assign` calls a setter that stands above the object: the object has the name not itself then, and a spread makes it.
 class B { b = 2; }
 interface O { x: B; y: B }
