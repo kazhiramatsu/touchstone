@@ -661,6 +661,7 @@
  "a condition that came out false gives what it gives where it is true": "rules/what_a_test_assigns_twice.ts",
  "a condition that is never kept is taken for one": "touchstone check --library commands/provided/always_happens.ts",
  "a condition with two answers says nothing": "rules/told_apart_wherever_it_is_written_out.ts",
+ "a conditional goal in JSON says proved instead of provided": "touchstone check --json --library commands/provided/may_happen.ts",
  "a constant for a prototype is none where its first use takes a method": "rules/what_everything_inherits_from.ts",
  "a constant loses its library object": "rules/library_aliases.ts",
  "a constant names nothing in `in` where it is false": "rules/a_name_that_a_constant_keeps.ts",

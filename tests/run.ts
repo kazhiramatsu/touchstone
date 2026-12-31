@@ -246,7 +246,7 @@ piece("tables of whole numbers", () => {
     [["check", "commands/elements/kept.tsx"], 3, /3:21 +no rule for JSX/],
     // (as long as nothing happens that has no rule the rest is told, but not where that always does)
     [["check", "--library", "commands/provided/may_happen.ts"], 3, /cannot tell\n +3:60 +no rule for [^\n]*\n\n +as long as none of that happens: 13 goals, 10 proved, 3 open from 1 cause\n/],
-    [["check", "--json", "--library", "commands/provided/may_happen.ts"], 3, /"status": "cannot tell"[^]*"provided": true/],
+    [["check", "--json", "--library", "commands/provided/may_happen.ts"], 3, /"status": "cannot tell"[^]*"provided": true[^]*"verdict": "provided"(?![^]*"verdict": "proved")/],
     [["check", "--library", "commands/provided/beside_another.ts"], 3, /cannot tell\n +3:60 +no rule for [^\n]*\n +7:13 +no rule for extending undefined\n +7:39 +no rule for extending the class A\n(?![^]*as long as none of that happens)/],
     [["check", "--library", "commands/provided/always_happens.ts"], 3, /4:1 +no rule for storing \.mine on the function node:fs\.lstatSync\n(?![^]*as long as none of that happens)/],
     [["check", "--library", "commands/provided/library_function_beside_class.ts"], 3, /7:22 +no rule for new of the function node:fs\.lstatSync\n\n +as long as none of that happens: 6 goals, 3 proved, 3 open from 1 cause\n[^]*it can be Date/],

@@ -96,7 +96,7 @@ names a class of the program is asked for by that class, and another one with th
 | | |
 |---|---|
 | `format` | `touchstone check 1`, with another number when what a reader goes by has changed |
-| `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why. With `provided: true` they say what is so as long as nothing in `gaps` happens |
+| `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why. With `provided: true` they say what is so as long as nothing in `gaps` happens, and their `verdict` is `provided` instead of `proved` |
 | `unkept` | with `--library`, where the module takes something out of what it has from elsewhere (`from`) that whoever calls a library is asked to leave there: `cut`, `hole` or `lost` |
 | `library`, `tested`, `classes`, `first` | whether `--library`, `--tested-casts`, `--classes` or `--first` was asked for (and `apart: true`, if it is one of several modules, each by itself): the answer holds as long as callers keep to their types, or of the program with its tests in it, or of classes alone, or as far as the first wrong value |
 | `files` | the modules of the program: `file`, seen from the first one's folder, and the `bytes` and the `sha256` of what stands on the disk |

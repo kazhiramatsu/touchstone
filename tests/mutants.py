@@ -4577,6 +4577,7 @@ MUTANTS = [
     ('a key condition for an array of numbers filters other objects at the same instruction too', 'src/provided.ts', 'if (numbered && proof.at(p.fns[f]!.code[n]![1] as number).some((h) => h.value[0] !== "nums"))', 'if (false)'),
     ('a second reason under the same condition test overwrites the first', 'src/provided.ts', '    let one = all.tests.get(key);\n    if (!one) all.tests.set(key, (one = { test, truth: of.value !== undefined, whys: new Set() }));\n    one.whys.add(why);', '    all.tests.set(key, { test, truth: of.value !== undefined, whys: new Set([why]) });'),
     ('an instruction rewritten twice for conditions falls out of its tables', 'src/provided.ts', 'const into = (i: Instr): Instr[] => { const next = anew.get(i); return next ? next.flatMap(into) : [i]; };', 'const into = (i: Instr): Instr[] => anew.get(i) ?? [i];'),
+    ('a conditional goal in JSON says proved instead of provided', 'src/report.ts', 'verdict: provided && g.verdict === "proved" ? "provided" : g.verdict,', 'verdict: g.verdict,'),
     ('what has no rule goes on to the instruction', 'src/provided.ts', '["assume", to, from, test, !truth]', '["copy", to, from]'),
     ('what happens on a condition is told as if nothing had a rule missing', 'src/check.ts', 'status: provided.length ? "cannot tell" : ', 'status: '),
     ('the conditions are not told beside what leaves the program without an answer', 'src/check.ts', ', ...more, ...provided]);', ', ...more]);'),

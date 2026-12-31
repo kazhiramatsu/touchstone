@@ -147,12 +147,13 @@ const named = (r: Result, text: string): string => { const names = joinOf(r.file
 export function json(path: string, r: Result): object { return JSON.parse(named(r, JSON.stringify(entry(path, r)))) as object; }
 function entry(path: string, r: Result): object {
   const form = formOf(r), number = new Map(form.all.map((b, i) => [b, i]));
-  return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), ...(r.status === "cannot tell" && r.goals.length > 0 && { provided: true }), causes: causes(r).length,
+  const provided = r.status === "cannot tell" && r.goals.length > 0;
+  return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), ...(provided && { provided: true }), causes: causes(r).length,
     ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...((r.status !== "cannot tell" || r.goals.length > 0) && { harm: form.harm.has(b) }) })) }),
     ...((r.lowered.fromThere.length || r.lowered.singly) && { unkept: unkept(r.lowered, r.proof).map((u) => ({ at: position(u.node), to: position(u.node, true), kind: u.is, says: says(u), from: u.from })) }),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     ...(r.lowered.alone?.size && { alone: alone(r).map(({ name, at }) => ({ name, at: position(at) })) }),
-    goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),
+    goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: provided && g.verdict === "proved" ? "provided" : g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),
       strays: g.strays.map((s) => ({ value: s.name, ...(s.against && { against: s.against }), route: s.route.map((x) => `${x.what} ${position(x.node)}`) })) })) };
 }
 
