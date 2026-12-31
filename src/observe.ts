@@ -712,8 +712,10 @@ const push = <K, V>(m: Map<K, V[]>, k: K, vs: V[]): void => { const a = m.get(k)
 
 /** What the run showed and the certificate does not have. */
 export function compare(r: Result, seen: Recording): Miss[] {
-  const l = r.lowered, { cert } = r.proof, sight = sights(l, r.proof), places = new Map<string, number>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
-  const values = (vs: number[]): Sight[] => vs.flatMap((i) => sight(cert.vals[i]!));
+  const l = r.lowered, { cert } = r.proof, look = sights(l, r.proof), places = new Map<string, number>(), nodes = new Map<string, ts.Node>(), out: Miss[] = [];
+  const shown: Sight[][] = [], sight = (i: number): Sight[] => (shown[i] ??= look(cert.vals[i]!));
+  // (one list of values is that of thousands of names: they are put together where a run has seen something, and once)
+  const lists: Sight[][] = [], values = (s: number): Sight[] => (lists[s] ??= cert.sets[s]!.flatMap(sight));
   const place = (what: string, n: ts.Node, q: number): void => { places.set(`${what} ${where(n)}`, q); nodes.set(`${what} ${where(n)}`, n); };
   for (const [n, q] of l.valueOf) place("value", n, q);
   for (const [n, f] of l.fnOf) {
@@ -754,33 +756,33 @@ export function compare(r: Result, seen: Recording): Miss[] {
   if (seen.stopped !== undefined && !stopsOf(r, new Map([[seen.stopped, 0]])).some(([, , , of]) => r.goals.some((g) => g.id === of && (g.verdict === "open" || g.verdict === "in part")))) out.push({ seen: "something of another kind", at: whereItIs(r, seen.stopped), where: "what stands there" });
   // (a test that has thrown has to be one of those that the answer asks for. It may let something else through, and be open)
   if (seen.threw !== undefined) for (const g of r.goals) if (where(g.place.node) === seen.threw && (g.place.kind === "claim" || g.place.kind === "given" || g.place.kind === "nonnull") && g.verdict !== "tested" && g.verdict !== "open") out.push({ seen: "something else", at: position(g.place.node), where: `\`${g.place.name}\``});
-  const handed = l.elsewhere.length ? r.proof.at(l.program.given).flatMap((h) => sight(h.value)) : [];
+  const handed = l.elsewhere.length ? r.proof.at(l.program.given).flatMap((h) => sight(h.id)) : [];
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     // (and where the program puts something on what comes from outside a function of the library's may have it: `Meant.puts`)
     const there = q === undefined ? [] : r.proof.at(q), put = l.puts && what === "value" && v[0] === "fn" && THEIR_FUNCTIONS.has(v[1]) && !there.some((h) => h.value[0] === "outside" || h.value[0] === "shared");
     // (what somebody of whom only the types are known has got of the program's is one of theirs when it comes back: whatever they do with it they may do then as well)
     const back = there.some((h) => h.value[0] === "typed") && handed.some((s) => among(v, [s]));
-    if (q !== undefined && !put && (back || among(spelled(v), there.flatMap((h) => sight(h.value))))) continue;
+    if (q !== undefined && !put && (back || among(spelled(v), there.flatMap((h) => sight(h.id))))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
   }
   // (an array has an element at its index, or with those that may stand at any, and the rest under its name, or with what may
   //  stand under any; another thing keeps apart what it has been given under numbers that nobody knew)
-  const inside = new Map<string, Sight[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
+  const inside = new Map<string, number[]>(), key = (holder: Sight, k: string | null): string => JSON.stringify([holder, k]);
   // (under each name that the holder may have in a run)
-  for (const [h, k, s] of cert.field) for (const x of sight(cert.vals[h]!)) push(inside, key(x, k), values(cert.sets[s]!));
-  for (const [h, s] of cert.elems) for (const x of sight(cert.vals[h]!)) push(inside, key(x, null), values(cert.sets[s]!));
+  for (const [h, k, s] of cert.field) for (const x of sight(h)) push(inside, key(x, k), [s]);
+  for (const [h, s] of cert.elems) for (const x of sight(h)) push(inside, key(x, null), [s]);
   // (and what it may have under every name but these)
   const but = new Map<string, Set<string>[]>();
-  for (const [h, ks] of cert.apart) for (const x of sight(cert.vals[h]!)) push(but, key(x, OTHER), [new Set(ks)]);
+  for (const [h, ks] of cert.apart) for (const x of sight(h)) push(but, key(x, OTHER), [new Set(ks)]);
   const others = (h: Sight, k: string): string[] => (but.get(key(h, OTHER))?.some((ks) => !ks.has(k)) ? [OTHER] : []);
   // (nobody says what something from outside holds)
   for (const [h, k, v] of seen.held) {
     if (h[0] === "inst" && (libraryClasses.has(h[1]) || nodeClasses.has(h[1]))) continue;
     // (what somebody of whom only the types are known has put there may be one of the program's, as above)
-    const there = [spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])]), ...others(h, spell(k)), ...(inside.has(key(h, spell(k))) ? [] : [UNSAID])].flatMap((at) => inside.get(key(h, at)) ?? []);
-    if (among(spelled(v), there) || there.some((x) => x[0] === "outside") && handed.some((x) => among(v, [x]))) continue;
+    const there = new Set([spell(k), ...(h[0] === "arr" && !namesElement(spell(k)) ? [arrayKeeps(spell(k)) ? ANY_NAME : TAKEN] : [null, ...(h[0] !== "arr" && namesElement(spell(k)) ? [NUMBERED] : [])]), ...others(h, spell(k)), ...(inside.has(key(h, spell(k))) ? [] : [UNSAID])].flatMap((at) => inside.get(key(h, at)) ?? [])), some = (is: (all: Sight[]) => boolean): boolean => [...there].some((s) => is(values(s)));
+    if (some((all) => among(spelled(v), all)) || some((all) => all.some((x) => x[0] === "outside")) && handed.some((x) => among(v, [x]))) continue;
     out.push({ seen: tell(v), at: h[0] === "obj" || h[0] === "arr" ? position(made.get(h[1]) ?? r.file) : "-", where: h[0] === "arr" ? `element ${k} of ${tell(h)}` : k === KEYS || k === VALUES ? `a ${k === KEYS ? "key" : "value"} in ${tell(h)}` : `\`.${k}\` of ${tell(h)}` });
   }
   return out;

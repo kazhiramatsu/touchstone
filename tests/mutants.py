@@ -4797,7 +4797,7 @@ MUTANTS = [
     ('what a class of the program has itself is unknown there', L, 'if (k !== undefined) known.add(k); }', '}'),
     ('what a constructor of a package sets is there only afterwards', L, ' : told && this.classes[told.is]!.born;', ' : told && [];'),
     ('the record knows nothing of what a package keeps', O, '...(inside.has(key(h, spell(k))) ? [] : [UNSAID])]', '...[]]'),
-    ('a package puts nothing of ours into its fields', O, 'there.some((x) => x[0] === "outside") && handed.some((x) => among(v, [x]))', 'false'),
+    ('a package puts nothing of ours into its fields', O, 'some((all) => all.some((x) => x[0] === "outside")) && handed.some((x) => among(v, [x]))', 'false'),
     ('the record has a function of a package for one of the program', O, 'l.extendedHave.has(v[1]) || ', ''),
     ('a class that is extended is not named', L, 'extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), ', 'extended: [], '),
     ('the search begins with the first way whatever it is told', P, 'for (const way of WAYS.slice(Math.max(from, large ? 2 : 0))) {', 'for (const way of WAYS.slice(large ? 2 : 0)) {'),
@@ -4912,6 +4912,9 @@ MUTANTS = [
     ('an element has no rule in a module by itself', 'src/check.ts', 'const its = isNameless(source) || hasElements(source) ||', 'const its = isNameless(source) ||'),
     ('a module by itself does not see what another one declares for all', 'src/check.ts', 'alone ? one.program.getRootFileNames() : undefined', 'undefined'),
     ('who goes through all accessors of a thing does not hear of one under another name', P, 'for (const s of this.watchers.get(v) ?? []) this.wakeAnew(s); }\n    return h;', '}\n    return h;'),
+    ('what a run finds in a thing is held against the first of the lists that it may be in', O, 'some = (is: (all: Sight[]) => boolean): boolean => [...there].some((s) => is(values(s)));', 'some = (is: (all: Sight[]) => boolean): boolean => [...there].slice(0, 1).some((s) => is(values(s)));'),
+    ('what a run finds is held against the list of values that was put together first', O, '(lists[s] ??= cert.sets[s]!.flatMap(sight))', '(lists[0] ??= cert.sets[s]!.flatMap(sight))'),
+    ('what a value may look like is what the first may', O, '(shown[i] ??= look(cert.vals[i]!))', '(shown[0] ??= look(cert.vals[i]!))'),
 ]
 
 
