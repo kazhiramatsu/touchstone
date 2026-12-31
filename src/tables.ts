@@ -373,6 +373,8 @@ export class Tables {
 
   /** What each signature of such a function gives, and the places to which goes what it is handed (`undefined`: nobody knows). */
   private signatures(tid: number): ([number, readonly number[]] | undefined)[] {
+    const known = this.signed.get(tid);
+    if (known) return known;
     const go = (fuel: number, id: number): ([number, readonly number[]] | undefined)[] => {
       if (fuel === 0) return [undefined];
       const t = this.tyOf(id);
@@ -381,9 +383,11 @@ export class Tables {
       // (where it is undefined or null there is nothing to call, and nothing comes of it)
       if (t[0] === "union") { const called = t[1].filter((u) => this.tyOf(u)[0] !== "undef" && this.tyOf(u)[0] !== "null"); return called.length === 1 ? go(fuel - 1, called[0]!) : [undefined]; }
       return [];
-    };
-    return go(this.p.types.length + 1, tid);
+    }, all = go(this.p.types.length + 1, tid);
+    this.signed.set(tid, all);
+    return all;
   }
+  private readonly signed = new Map<number, ([number, readonly number[]] | undefined)[]>();
   /** What a function of this type gives, where all its signatures say the same: which of them a call is by is not known here. */
   callRet(tid: number): number | undefined {
     const all = this.signatures(tid), one = all[0]?.[0];

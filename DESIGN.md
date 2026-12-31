@@ -1729,6 +1729,14 @@ library of five hundred lines ran out of room for telling its calls apart, and o
   Each of them is entered in a step of its own (`oneByOne`), so that not all are gone through again when there is one more.
 - **A base that is a part of another whose whole is there goes no further** (`isWithin`, 2026-12-31): `if (o.kind !== "a") o = on ? o : x;` leaves both in one place, and seven such lines one behind the
   other left a hundred bases there, of which each was gone through beside each.
+- **What has gone out is called together** (2026-12-31, `calledTogether`, `crossCalls`): under each name of each object that callers have had in hand may stand any function that has gone out. An
+  instruction that calls such a method went through each two of them, 400 objects and 400 functions, in each context. Now it goes once through the functions, and once through the objects: what code
+  from outside runs is called with everything that has gone out in any case, and what callers' own functions are handed goes by their types to one place for all.
+- **That something came from outside is still known behind the tests that the entry asks** (`behind`): the entry takes apart what callers have, by what made it, before it calls it. The functions of
+  the module that are left then were taken for calls that tell something, and each got a context for each of twenty places in the entry.
+- **All things are one name** (`crossNames`): `o[k]` with an object as `k` asks that for a text, of which nobody knows more. It is looked up once and not for each object.
+- **A step that has begun anew six times takes each thing by itself** (`byItself`), so that afterwards only the one begins anew of which there is more.
+- **The first round is over when something gets out** (`unmet`): a module is lowered as if nothing did, and again when something does. The search used to go to its end before that was looked at.
 - **The way back of a value may go round** (`back`): what has come to a place with a whole may be in the whole of another base by the time that somebody asks where it is from, and that may have it from here.
   So the way is looked for, and not followed: a report of which values come from where, for two libraries of a few lines, took all the room there was.
 

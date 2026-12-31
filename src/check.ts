@@ -498,7 +498,7 @@ const TOLD = 50;
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
-  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit, endsAt: HANDED_ON });
+  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit, endsAt: HANDED_ON, unmet: !lowered.meets });
   const base = { file, lowered, proof };
   // (where a proxy has got somewhere where nobody follows it, it is taken for something from outside)
   const unfollowed: Meant = { unfollowed: true };
