@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# fuzz.sh GARNET PART: random programs of two kinds, four at a time; what differs is printed whole
+# fuzz.sh GARNET PART: random programs of values typed number that are undefined, four rows of seeds side by side
 set -u
-cd "$1"; part=$2; out=$(mktemp -d)
-one() { bash scripts/fuzz/run.sh "$1" "$2" "$3" > "$4/$1-$2.txt" 2>&1; }
-for i in 0 1 2 3; do
-  a=$((1 + (part * 4 + i) * 1000))
-  { one writes $a $((a + 89)) "$out"; one numbers $a $((a + 39)) "$out"; } &
+G=$1; P=$2; cd "$G"
+export PYTHONDONTWRITEBYTECODE=1
+rc=0
+for j in 0 1 2 3; do
+  a=$((1000 + (P * 4 + j) * 90)); bash scripts/fuzz/run.sh absent $a $((a + 89)) > absent$j.log 2>&1 &
 done
 wait
-grep -h "^\[fuzz\] [a-z]* ran\|DIFF\|BUILD\|HUNG" "$out"/*.txt | sort | uniq -c | sort -rn | cut -c1-220 | head -60
-n=0; for f in build/fuzz/found/*.aot; do [ -f "$f" ] || continue; n=$((n + 1)); [ $n -gt 4 ] && break; b=${f%.aot}; echo "=== $b"; cat "$b.ts"; echo "--- v8"; cat "$b.v8"; echo "--- garnet"; cat "$f"; done
+for k in writes numbers; do for j in 0 1; do
+  a=$((9000 + (P * 2 + j) * 40)); bash scripts/fuzz/run.sh $k $a $((a + 39)) > $k$j.log 2>&1 &
+done; done
+wait
+for f in absent?.log writes?.log numbers?.log; do echo "== $f"; grep -v "\] at " $f | head -30; done
+if grep -hE "^(DIFF|BUILD)" absent?.log writes?.log numbers?.log > /dev/null; then
+  for f in $(ls build/fuzz/found/*.ts 2>/dev/null | head -4); do echo "=== $f"; cat $f; diff ${f%.ts}.v8 ${f%.ts}.aot | head -8; done; exit 1
+fi
