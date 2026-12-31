@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
       - &garnet
-        run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q $GARNET && python3 here/probe/num_check.py garnet
+        run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q $GARNET && python3 here/probe/num_check.py garnet && python3 here/probe/linux.py garnet
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
