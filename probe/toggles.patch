@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
-index d3706a8..5216db5 100644
+index d3706a8..1e57aa1 100644
 --- a/analyzer/src/emit_c.rs
 +++ b/analyzer/src/emit_c.rs
 @@ -1719,7 +1719,7 @@ fn compute_class_dfs(classes: &[ClassDef]) -> ClassDfs {
@@ -52,7 +52,7 @@ index d3706a8..5216db5 100644
                  out.push(f.0);
              }
          }
-@@ -21083,6 +21093,10 @@ fn drop_reassigned_classes(body: &[Inst], params: &BTreeSet<u32>, local_class: &
+@@ -21083,10 +21093,20 @@ fn drop_reassigned_classes(body: &[Inst], params: &BTreeSet<u32>, local_class: &
  // users `numc`-unbox it (NaN, still correct) and observers read the boxed value
  // (undefined preserved). Boxing is the conservative/correct direction.
  
@@ -63,7 +63,17 @@ index d3706a8..5216db5 100644
  /// Locals that may hold `undefined` despite a numeric (Primitive) type: dsts of
  /// `LoadIndex`/`LoadFieldDynamic`, plus anything `Copy`d from such (the only
  /// value-preserving edge — BinOp/UnOp/Call produce a definite number/NaN).
-@@ -21096,10 +21110,10 @@ fn maybe_undef_numeric_locals(f: &Function) -> BTreeSet<u32> {
++/// The locals that hold a number though what they were read from need not (`Local.narrowed`): a copy of one is no copy of
++/// undefined.
++fn narrowed_locals(f: &Function) -> BTreeSet<u32> {
++    f.locals.iter().filter(|l| l.narrowed).map(|l| l.id.0).collect()
++}
+ fn maybe_undef_numeric_locals(f: &Function) -> BTreeSet<u32> {
++    let narrowed = narrowed_locals(f);
+     let prim: BTreeSet<u32> = f
+         .locals
+         .iter()
+@@ -21096,10 +21116,10 @@ fn maybe_undef_numeric_locals(f: &Function) -> BTreeSet<u32> {
      let reference: BTreeSet<u32> = f
          .locals
          .iter()
@@ -76,11 +86,30 @@ index d3706a8..5216db5 100644
      let mut flat: Vec<&Inst> = Vec::new();
      flatten_inst(&f.body, &mut flat);
      let mut set: BTreeSet<u32> = BTreeSet::new();
-@@ -21159,13 +21173,13 @@ fn needs_box_numeric_locals(f: &Function, maybe_undef: &BTreeSet<u32>) -> BTreeS
+@@ -21123,7 +21143,7 @@ fn maybe_undef_numeric_locals(f: &Function) -> BTreeSet<u32> {
+             // out-of-bounds `a[5]` / short-destructure element with a Reference
+             // undefined scalar; or `let n: number = anyVal`). Treat the Primitive
+             // dst as maybe-undefined so an observing use boxes it.
+-            Inst::Copy { dst, src } if prim.contains(&dst.0) && reference.contains(&src.0) && !converted.contains(&dst.0) => {
++            Inst::Copy { dst, src } if prim.contains(&dst.0) && reference.contains(&src.0) && !converted.contains(&dst.0) && !narrowed.contains(&src.0) => {
+                 set.insert(dst.0);
+             }
+             _ => {}
+@@ -21137,7 +21157,7 @@ fn maybe_undef_numeric_locals(f: &Function) -> BTreeSet<u32> {
+         changed = false;
+         for inst in &flat {
+             if let Inst::Copy { dst, src } = inst {
+-                if set.contains(&src.0) && prim.contains(&dst.0) && !converted.contains(&dst.0) && set.insert(dst.0) {
++                if set.contains(&src.0) && prim.contains(&dst.0) && !converted.contains(&dst.0) && !narrowed.contains(&src.0) && set.insert(dst.0) {
+                     changed = true;
+                 }
+             }
+@@ -21159,13 +21179,14 @@ fn needs_box_numeric_locals(f: &Function, maybe_undef: &BTreeSet<u32>) -> BTreeS
          .filter(|l| matches!(l.ref_kind, RefKind::Primitive))
          .map(|l| l.id.0)
          .collect();
 -    let converted: BTreeSet<u32> = f.locals.iter().filter(|l| l.converted).map(|l| l.id.0).collect();
++    let narrowed = narrowed_locals(f);
 +    let converted = converted_locals(f);
      let mut flat: Vec<&Inst> = Vec::new();
      flatten_inst(&f.body, &mut flat);
@@ -92,7 +121,16 @@ index d3706a8..5216db5 100644
      let definite_number = |id: u32| prim.contains(&id) && !maybe_undef.contains(&id) && !non_numeric.contains(&id);
      let mut nb: BTreeSet<u32> = BTreeSet::new();
      let obs = |id: u32, nb: &mut BTreeSet<u32>| {
-@@ -21268,27 +21282,45 @@ fn needs_box_numeric_locals(f: &Function, maybe_undef: &BTreeSet<u32>) -> BTreeS
+@@ -21228,7 +21249,7 @@ fn needs_box_numeric_locals(f: &Function, maybe_undef: &BTreeSet<u32>) -> BTreeS
+             // so the source must stay boxed. Copies into a tracked dst are handled
+             // by forward seeding (prim dst) + the backward propagation below.
+             Inst::Copy { dst, src } => {
+-                if maybe_undef.contains(&src.0) && !maybe_undef.contains(&dst.0) && !converted.contains(&dst.0) {
++                if maybe_undef.contains(&src.0) && !maybe_undef.contains(&dst.0) && !converted.contains(&dst.0) && !narrowed.contains(&src.0) {
+                     obs(src.0, &mut nb);
+                 }
+             }
+@@ -21268,27 +21289,45 @@ fn needs_box_numeric_locals(f: &Function, maybe_undef: &BTreeSet<u32>) -> BTreeS
  /// a call by the method's name or a `new` of a class value gives them an unsure argument, or the method is read as a
  /// value: a constructor that stores its numbers is hot. (`o[k]()` with a computed key and fewer arguments than the
  /// method has parameters is not seen.)
@@ -144,7 +182,7 @@ index d3706a8..5216db5 100644
              }
          }
      }
-@@ -21298,34 +21330,95 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21298,34 +21337,95 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          .filter_map(|f| Some((f.id.0, properties.get(f.name.as_deref()?)?.clone())))
          .collect();
      let mut callers: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
@@ -245,7 +283,7 @@ index d3706a8..5216db5 100644
                  }
                  Inst::LoadMethodValue { method, .. } => mark.extend(methods.get(method).into_iter().flatten().flat_map(|&g| every(g))),
                  Inst::AllocClosure { func, .. } => mark.extend(index.get(&func.0).into_iter().flat_map(|&g| every(g))),
-@@ -21338,22 +21431,127 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21338,22 +21438,127 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
                  _ => {}
              }
          }
@@ -381,7 +419,7 @@ index d3706a8..5216db5 100644
              }
          }
          if check.is_empty() {
-@@ -21361,24 +21559,40 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21361,24 +21566,41 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          }
          for i in std::mem::take(&mut check) {
              let f = &program.functions[i];
@@ -390,6 +428,7 @@ index d3706a8..5216db5 100644
              let mut unsure = maybe_undef_numeric_locals(f);
 -            unsure.extend(f.locals.iter().filter(|l| matches!(l.ref_kind, RefKind::Reference)).map(|l| l.id.0));
 +            unsure.extend(f.locals.iter().filter(|l| !matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0));
++            narrowed_locals(f).iter().for_each(|l| { unsure.remove(l); });
              let (returned, valueless) = return_sources(&f.body);
 -            if (valueless || returned.iter().any(|s| unsure.contains(s))) && unsure_result.insert(f.id.0) {
 +            if std::env::var("TSAOT_X").as_deref() != Ok("noresult") && (valueless || returned.iter().any(|s| unsure.contains(s))) && unsure_result.insert(f.id.0) {
@@ -430,7 +469,7 @@ index d3706a8..5216db5 100644
                      }
                      Inst::Call { callee, .. } | Inst::CallSpread { callee, .. } => {
                          // (a spread hands over what the array holds, and may hold less than there are parameters)
-@@ -21389,13 +21603,16 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21389,13 +21611,16 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
                          match callee {
                              CalleeRef::Direct { func } => mark.extend(index.get(&func.0).into_iter().flat_map(|&g| given(g, &args))),
                              CalleeRef::Set { funcs } => mark.extend(funcs.iter().filter_map(|g| index.get(&g.0)).flat_map(|&g| given(g, &args))),
@@ -439,16 +478,17 @@ index d3706a8..5216db5 100644
                              _ => {}
                          }
 +                        let by_name = match callee { CalleeRef::Method { recv_class, .. } => format!(" by name of class {}", recv_class.0 as i32), _ => String::new() };
-+                        told!("an argument{by_name} in {} ({}) of {:?}", f.name.as_deref().unwrap_or("?"), f.id.0, args.iter().filter(|a| unsure.contains(a)).collect::<Vec<_>>());
++                        told!("an argument{by_name} in {} ({}) of {:?}", f.name.as_deref().unwrap_or("?"), f.id.0, args.iter().enumerate().filter(|(_, a)| unsure.contains(a)).map(|(k, a)| format!("{k}={a}")).collect::<Vec<_>>().join(" "));
                      }
-                     Inst::NewDynamic { callee, args, .. } => {
+-                    Inst::NewDynamic { callee, args, .. } => {
++                    Inst::NewDynamic { callee, args, dynamic_class: false, .. } => {
                          let args: Vec<u32> = std::iter::once(callee).chain(args).map(|a| a.0).collect();
                          mark.extend(constructors.iter().flat_map(|&g| given(g, &args)));
 +                        told!("a new of a value in {} ({})", f.name.as_deref().unwrap_or("?"), f.id.0);
                      }
                      Inst::CallBuiltinStatic { builtin, .. } if builtin == "reflect.construct" => {
                          mark.extend(constructors.iter().flat_map(|&g| every(g)));
-@@ -21405,15 +21622,83 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21405,15 +21630,83 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
              }
          }
      }
@@ -538,7 +578,7 @@ index d3706a8..5216db5 100644
      }
  }
  
-@@ -21476,6 +21761,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21476,6 +21769,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
                          *func = FunctionId(g);
                      }
                  }
@@ -553,7 +593,7 @@ index d3706a8..5216db5 100644
                  Inst::Loop { cond_body, body, .. } => { enter(cond_body, clone_of); enter(body, clone_of); }
                  Inst::If { then_body, else_body, .. } => { enter(then_body, clone_of); enter(else_body, clone_of); }
                  Inst::TryCatch { try_body, catch_body, finally_body, .. } => {
-@@ -21501,9 +21794,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21501,9 +21802,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
      }
  }
  
@@ -570,7 +610,7 @@ index d3706a8..5216db5 100644
      let mut unboxed: BTreeSet<u32> = f
          .locals
          .iter()
-@@ -26085,6 +26384,7 @@ fn emit_i64_function(
+@@ -26085,6 +26392,7 @@ fn emit_i64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -578,7 +618,7 @@ index d3706a8..5216db5 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26360,6 +26660,7 @@ fn emit_f64_function(
+@@ -26360,6 +26668,7 @@ fn emit_f64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -586,7 +626,7 @@ index d3706a8..5216db5 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26576,6 +26877,7 @@ fn emit_function(
+@@ -26576,6 +26885,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -594,7 +634,7 @@ index d3706a8..5216db5 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26679,6 +26981,7 @@ fn emit_function(
+@@ -26679,6 +26989,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -602,7 +642,7 @@ index d3706a8..5216db5 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26782,6 +27085,7 @@ fn emit_function(
+@@ -26782,6 +27093,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -610,7 +650,7 @@ index d3706a8..5216db5 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -27169,6 +27473,7 @@ fn emit_function(
+@@ -27169,6 +27481,7 @@ fn emit_function(
      }
  
      let mut ctx = Ctx {
@@ -618,7 +658,7 @@ index d3706a8..5216db5 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params,
-@@ -29305,10 +29610,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
+@@ -29305,10 +29618,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
  
  /// Locals that ever hold a non-numeric value (undef/null/bool/string const, or a
  /// typeof result) cannot use the unboxed `double` representation; keep them boxed
@@ -632,7 +672,7 @@ index d3706a8..5216db5 100644
          for inst in body {
              match inst {
                  Inst::Const { dst, value } => {
-@@ -29339,23 +29644,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29339,23 +29652,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      out.insert(operand.0);
                  }
                  Inst::Copy { dst, src } => {
@@ -661,7 +701,7 @@ index d3706a8..5216db5 100644
                  }
                  Inst::TryCatch {
                      try_body,
-@@ -29363,15 +29668,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29363,15 +29676,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      finally_body,
                      ..
                  } => {
@@ -681,7 +721,7 @@ index d3706a8..5216db5 100644
  }
  
  /// Is (class `c`, field `field`) a monomorphized numeric (unboxed double) field?
-@@ -29510,13 +29815,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
+@@ -29510,13 +29823,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
  // Values recorded in ts_class_field.numeric. A descriptor tells the runtime the
  // width even when generated units use the unpacked layout.
  #[derive(Clone, Copy, PartialEq, Eq)]
@@ -697,7 +737,7 @@ index d3706a8..5216db5 100644
              Self::Int32 => "int32_t",
              Self::Integer | Self::WideInt32 => "long long",
              Self::Compact | Self::CompactObject => "ts_cref",
-@@ -29528,7 +29833,8 @@ impl FieldKind {
+@@ -29528,7 +29841,8 @@ impl FieldKind {
      fn integer(self) -> bool {
          matches!(self, Self::Int32 | Self::Integer | Self::WideInt32)
      }
@@ -707,7 +747,7 @@ index d3706a8..5216db5 100644
      fn holds_value(self) -> bool {
          matches!(self, Self::Boxed | Self::Compact | Self::CompactObject)
      }
-@@ -29575,11 +29881,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
+@@ -29575,11 +29889,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
          Some("int32") if int_fields_enabled() => {
              if pack_structs_enabled() { FieldKind::Int32 } else { FieldKind::WideInt32 }
          }
@@ -722,7 +762,7 @@ index d3706a8..5216db5 100644
          _ if c.compact_fields.contains(&field) => {
              if COMPACT_OBJECTS.read().unwrap().contains(&(c.id.0, field)) { FieldKind::CompactObject } else { FieldKind::Compact }
          }
-@@ -29631,7 +29938,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
+@@ -29631,7 +29946,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
              continue;
          }
          for f in &c.own_fields {
@@ -731,7 +771,7 @@ index d3706a8..5216db5 100644
                  && declaring_class(c.id.0, f.0, &classes) == Some(c.id.0)
              {
                  cands.insert((c.id.0, f.0));
-@@ -40562,8 +40869,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
+@@ -40562,8 +40877,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
              } else {
                  s.push_str(&ctx.set_num_nonnan(dst, &format!("(double){}", st)));
              }
@@ -743,7 +783,7 @@ index d3706a8..5216db5 100644
          } else {
              s.push_str(&ctx.set_val(dst, &kind.value_of(st)));
          }
-@@ -40578,6 +40887,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
+@@ -40578,6 +40895,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
          FieldKind::Compact => format!("ts_cref_of_k({}, {field}u)", ctx.val(src)),
          FieldKind::CompactObject => format!("ts_cref_of_object_k({}, {field}u)", ctx.val(src)),
          FieldKind::Double => ctx.num(src),
@@ -753,7 +793,7 @@ index d3706a8..5216db5 100644
          FieldKind::Integer if ctx.int_local.contains(&src) => format!("d{src}"),
          FieldKind::Integer => format!("ts_int_field_value_k({}, {field}u)", ctx.num(src)),
          FieldKind::Int32 | FieldKind::WideInt32 if ctx.narrow.contains(&src) || ctx.signed_int32_defs.contains(&src)
-@@ -40625,7 +40937,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
+@@ -40625,7 +40945,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
          let tctx = TmplCtx::new()
              .bool("is_else", open)
              .str("cond", &cond)
@@ -762,7 +802,7 @@ index d3706a8..5216db5 100644
              .str("src", &src_name)
              .bool("check_frozen", frozen_tests_on() && !elided_nf)
              .bool("proof_unfrozen", elided_nf && proof_check_enabled())
-@@ -41049,7 +41361,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41049,7 +41369,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -772,7 +812,7 @@ index d3706a8..5216db5 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -41111,7 +41424,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41111,7 +41432,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -782,7 +822,7 @@ index d3706a8..5216db5 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -43963,6 +44277,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -43963,6 +44285,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
              } else if ctx.unboxed.contains(&dst.0) {
                  let number = boxed_sum_as_number(s, src.0, ctx).unwrap_or_else(|| ctx.num(src.0));
                  s.push_str(&ctx.set_num(dst.0, &number));
@@ -791,7 +831,7 @@ index d3706a8..5216db5 100644
              } else {
                  s.push_str(&ctx.set_val(dst.0, &ctx.val(src.0)));
              }
-@@ -44069,14 +44385,22 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -44069,14 +44393,22 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          format!("(({test}) ? {value} : {direct})")
                      };
                      let kind = field_kind(c, field.0, ctx.classes);
@@ -817,7 +857,7 @@ index d3706a8..5216db5 100644
                          s.push_str(&ctx.set_val(dst.0, &guarded(kind.value_of(st), "")));
                      }
 diff --git a/analyzer/src/escape_ir.rs b/analyzer/src/escape_ir.rs
-index a6af5c2..54828dc 100644
+index a6af5c2..cfbad42 100644
 --- a/analyzer/src/escape_ir.rs
 +++ b/analyzer/src/escape_ir.rs
 @@ -242,6 +242,12 @@ pub struct ClassDef {
@@ -833,6 +873,27 @@ index a6af5c2..54828dc 100644
      /// Diagnostic: why the class was demoted to unstable (empty if stable).
      #[serde(default)]
      pub reasons: Vec<String>,
+@@ -581,6 +587,10 @@ pub struct Local {
+     /// holds a number even where x is undefined after all.
+     #[serde(default, skip_serializing_if = "is_false")]
+     pub converted: bool,
++    /// What was read here of a value that need not be a number is one: the frontend's flow analysis says so of a variable that
++    /// is never written again, or it is what `??` and `||` keep.
++    #[serde(default, skip_serializing_if = "is_false")]
++    pub narrowed: bool,
+     /// The kind of key the frontend's checker types this local as where it is
+     /// a collection key: "string" (a string type, nullable or not) or
+     /// "reference" (object, array or function types, nullable or not). A hint
+@@ -736,6 +746,9 @@ pub enum Inst {
+         args: Vec<LocalId>,
+         #[serde(default)]
+         poly: bool,
++        /// The callee is a class made at run time (docs/dynamic_classes_design.md), none of `Program.classes`.
++        #[serde(default, skip_serializing_if = "is_false")]
++        dynamic_class: bool,
+     },
+     /// Index-insensitive: all elements collapse to one element node.
+     LoadElem {
 diff --git a/analyzer/src/main.rs b/analyzer/src/main.rs
 index 69bc089..3a2d6bf 100644
 --- a/analyzer/src/main.rs
@@ -859,7 +920,7 @@ index bcf676a..ddc8c85 100644
              name: Some(name.into()),
              parent: parent.map(ClassId),
 diff --git a/analyzer/src/sroa.rs b/analyzer/src/sroa.rs
-index 53106e6..c60b541 100644
+index 53106e6..08f6a89 100644
 --- a/analyzer/src/sroa.rs
 +++ b/analyzer/src/sroa.rs
 @@ -36,7 +36,7 @@ pub fn run_sroa(program: &mut Program, result: &EscapeResult) {
@@ -871,6 +932,28 @@ index 53106e6..c60b541 100644
                  .filter_map(|(k, _)| k.parse::<u32>().ok().map(|fid| (c.id.0, fid)))
          })
          .collect();
+@@ -270,6 +270,7 @@ fn fresh(next: &mut u32, new_locals: &mut Vec<Local>, reference: bool) -> u32 {
+         name: None,
+         nullable_numeric: false,
+         converted: false,
++        narrowed: false,
+         key_kind: None,
+         ty_kind: None,
+         non_callable: false,
+@@ -3659,11 +3660,13 @@ pub(crate) fn remap_inst_operands(inst: &Inst, m: &dyn Fn(LocalId) -> LocalId) -
+             callee,
+             args,
+             poly,
++            dynamic_class,
+         } => Inst::NewDynamic {
+             dst: m(*dst),
+             callee: m(*callee),
+             args: args.iter().map(|a| m(*a)).collect(),
+             poly: *poly,
++            dynamic_class: *dynamic_class,
+         },
+         // allocations
+         Inst::AllocObject {
 diff --git a/exporter/class_extract.ts b/exporter/class_extract.ts
 index 713b4b8..294fa4a 100644
 --- a/exporter/class_extract.ts
@@ -932,10 +1015,142 @@ index 713b4b8..294fa4a 100644
    }
  
 diff --git a/exporter/exporter.ts b/exporter/exporter.ts
-index 3c6c182..5cd66f3 100644
+index 3c6c182..5c11eb9 100644
 --- a/exporter/exporter.ts
 +++ b/exporter/exporter.ts
-@@ -13353,11 +13353,35 @@ class Exporter {
+@@ -1117,6 +1117,9 @@ interface Local {
+   nullableNumeric?: boolean;
+   /** A copy into this local is ToNumber (`+x`, the old value of `x++`): a number even where x, typed one, is undefined. */
+   converted?: boolean;
++  /** This reading of a value that need not be a number is one: TypeScript's flow analysis says so of a variable that is
++   *  never written again (`const n = m.get(k); if (n !== undefined) f(n)`), or it is what `??` and `||` keep. */
++  narrowed?: boolean;
+   /** The kind of key the checker types this local as where it is a Map/Set
+    *  key: "string" (string types, nullable or not) or "reference" (object,
+    *  array or function types, nullable or not). A hint for the emitter's
+@@ -2014,6 +2017,65 @@ class Exporter {
+   markNullableNumeric(ctx: FnCtx, localId: number, node: ts.Node): void {
+     if (this.typeIsNullableNumeric(node)) ctx.locals[localId].nullableNumeric = true;
+   }
++  private narrowedNumber(ctx: FnCtx, value: number): number {
++    const dst = this.newLocal(ctx, "reference");
++    ctx.locals[dst].nullableNumeric = ctx.locals[dst].narrowed = true;
++    ctx.body.push({ kind: "Copy", dst, src: value });
++    return dst;
++  }
++  private onlyNumbers(t: ts.Type, orNothing = false): boolean {
++    const parts = t.isUnion() ? t.types : [t];
++    const nothing = (m: ts.Type) => (m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) !== 0;
++    return parts.some((m) => (m.flags & ts.TypeFlags.NumberLike) !== 0) && parts.every((m) => (m.flags & ts.TypeFlags.NumberLike) !== 0 || (orNothing && nothing(m)));
++  }
++  /** Whether a variable that can hold something else than a number holds one where `node` reads it: the flow analysis says
++   *  so and nothing writes the variable after its declaration, or its default is a number (`k = 0`). */
++  private isNarrowedNumber(ctx: FnCtx, read: number, node: ts.Identifier): boolean {
++    if (this.untyped || ctx.locals[read].refKind === "primitive") return false;
++    const sym = this.symbolOf(node);
++    const decl = sym?.valueDeclaration;
++    if (!sym || !decl || sym.declarations?.length !== 1 || !(ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl))) return false;
++    if (!this.onlyNumbers(this.checker.getTypeAtLocation(node))) return false;
++    const defaulted = !ts.isVariableDeclaration(decl) && decl.initializer !== undefined && this.isCertainNumber(decl.initializer);
++    if (!defaulted && this.onlyNumbers(this.checker.getTypeOfSymbol(sym))) return false;
++    return !this.writtenAgain(sym, decl.getSourceFile());
++  }
++  /** A literal, an enum's member, arithmetic: a number whatever the types say. */
++  private isCertainNumber(e: ts.Expression): boolean {
++    if (ts.isParenthesizedExpression(e)) return this.isCertainNumber(e.expression);
++    if (ts.isNumericLiteral(e)) return true;
++    if (ts.isPrefixUnaryExpression(e)) return e.operator !== ts.SyntaxKind.ExclamationToken && this.onlyNumbers(this.checker.getTypeAtLocation(e));
++    if (ts.isConditionalExpression(e)) return this.isCertainNumber(e.whenTrue) && this.isCertainNumber(e.whenFalse);
++    if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return typeof this.checker.getConstantValue(e) === "number";
++    return ts.isBinaryExpression(e) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken, ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken,
++      ts.SyntaxKind.AmpersandToken, ts.SyntaxKind.BarToken, ts.SyntaxKind.LessThanLessThanToken, ts.SyntaxKind.GreaterThanGreaterThanToken].includes(e.operatorToken.kind) &&
++      this.onlyNumbers(this.checker.getTypeAtLocation(e));
++  }
++  /** Whether an assignment names the variable, its declaration apart. */
++  private writtenAgain(sym: ts.Symbol, sf: ts.SourceFile): boolean {
++    let written = this.writtenVariables.get(sf);
++    if (!written) {
++      this.writtenVariables.set(sf, (written = new Set()));
++      const names = written;
++      const target = (e: ts.Node): void => {
++        if (ts.isIdentifier(e)) { const s = ts.isShorthandPropertyAssignment(e.parent) ? this.checker.getShorthandAssignmentValueSymbol(e.parent) : this.symbolOf(e); if (s) names.add(s); }
++        else if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) return;
++        else if (ts.isPropertyAssignment(e)) target(e.initializer);
++        else if (ts.isShorthandPropertyAssignment(e)) target(e.name);
++        else if (ts.isBinaryExpression(e)) target(e.left);   // (a default)
++        else ts.forEachChild(e, target);
++      };
++      const visit = (n: ts.Node): void => {
++        if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) target(n.left);
++        else if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken)) target(n.operand);
++        else if ((ts.isForInStatement(n) || ts.isForOfStatement(n)) && !ts.isVariableDeclarationList(n.initializer)) target(n.initializer);
++        ts.forEachChild(n, visit);
++      };
++      visit(sf);
++    }
++    return written.has(sym);
++  }
++  private writtenVariables = new Map<ts.SourceFile, Set<ts.Symbol>>();
+   /** `d.zz` with `d: Record<string, number>`: the type says number of every key, and an object has only some. The
+    *  load is marked as one that may be undefined, as the keyed form `d["zz"]` is: a reader that observes the value
+    *  has it boxed, arithmetic takes NaN for it as before. */
+@@ -7594,7 +7656,10 @@ class Exporter {
+       }
+       return dst;
+     }
+-    if (ts.isIdentifier(node)) return this.lowerIdentifier(ctx, node);
++    if (ts.isIdentifier(node)) {
++      const read = this.lowerIdentifier(ctx, node);
++      return this.isNarrowedNumber(ctx, read, node) ? this.narrowedNumber(ctx, read) : read;
++    }
+     if (node.kind === ts.SyntaxKind.ThisKeyword && (ctx.thisBeforeSuper || ctx.superBound !== undefined)) this.checkThisBound(ctx);
+     if (node.kind === ts.SyntaxKind.ThisKeyword && ctx.dynCtor?.derived) {
+       // no `this` before super() has returned
+@@ -9535,7 +9600,10 @@ class Exporter {
+       }
+       const res = this.newLocal(ctx, this.refKindOf(node));
+       const lhs = this.lowerTruthyOperand(ctx, node.left);
+-      ctx.body.push({ kind: "Copy", dst: res, src: lhs });
++      // (what `??` and `||` keep of a number that need not be there is a number)
++      const kept = kind !== ts.SyntaxKind.AmpersandAmpersandToken && !this.untyped && (ctx.locals[lhs].refKind !== "primitive" || ctx.locals[lhs].nullableNumeric) &&
++        this.onlyNumbers(this.checker.getTypeAtLocation(node.left), true) ? this.narrowedNumber(ctx, lhs) : lhs;
++      ctx.body.push({ kind: "Copy", dst: res, src: kept });
+       const rhsBody = this.captureBody(ctx, () => {
+         const rhs = this.lowerExpr(ctx, node.right);
+         ctx.body.push({ kind: "Copy", dst: res, src: rhs });
+@@ -11085,13 +11153,21 @@ class Exporter {
+     out.sort((a, b) => Number(calleeName.startsWith(b.name)) - Number(calleeName.startsWith(a.name)));
+     return out.map((o) => o.sym);
+   }
++  /** Whether `e` is the name of a class declaration that is a value made at run time (docs/dynamic_classes_design.md). */
++  private namesDynamicClass(e: ts.Expression): boolean {
++    if (!ts.isIdentifier(e)) return false;
++    let sym = this.symbolOf(e);
++    if (sym && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = this.checker.getAliasedSymbol(sym);
++    const decl = sym?.valueDeclaration;
++    return decl !== undefined && ts.isClassDeclaration(decl) && !decl.getSourceFile().isDeclarationFile && this.classSymToId.get(sym!) === undefined;
++  }
+   /** `new <value>(args)`: the guard chain over the candidates, else the generic
+    *  construction. Each hit allocates the instance, calls the constructor body
+    *  directly with `this` = instance and applies the object-return rule. */
+   emitNewMaybeGuarded(ctx: FnCtx, node: ts.NewExpression, ddst: number, callee: number, dargs: number[]): void {
+     const cands = this.constructorCandidates(node);
+     const emitChain = (i: number): void => {
+-      if (i >= cands.length) { ctx.body.push({ kind: "NewDynamic", dst: ddst, callee, args: dargs }); return; }
++      if (i >= cands.length) { ctx.body.push({ kind: "NewDynamic", dst: ddst, callee, args: dargs, ...(this.namesDynamicClass(node.expression) ? { dynamicClass: true } : {}) }); return; }
+       const sym = cands[i];
+       const fnId = this.funcSymbols.get(sym)!;
+       const gref = this.functionValueGlobal.get(sym)!;
+@@ -13104,7 +13180,7 @@ class Exporter {
+     const callee = this.lowerExpr(ctx, node.expression);
+     const dargs = this.lowerSequenced(ctx, args);
+     const ddst = this.newLocal(ctx, "reference", hint);
+-    ctx.body.push({ kind: "NewDynamic", dst: ddst, callee, args: dargs, poly });
++    ctx.body.push({ kind: "NewDynamic", dst: ddst, callee, args: dargs, poly });   // (one of the program's classes)
+     return ddst;
+   }
+ 
+@@ -13353,11 +13429,35 @@ class Exporter {
      } catch { return []; }
      return out;
    }
@@ -972,7 +1187,7 @@ index 3c6c182..5cd66f3 100644
      const open = new Map<string, ts.PropertyDeclaration>();
      for (const m of decl.members) {
        if (!ts.isPropertyDeclaration(m) || m.initializer || this.isStaticMember(m)) continue;
-@@ -20462,6 +20486,8 @@ class Exporter {
+@@ -20462,6 +20562,8 @@ class Exporter {
          compactFields: isSpecializationClone || hasSpecializations ? [] : this.compactFieldIds(c, false),
          compactObjects: isSpecializationClone || hasSpecializations ? [] : this.compactFieldIds(c, true),
          unsetFields: this.unsetNumberFields(c),
