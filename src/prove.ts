@@ -2106,7 +2106,9 @@ class Prover {
   private enter(n: number | null, g: number, e: number, self: number, from: Holder | undefined, [fixed, more]: Args, d: number | undefined, at = from, found = self): Holder {
     const fn = this.p.fns[g]!, y = this.context(n, g, e, self, from, at, found);
     this.put(this.in(y, fn.self), self, from);
-    if (!this.ctxs[y]!.outer && !this.outer(from, self)) this.rest(y, fn, fixed, more, d);
+    // (what is laid in lists may have to wait for these, and a step that does something for another may leave this out when it begins anew)
+    const waits = this.asker !== this.now && (fn.rest !== null || more !== undefined);
+    if (!waits && !this.ctxs[y]!.outer && !this.outer(from, self)) this.rest(y, fn, fixed, more, d);
     else this.restOnce(y, fn, [fixed, more], d);
     return this.in(y, fn.ret);
   }
@@ -2188,12 +2190,18 @@ class Prover {
   private invoke(v: number, n: number | null, k: string, args: Args, d: number | undefined, from?: Holder, self = v): void {
     for (const b of [v, ...this.found(v)]) this.invokeOf(b, n, k, args, d, from, self);
     // (the library's own method asks the object for its tag)
-    if (k === "toString" && this.tagged) for (const g of this.accessors("getters", self, TO_STRING_TAG)) { const f = this.vals[g]!; if (f[0] === "fn") this.enter(n, f[1], f[2], self, from, [[]], undefined); }
+    if (k === "toString" && this.tagged) for (const g of this.accessors("getters", self, TO_STRING_TAG)) { const f = this.vals[g]!; if (f[0] === "fn") { this.enter(n, f[1], f[2], self, from, [[]], undefined); for (const b of [v, ...this.found(v)]) this.asBoth(g, b, n, k, args, d, from, self); } }
   }
   /** What `super.k` is read in (`up`) for each `this` (`o`); the rest has no rule, whether or not there is a `this`. */
   private overHome(o: Holder, up: Holder, k: string, one: (v: number, b: number) => void): void {
     for (const b of this.look(up)) if (!upper(this.vals[b]!)) this.gap(`super.${k} of ${this.name(b)}`);
     this.cross(o, up, (v, b) => { if (upper(this.vals[b]!)) one(v, b); });
+  }
+  /** A getter that has run here for `self` may be what is called for it as well, and that is one call to the kernel: so it gets there what a call hands over, where all that stands there is called
+   *  together. */
+  private asBoth(g: number, v: number, n: number | null, k: string, args: Args, d: number | undefined, from: Holder | undefined, self: number): void {
+    const f = this.vals[g]!;
+    if (this.meets && f[0] === "fn" && [...this.held(v, k), ...this.inherited(v, k)].some((h) => this.many(h) > MANY && this.look(h).includes(g))) this.enter(n, f[1], f[2], self, from, args, d);
   }
   /** (`own`: only what it has itself there. What it has from the library is written out) */
   private invokeOf(v: number, n: number | null, k: string, args: Args, d: number | undefined, from: Holder | undefined, self: number, own = false): void {
@@ -2208,7 +2216,7 @@ class Prover {
     for (const h of [...this.held(v, k), ...this.inherited(v, k)]) each(h);
     if (own) return;
     // (a getter runs, and what it gives is called)
-    for (const g of this.accessorsOf("getters", v, k)) { const f = this.vals[g]!; if (f[0] === "fn") each(this.enter(n, f[1], f[2], self, from, [[]], undefined)); }
+    for (const g of this.accessorsOf("getters", v, k)) { const f = this.vals[g]!; if (f[0] === "fn") { each(this.enter(n, f[1], f[2], self, from, [[]], undefined)); this.asBoth(g, v, n, k, args, d, from, self); } }
     const m = a[0] === "inst" || a[0] === "proto" ? this.t.method(a[1], k) : undefined;
     if (m) for (const e of this.look(this.evalsOf(m[0]))) this.enter(n, m[1], e, self, from, args, d);
     const gives = (vs: number[]): void => { if (d !== undefined) for (const w of vs) this.put(this.to(d), w); };

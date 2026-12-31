@@ -943,6 +943,7 @@
  "a getter that has not run gives nothing": "rules/followed_instances.ts",
  "a getter that has not run speaks against nothing": "touchstone check commands/what_speaks_against_it.ts",
  "a getter that has run and gives nothing may give anything": "rules/followed_instances.ts",
+ "a getter that is called as a method as well gets nothing for that": "rules/what_stands_there_as_a_getter_and_a_method.ts",
  "a getter that is read for another runs for the proxy": "rules/followed_write.ts",
  "a getter that is written in an object may be missing": "rules/objects_with_getters.ts",
  "a getter that the library reads is called where the library's method is": "touchstone calls commands/calls/again.ts",

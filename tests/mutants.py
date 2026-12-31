@@ -4766,6 +4766,7 @@ MUTANTS = [
     ('a function from outside that was there first is not called', P, 'for (const g of [...(been.length ? [] : old), ...gs]) if (this.t', 'for (const g of gs) if (this.t'),
     ('functions from outside are handed all at the places of the first', P, 'way = `${rt} ${to.join(" ")}`;', 'way = `${rt}`;'),
     ('what has a setter alone gives what that takes', L, 'unread = onlySet(p), id', 'unread = false, id'),
+    ('a getter that is called as a method as well gets nothing for that', P, 'if (this.meets && f[0] === "fn" && [', 'if (this.meets && f[0] === "undef" && ['),
 ]
 
 
