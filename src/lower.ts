@@ -1679,7 +1679,7 @@ class Lowering {
     if (!this.libraryMode) return;
     for (const [f, { code }] of this.fns.entries()) if (!this.library.has(f)) for (const i of code) {
       if (i[0] === "set" || i[0] === "define" || i[0] === "getter") push(this.puttings, i[2], [f, i[1]] as const);
-      else if (i[0] === "delete") push(this.takings, i[2], [f, i[1]] as const);
+      else if (i[0] === "delete" && !this.holing.has(i)) push(this.takings, i[2], [f, i[1]] as const);
       if (i[0] === "putElem" || i[0] === "spread" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || i[0] === "assign" || (i[0] === "set" || i[0] === "define") && namesElement(i[2])) push(this.takings, FILLED, [f, i[1]] as const);
       if (i[0] === "set" || i[0] === "define" || i[0] === "getter" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || i[0] === "assign") push(this.takings, PUT, [f, i[1]] as const);
       if (i[0] === "delete") push(this.takings, LOST, [f, i[1]] as const);
@@ -2230,7 +2230,7 @@ class Lowering {
         const k = this.lowerPropName(p), by = p.valueDeclaration;
         if (k === "prototype" || p.name.startsWith("#")) continue;
         // (what they do not store there the program may still put on what they hand over, and that may be one that it has given them)
-        if (k !== undefined) for (const lost of this.losing(has, t, node, [k, null])) this.emit(["delete", only(stores, ["there", lost]), k], node);
+        if (k !== undefined) for (const lost of this.losing(has, t, node, this.takesAway(k))) this.emit(["delete", only(stores, ["there", lost]), k], node);
         const alike = (): void => {
           if (k === undefined || !this.putsElse && !this.puttings.has(k)) return;
           const there = d();
@@ -2337,7 +2337,7 @@ class Lowering {
           if (k === undefined || k === "prototype" || p.name.startsWith("#")) continue;
           const told = assumed(is.a, ["unsaid", k], false);
           share(k, told);
-          for (const name of [k, null]) { const all = this.doneTo(name); if (all !== undefined) this.emit(["delete", assumed(is.b, ["there", assumed(told, ["same", all])]), k], n); }
+          for (const name of this.takesAway(k)) { const all = this.doneTo(name); if (all !== undefined) this.emit(["delete", assumed(is.b, ["there", assumed(told, ["same", all])]), k], n); }
           inside(C.getTypeOfSymbolAtLocation(p, n), there(its, (o) => { const q = C.getPropertiesOfType(o).find((r) => r.escapedName === p.escapedName); return q && C.getTypeOfSymbolAtLocation(q, n); }), (v, from) => this.emit(["get", v, from === is.a ? told : from, k], n));
         }
         for (const { type: u, keyType } of C.getIndexInfosOfType(t)) if (keyType.flags & ts.TypeFlags.String) inside(u, there(its, (o) => o.getStringIndexType()), (v, from) => this.emit(["values", v, from], n));
@@ -2534,6 +2534,8 @@ class Lowering {
     this.emit(["assume", others, d, ["inst", promises], false], node);
     return others;
   }
+  /** What takes away what is under the name: one that is worked out may be this, and an element is missing in a hole. */
+  private takesAway(k: string): readonly (string | null)[] { return namesElement(k) ? [k, null, HOLED] : [k, null]; }
   /** All that the program does this to, in one place; none where it does so nowhere. */
   private doneTo(k: string | null): number | undefined {
     const by = this.takings.get(k), known = this.takenAt.get(k);
@@ -4415,6 +4417,13 @@ class Lowering {
       this.emit(["set", i[1], i[2] + STORED, mark], node);
     }
   }
+  /** There may be a hole in what stands there, which is a list: nothing else than an element is missing. */
+  private holes(q: number, node: ts.Node): void {
+    const { code } = this.fns[this.fn]!, from = code.length;
+    this.emit(["delete", q, null], node);
+    for (const i of code.slice(from)) if (i[0] === "delete") this.holing.add(i);
+  }
+  private readonly holing = new Set<Instr>();
   private write(i: Instr, node: ts.Node): void {
     // (what `Object.create(null)` has made may lack anything as it is, and that nothing stands above it nobody deletes)
     if (this.bares && i[0] === "delete" && i[2] === null) { const of = this.temp(node); this.emit(["assume", of, i[1], ["prop", BARE, ["truthy"]], false], node); i = ["delete", of, null]; }
@@ -4712,7 +4721,7 @@ class Lowering {
   /** Where the library writes at `n`. What it makes there is what `n` gives, unless it is `within`: then it is what the
    *  library uses to work that out (`await` makes a promise). */
   private out(n: ts.Node, within = false): Out {
-    return { temp: () => this.temp(n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), data: (idx) => this.dataOf(n, idx), unlisted: (k) => this.hidden.has(k) || this.hidden.has(undefined), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), cut: (a) => { const to = this.temp(n); this.emit(["assume", to, a, ["typeof", "undefined"], true], n); this.cuts.push({ fn: this.fn, at: n, of: a, to }); return to; }, filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
+    return { temp: () => this.temp(n), holes: (q) => this.holes(q, n), shape: (keys) => this.shapeOf(keys), internTy: (ty) => this.internTy(ty), literalArg: (idx) => this.literalArg(n, idx), told: (idx) => this.toldBy(n, idx), looked: (k) => this.lookedIn(n, k), data: (idx) => this.dataOf(n, idx), unlisted: (k) => this.hidden.has(k) || this.hidden.has(undefined), front: (idx) => this.frontOf(n, idx), lets: (x) => this.letThrough(n, x), cut: (a) => { const to = this.temp(n); this.emit(["assume", to, a, ["typeof", "undefined"], true], n); this.cuts.push({ fn: this.fn, at: n, of: a, to }); return to; }, filled: () => isFilled(n), applied: (idx, from) => this.appliedTo(ts.isCallExpression(n) && n.arguments[idx] ? this.takes(n.arguments[idx]) : 0, from, n), leaves: (idx, k) => this.leavesValue(this.literalArg(n, idx), k), poolBuffer: () => this.poolBuffer(), classOf: (name, gate) => { const cls = this.libraryClass(name); if (gate === undefined) return cls; const g = this.temp(n); this.libraryPlaceNames.set(g, name); this.emit(["assume", g, cls, ["there", gate], true], n); return g; }, names: (name) => this.libraryNames.has(name), named: this.staticName, accessors: this.accessors, loose: this.looseAccessors.all, settable: this.settable, symbols: this.symbols, binds: this.binds, bindsOne: this.bindsOne, deleted: this.deleted, describes: this.describes, redefines: this.redefines, copied: () => this.copiedAt(n),
       unmade: this.unmade, proxies: this.proxies, common: this.everywhere.size > 0, called: this.libraryMode, saying: () => this.saying, strangers: this.strangers, owns: this.replaces, sized: this.sized, alsoPut: (v, k) => this.alsoPut(v, k, n), nobodys: () => this.nobodys, stranger: () => this.stranger(n), madeThere: this.meets ? this.madeThere : undefined, madeFor: (by) => { this.emit(["copy", this.newTargets, by], n); }, instead: (d, f) => this.instead(d, f, n), keep: (v) => this.emit(["copy", this.keeps, v], n),
       waits: (i) => { const { code } = this.fns[this.fn]!, from = code.length; this.emit(i, n); for (const s of code.slice(from)) if (s[0] === "call") this.postponed.add(s); },
       looksFor: (k) => { this.lookedFor.add(k); }, apartBy: (k, not) => this.apartBy(k, not), everyOf: (every) => this.jsonEvery(every), bornOfJson: this.bornOfJson, fromJson: (emit) => { this.reading = true; try { emit(); } finally { this.reading = false; } }, relinks: this.relinks, relink: (to, by) => this.relink(to, by, n), userProto: () => { this.userProto = true; }, inspectProto: (cls) => { const d = this.temp(n); this.internalProtoGets.add(d); this.emit(["get", d, cls, "prototype"], n); return d; }, given: (v) => { this.lent.push({ fn: this.fn, node: n, args: [v], asked: true }); }, under: (made, from) => { this.belowTheirs.push({ fn: this.fn, node: n, made, from }); }, gives: (by, to) => { this.foundThere.push({ fn: this.fn, node: n, by, to }); }, promises: () => this.promises(),
@@ -12405,7 +12414,7 @@ class Lowering {
       this.emit(["assume", without, list, ["has", String(k)], false], x);
       this.emit(["assume", short, without, ["prop", String(k), ["typeof", "undefined"]], true], x);
     }
-    if (least) { const lacks = this.temp(x); this.emit(["assume", lacks, d, ["there", short], true], x); this.emit(["delete", lacks, null], x); }
+    if (least) { const lacks = this.temp(x); this.emit(["assume", lacks, d, ["there", short], true], x); this.holes(lacks, x); }
     if (last) return index;
     this.emit(["assume", more, list, ["has", String(least)], true], x);
     this.emit(["assume", more, list, ["sparse"], true], x);

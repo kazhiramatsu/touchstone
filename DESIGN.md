@@ -1737,6 +1737,8 @@ library of five hundred lines ran out of room for telling its calls apart, and o
 - **All things are one name** (`crossNames`): `o[k]` with an object as `k` asks that for a text, of which nobody knows more. It is looked up once and not for each object.
 - **A step that has begun anew six times takes each thing by itself** (`byItself`), so that afterwards only the one begins anew of which there is more.
 - **The first round is over when something gets out** (`unmet`): a module is lowered as if nothing did, and again when something does. The search used to go to its end before that was looked at.
+- **What nobody calls is added where the last search ended** (`from`, 2026-12-31): the module is lowered once more with the functions that nobody calls called by whoever imports it. That program is larger, so
+  a way of the search that had no room for the one before is not tried again.
 - **The way back of a value may go round** (`back`): what has come to a place with a whole may be in the whole of another base by the time that somebody asks where it is from, and that may have it from here.
   So the way is looked for, and not followed: a report of which values come from where, for two libraries of a few lines, took all the room there was.
 
@@ -2408,7 +2410,8 @@ Two separate mechanisms cover the common array-indexing patterns that otherwise 
    - **A store further out leaves holes behind the elements that the array has from its beginning on, and none among them** (`holes` in
      `Rules.lean`, 2026-12-31): `const input: [text: string, size?: number, name?: string] = ["a"]; input[2] = "b"` says nothing of `input[0]`. Such an
      array is one that may have holes for whoever goes through it. What moves its elements moves the holes too (`moves` in `src/library.ts`), and
-     where it has been made shorter as well, there may be one anywhere. A spread makes undefined of a hole, but only of one that has something
+     where it has been made shorter as well, there may be one anywhere. With `--library` it takes away elements only, and no other name of what
+     callers may have (`holes` in `src/lower.ts`; until then one `xs.sort()` made each field of each thing of theirs one that may be missing). A spread makes undefined of a hole, but only of one that has something
      behind it (`spreadHoles`).
    - **What `...t` puts into an array literal stands at its place** (`spreadAt` in `src/lower.ts`, 2026-12-31): `[...t, x]` has at least as many
      elements as the type of the tuple `t` asks for, and `x`. The type only says where to look. Each element is read from `t` by its index;

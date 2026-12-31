@@ -49,6 +49,8 @@ export interface Out {
   front(idx: number): number;
   /** Of the element `x` what the function says yes to that the array's method is handed. */
   lets(x: number): number;
+  /** There may be a hole in what stands there, which is a list. */
+  holes(q: number): void;
   /** Something stands there if what this calls may make the array shorter meanwhile, or take the bytes away in which these numbers stand. */
   cut(a: number): number;
   /** Is it called for an array which is asked for nothing but to `fill` all of it? */
@@ -1722,7 +1724,7 @@ export const libraryCalls = new Map<string, LibraryCall>(Object.entries({
     if (v === undefined) return false;
     const k = keys?.[1], w = value ?? undef(o), [to] = rest;
     if (to === undefined) o.emit(k !== undefined ? ["set", v, k, w] : ["setIndex", v, key ?? undef(o), w]);
-    else { const on = objectsOf(o, to); if (k !== undefined && namesElement(k)) { const lists = o.temp(); o.emit(["assume", lists, on, ["arr"], true]); o.emit(["delete", lists, null]); } o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); forAnother(o, v, ARRAY_SETTERS); }
+    else { const on = objectsOf(o, to); if (k !== undefined && namesElement(k)) { const lists = o.temp(); o.emit(["assume", lists, on, ["arr"], true]); o.holes(lists); } o.emit(k !== undefined ? ["define", on, k, w] : ["defineIndex", on, key ?? undef(o), w]); forAnother(o, v, ARRAY_SETTERS); }
     o.emit(["prim", d, "bool"]);
     return !rest.length;
   },
@@ -1907,12 +1909,12 @@ function holesOf(o: Out, a: number): number {
 /** What is made of the list has a hole where that has one. (An undefined one that is there is none: a function is called with it.) */
 function holey(o: Out, r: number, a: number): number {
   const holes = holesOf(o, a);
-  o.emit(["delete", where(o, r, holes), null]);
+  o.holes(where(o, r, holes));
   return holes;
 }
 /** Its elements change places, and so do its holes: there may be one where something has been from the beginning. (Whether one is there nobody
  *  knows of a caller's list anyway.) */
-const moves = (o: Out, a: number): void => { const sparse = o.temp(); o.emit(["putElem", a, element(o, a)]); o.emit(["assume", sparse, a, ["sparse"], true]); o.emit(["delete", sparse, null]); };
+const moves = (o: Out, a: number): void => { const sparse = o.temp(); o.emit(["putElem", a, element(o, a)]); o.emit(["assume", sparse, a, ["sparse"], true]); o.holes(sparse); };
 export const prim = (o: Out, k: PKind): number => { const x = o.temp(); o.emit(["prim", x, k]); return x; };
 /** What of the value is an object of any kind: undefined, null and a primitive have nothing, whether asked for a name or not. */
 export const objectsOf = (o: Out, v: number): number => { const d = o.temp(); for (const b of [true, false]) o.emit(["assume", d, v, ["has", "toString"], b]); return d; };
@@ -2041,7 +2043,7 @@ function defined(o: Out, to: number, key: number, k: string | undefined, desc: n
   if (k !== undefined && namesElement(k)) {
     const lists = o.temp();
     o.emit(["assume", lists, at, ["arr"], true]);
-    o.emit(["delete", lists, null]);
+    o.holes(lists);
   }
   o.emit(k === undefined ? ["defineIndex", at, key, value] : ["define", k === "__proto__" || k === "buffer" ? at : onNumbers(o, at, k, value, desc), k, value]);
   if (k === "buffer") {
@@ -2336,7 +2338,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
     o.emit(["putElem", r, where(o, undef(o), holey(o, r, a))]);
     // (what is gone by the time that it is its turn leaves a hole, too)
     const gone = o.cut(a);
-    o.emit(["delete", where(o, r, gone), null]);
+    o.holes(where(o, r, gone));
     o.emit(["putElem", r, where(o, undef(o), gone)]);
     o.emit(["copy", d, r]);
   },
@@ -2357,7 +2359,7 @@ export const arrayCalls = new Map<string, ArrayCall>(Object.entries({
       // (what is spread and is no array may have nothing under a number)
       if (!o.symbols.has(SPREADABLE)) continue;
       o.emit(["assume", missing, x, ["typeof", "undefined"], true]);
-      o.emit(["delete", where(o, r, missing), null]);
+      o.holes(where(o, r, missing));
     }
     for (const v of [a, ...args]) holey(o, r, v);
     o.emit(["copy", d, r]);
@@ -3361,7 +3363,7 @@ for (const [k, method] of arrayCalls) {
       // (what is undefined there may be missing)
       const missing = o.temp();
       o.emit(["assume", missing, item, ["typeof", "undefined"], true]);
-      o.emit(["delete", where(o, items, missing), null]);
+      o.holes(where(o, items, missing));
     }
     const same = inPlace.has(k);
     method({ ...o, receiver: self }, items, args, same ? o.temp() : d);
