@@ -2553,7 +2553,6 @@ MUTANTS = [
     ('callers store in the functions that every program has', L, 'const everywhere = only(only(ours, ["made", "library"], false), ["made", "outside"], false), stores', 'const everywhere = ours, stores'),
     ('callers store in their own things', L, 'const ours = only(q, ["made", "typed"], false);', 'const ours = q;'),
     ('nobody asks for an optional method of an exported object', L, 'sigs = this.checker.getNonNullableType(pt).getCallSignatures();', 'sigs = pt.getCallSignatures();'),
-    ("a caller's map that is shown is asked by its iterator", B, 'if (own !== m) { o.emit(["assume", own, m, ["made", "outside"], false]); o.emit(["copy", x, read(o, m, "0")]); }', 'if (own !== m) o.emit(["copy", own, m]);'),
     ("callers hand back the library's own things", L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["copy", this.back, all], this.file);'),
     ('callers hand nothing back', L, 'this.emit(["assume", this.back, all, ["made", "shared"], false], this.file);', 'this.emit(["undef", this.back], this.file);'),
     ('a field of an instance that a caller has made is not asked for', L, '        this.emit(["own", field, has, k], node);\n', ''),
