@@ -347,7 +347,7 @@ MUTANTS = [
     ("a literal's text chooses the context of many calls", '  let ys := S.map fun a => (c.enterAt x n f e a.whole, a)\n', '  let ys := S.map fun a => (c.enterAt x n f e a, a)\n'),
     ("only the first `this` of many goes out", 'outsideOk p c x S a args d &&\n      ((S.filter fun g => callsLibrary p g.sort).map fun g => takesAt p (callTo p g.sort) 0).eraseDups.all fun q => sub T (c.outsAt p q)\n', 'outsideOk p c x S a args d\n'),
     ("of many calls only what each is of goes out", 'outsideOk p c x S a args d &&\n      ((S.filter', '((S.filter'),
-    ("lists that are as long are taken for one", '(fun _ => S == T) fun h => by simp [h]', '(fun _ => S.length == T.length) fun h => by simp [h]'),
+    ("lists that are as long are taken for one", '| n + 1, (T, A) :: l => if alike S T then', '| n + 1, (T, A) :: l => if S.length == T.length then'),
     ("who has a list that others have is forgotten", 'then some ((T, a :: A) :: l) else', 'then some ((T, A) :: l) else'),
     ("what stood before a list that others have is forgotten", 'else (joined S a n l).map ((T, A) :: ·)', 'else joined S a n l'),
     ("a list that nobody has had yet is forgotten", '(joined e.1 e.2 16 g).getD ((e.1, [e.2]) :: g)', '(joined e.1 e.2 16 g).getD g'),
