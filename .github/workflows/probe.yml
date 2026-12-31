@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# What the numbers that are not there cost tsc-ts, by function
+# Random programs of numbers that are not there, garnet beside Node
 name: probe
 on:
   push:
@@ -10,20 +10,17 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  tsc:
+  fuzz:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        skip: [none, all]
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 8d0626b91c8f42ab60090ff8a4ece99878aea6be && git -C garnet apply ../here/probe/toggles.patch
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 923eabc6482bd73f629f3a537ce9afd664f25fcd
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
-      - run: bash here/probe/tsc.sh "$PWD/garnet" "${{ matrix.skip }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "tsc-${{ matrix.skip }}", path: "garnet/${{ matrix.skip }}", retention-days: 2 }
+      - run: bash here/probe/fuzz.sh "$PWD/garnet" ${{ matrix.part }}
