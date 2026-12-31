@@ -172,13 +172,13 @@ export interface Apart { fns: ReadonlyMap<number, "calls" | "object">; classes: 
  *  certificates that are not finished, and for little room: `room` before the last way is gone, `most` in that one, too, which is
  *  given up then like the others where it only looks again and again. `looks`: what `LOOKS` and `AGAINST` say.) `endsAt`: where
  *  something has no rule for this reason, nobody asks for the rest. `unmet`: nor where something that the program has made gets out: it has been lowered as if nothing did, and
- *  is again. What is said then is not all that there is. */
-export interface Wanted { library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number; looks?: readonly [number, number]; endsAt?: string; unmet?: boolean }
-export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity, looks = [LOOKS, AGAINST], endsAt, unmet = false }: Wanted = {}): Proof {
+ *  is again. What is said then is not all that there is. `from`: the ways before this one had no room for a part of the program. */
+export interface Wanted { from?: number; library?: ReadonlySet<number>; apart?: Apart; limit?: number; room?: number; most?: number; looks?: readonly [number, number]; endsAt?: string; unmet?: boolean }
+export function prove(p: Program, { library = new Set(), apart = { fns: new Map(), classes: new Set() }, limit = Infinity, room = Infinity, most = Infinity, looks = [LOOKS, AGAINST], endsAt, unmet = false, from = 0 }: Wanted = {}): Proof {
   // (a large program has no room for the first way, and it takes time to find that out)
   const size = p.fns.reduce((n, f) => n + f.code.length, 0), large = size > LARGE, least = WAYS[0]!.room;
   try {
-    for (const way of large ? WAYS.slice(2) : WAYS) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? Math.min(room, Math.max(least, size * APIECE_OF_ROOM)) : most), way.calls === 0 && most === Infinity ? undefined : looks, endsAt, unmet); if (found) return found; }
+    for (const way of WAYS.slice(Math.max(from, large ? 2 : 0))) { const found = search(p, library, apart, way, limit, Math.min(way.room, way.calls > 0 ? Math.min(room, Math.max(least, size * APIECE_OF_ROOM)) : most), way.calls === 0 && most === Infinity ? undefined : looks, endsAt, unmet); if (found) return found; }
   } catch (e) { if (e !== NO_RULE) throw e; }
   // (nothing is left but to say so)
   return { ...search(p, library, apart, WAYS.at(-1)!, 0, Infinity, undefined, undefined)!, finished: false };

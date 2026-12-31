@@ -192,7 +192,7 @@ function read(path: string, meant?: Meant, options?: LoadOptions): { file: ts.So
   letGo();
   return { file: source, lowered: written(program, source, meant) };
 }
-const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = { ...lower(program, source, meant), ...(meant?.library && { form: broken(program.getTypeChecker(), source, program.getCompilerOptions().noUncheckedIndexedAccess === true) }) }; if (meant?.provided) l.provided = []; return meant?.first ? stopping(l) : l; };
+const written = (program: ts.Program, source: ts.SourceFile, meant?: Meant): Lowered => { const l = { ...lower(program, source, meant), ...(meant?.library && { form: broken(program.getTypeChecker(), source, program.getCompilerOptions().noUncheckedIndexedAccess === true) }) }; if (meant?.provided) l.provided = []; if (meant?.from) l.from = meant.from; return meant?.first ? stopping(l) : l; };
 
 /** What changes the thing that it names first, beside what stores something under one name (`putsOn`). */
 const CHANGING: ReadonlySet<Instr[0]> = new Set(["delete", "shrink", "relink", "assign", "spread", "putNamed", "preset"]);
@@ -498,14 +498,15 @@ const TOLD = 50;
 /** The answer for what the lowering made of the file, by the kernel (the tests have others). */
 export function answer(file: ts.SourceFile, lowered: Lowered, limit = Infinity, kernel = ask): Result {
   const { program: p, places, at } = lowered;
-  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit, endsAt: HANDED_ON, unmet: !lowered.meets });
+  const proof = prove(p, { library: lowered.library, apart: lowered.apart, limit, endsAt: HANDED_ON, unmet: !lowered.meets, ...(lowered.from !== undefined && { from: lowered.from }) });
   const base = { file, lowered, proof };
   // (where a proxy has got somewhere where nobody follows it, it is taken for something from outside)
   const unfollowed: Meant = { unfollowed: true };
   if (!proof.finished && lowered.follows) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again: unfollowed };
   if (!proof.finished) return { ...base, status: "cannot tell", goals: [], gaps: [{ why: "a program in which so much comes together: it is more than there is room for", node: file }], fault: undefined };
   const again = mistaken(lowered, proof);
-  if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again };
+  // (with what nobody calls there is more of it than there was: it has no room where this had none)
+  if (again) return { ...base, status: "cannot tell", goals: [], gaps: [], fault: undefined, again: (again.alone?.size ?? 0) > (lowered.alone?.size ?? 0) ? { ...again, from: proof.way } : again };
   // (where only some of what may stand at a place has no rule, the rest can be told as long as none of these comes there)
   if (lowered.provided && proof.gaps.length && !lowered.follows && lowered.provided.length < CONDITIONS) {
     const next = providing(lowered, proof);

@@ -506,6 +506,13 @@ export const named = (x: unknown): Named | undefined => (isNamed(x) ? x : undefi
       ...(many < 19_000 ? [] : [`${many} instructions, where 19,000 are more than enough`]),
     ];
   },
+  // (a program is looked at again with what nobody calls: the ways that had no room for the part had none for the whole)
+  "the way that the search begins with"() {
+    const { program, source } = load("begins.ts", `export const kept = (x: number): number => x;\nfunction alone(x: number): number { return x; }\n`), first = lower(program, source, { library: true });
+    const kernel = (l: ReturnType<typeof lower>): number => prove(l.program, { library: l.library, apart: l.apart, from: 2 }).way;
+    const r = answer(source, first), again = r.again, told = again && answer(source, { ...lower(program, source, { library: true, ...again }), from: 2 });
+    return [...same("it begins there", kernel(first), 2), ...same("and with what nobody calls where the last one has ended", [again?.from, told?.proof.way], [0, 2])];
+  },
   // (behind each test there are two parts of all that callers hand over, one within the other. What the inner one has is in the outer: to go through both, for each such place, takes six
   //  times as much here, and in a large module more than the search has: then it tells no calls apart any more)
   "parts of a whole that lie in one another"() {

@@ -161,6 +161,8 @@ export interface Lowered {
   stops: ReadonlyMap<number, Stop>;
   /** What is taken not to happen, for there is no rule for it: only where that is asked for (`Meant.provided`). */
   provided?: readonly Provided[];
+  /** The way that the search begins with (`Meant.from`). */
+  from?: number;
   /** What everything may have from the library's own things, as the program has put it there. (`Meant.common`) */
   common: ReadonlySet<string>;
   /** Did `born()` rely on a safe `this.m()` call while `"prototype"` is unmade (needing a certificate check for class indexing)? */
@@ -897,7 +899,8 @@ const key = (s: ts.Symbol): ts.Declaration | undefined => s.valueDeclaration ?? 
 /** (`others`: where the text finds one of these functions under a name, another one may stand there.) */
 /** (`retold`: for these names of what does not stand in objects out of JSON it puts that there.) */
 /** (`mayThrow`: `x!.k` throws where x is undefined or null, which is what JavaScript does. With `tested` that is so as well.) */
-export interface Meant { provided?: boolean; mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
+/** (`from`: the search has no room for this in the ways before that one.) */
+export interface Meant { from?: number; provided?: boolean; mayThrow?: boolean; touched?: boolean; addresses?: boolean; retold?: ReadonlySet<string>; claimants?: ReadonlyMap<string, ReadonlySet<string>>; others?: ReadonlySet<string>; first?: boolean; allApart?: boolean; tested?: boolean; library?: boolean; classes?: boolean; meets?: boolean; strangers?: boolean; puts?: boolean; equips?: boolean; owns?: boolean; protoIndexed?: boolean; adds?: ReadonlySet<number>; strays?: boolean; heard?: Told | undefined; marked?: boolean; unfollowed?: boolean; bases?: Bases; common?: ReadonlySet<string>; alone?: ReadonlySet<string> }
 /** (`marked`: the program puts something under a name on a promise, a pattern, memory or an array of numbers that a caller has handed over.) */
 /** Is a symbol that whoever calls the module hands over the name of something here? It may be any of the language's: one that the program names
  *  itself, where something is read by it, and any at all, where something is stored. */

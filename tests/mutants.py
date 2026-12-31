@@ -4796,6 +4796,8 @@ MUTANTS = [
     ('a package puts nothing of ours into its fields', O, 'there.some((x) => x[0] === "outside") && handed.some((x) => among(v, [x]))', 'false'),
     ('the record has a function of a package for one of the program', O, 'l.extendedHave.has(v[1]) || ', ''),
     ('a class that is extended is not named', L, 'extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), ', 'extended: [], '),
+    ('the search begins with the first way whatever it is told', P, 'for (const way of WAYS.slice(Math.max(from, large ? 2 : 0))) {', 'for (const way of WAYS.slice(large ? 2 : 0)) {'),
+    ('with what nobody calls the search begins anew', C, '? { ...again, from: proof.way } : again };', '? again : again };'),
 ]
 
 
