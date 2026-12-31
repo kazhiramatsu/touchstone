@@ -1,6 +1,6 @@
 # touchstone: working guide
 
-Read `README.md` for what it is and `DESIGN.md` for the decisions and the slices. Code, comments, documents and commit
+Read `README.md` for what it is, `docs/manual.md` for what each option asks and answers, and `DESIGN.md` for the decisions and the slices. Code, comments, documents and commit
 messages are in English.
 
 ## Adding a construct
