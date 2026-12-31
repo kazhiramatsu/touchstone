@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
-index d3706a8..04f4ccb 100644
+index d3706a8..62b2d5f 100644
 --- a/analyzer/src/emit_c.rs
 +++ b/analyzer/src/emit_c.rs
 @@ -397,6 +397,25 @@ fn program_needs_unicode(program: &Program) -> bool {
@@ -224,7 +224,7 @@ index d3706a8..04f4ccb 100644
  /// Marks every number of the program that can be something else where its type says number: `undefined` out of an
  /// element or a key that is not there, or a value held boxed (`m.get(k)!`, a type parameter's). What observes a marked
  /// local has it boxed; arithmetic takes NaN for it as it did. The mark goes with the value: out of a function by its
-@@ -21274,6 +21352,27 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21274,6 +21352,30 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
      if std::env::var("TSAOT_UNSURE_NUMBERS").as_deref() == Ok("0") {
          return;
      }
@@ -243,7 +243,10 @@ index d3706a8..04f4ccb 100644
 +        }
 +    }
 +    let started = std::time::Instant::now();
-+    let (integers, _) = integer_locals(program);
++    let integers = match std::env::var("TSAOT_UNSURE_NUMBERS_INTEGERS").as_deref() {
++        Ok("0") => vec![BTreeSet::new(); program.functions.len()],
++        _ => integer_locals(program).0,
++    };
 +    if log {
 +        eprintln!("[unsure-numbers] {} locals are integers ({:.1} s)", integers.iter().map(|x| x.len()).sum::<usize>(), started.elapsed().as_secs_f64());
 +    }
@@ -252,7 +255,23 @@ index d3706a8..04f4ccb 100644
      let index: BTreeMap<u32, usize> = program.functions.iter().enumerate().map(|(i, f)| (f.id.0, i)).collect();
      let params: Vec<Vec<u32>> = program.functions.iter().map(|f| f.params.iter().map(|p| p.0).collect()).collect();
      let every = |g: usize| params[g].iter().map(move |&p| (g, p));
-@@ -21298,27 +21397,80 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21282,13 +21384,14 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+     let mut properties: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+     // the names that a getter answers for: what it hands back is read as a field
+     let mut getters: BTreeSet<String> = BTreeSet::new();
++    let mut getter_of: BTreeMap<u32, String> = BTreeMap::new();
+     for m in program.classes.iter().flat_map(|c| &c.own_methods) {
+         let Some(&g) = index.get(&m.func.0) else { continue };
+         methods.entry(m.name.0).or_default().push(g);
+         if let Some(name) = &m.prop_name {
+             properties.entry(name.clone()).or_default().push(g);
+             if m.kind == MethodKind::Getter {
+-                getters.insert(name.clone());
++                getter_of.insert(m.func.0, name.clone());
+             }
+         }
+     }
+@@ -21298,27 +21401,80 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          .filter_map(|f| Some((f.id.0, properties.get(f.name.as_deref()?)?.clone())))
          .collect();
      let mut callers: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
@@ -337,12 +356,15 @@ index d3706a8..04f4ccb 100644
                  }
                  Inst::LoadFieldDynamic { key, .. } => {
                      let of = text.get(&key.0).and_then(|name| properties.get(*name));
-@@ -21338,22 +21490,52 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21338,22 +21494,59 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
                  _ => {}
              }
          }
 +        plain.push(literals);
      }
+-    for f in program.fields.iter().filter(|f| f.name.as_ref().is_some_and(|n| getters.contains(n))) {
+-        mark.extend(loads.get(&f.id.0).into_iter().flatten().copied());
+-    }
 +    // The loads that a store into `slot` can be read by: every one of the name, since an object literal or another class's
 +    // instance can stand behind a class type (`const p: P = { x: d.y }`). TSAOT_UNSURE_NUMBERS_LOADS=class: the
 +    // class's own, for a measurement.
@@ -354,10 +376,9 @@ index d3706a8..04f4ccb 100644
 +            c => of(c).chain(of(ANY)).collect(),
 +        }
 +    };
-     for f in program.fields.iter().filter(|f| f.name.as_ref().is_some_and(|n| getters.contains(n))) {
--        mark.extend(loads.get(&f.id.0).into_iter().flatten().copied());
-+        mark.extend(read((ANY, f.id.0)));
-+    }
++    let field_ids: BTreeMap<&str, u32> = field_names.iter().map(|(&f, &n)| (n, f)).collect();
++    let by_name = |name: &str| field_ids.get(name).map(|&f| read((ANY, f))).unwrap_or_default();
++    getters.iter().for_each(|name| mark.extend(by_name(name)));
 +    // A method's call has the results of the program's methods of that name, unless an object can carry a function of
 +    // that name itself, or a built-in object has a method of it.
 +    let mut results: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -368,7 +389,7 @@ index d3706a8..04f4ccb 100644
 +            Some(of) => of.iter().for_each(|&g| results.entry(program.functions[g].id.0).or_default().push(*method)),
 +            _ => mark.extend(calls),
 +        }
-     }
++    }
 +    mark.extend(globals.iter().filter(|(g, _)| !set_globals.contains(g)).flat_map(|(_, l)| l));
      let constructors: Vec<usize> = constructors.into_iter().collect();
      let mut unsure_result: BTreeSet<u32> = BTreeSet::new();
@@ -376,6 +397,13 @@ index d3706a8..04f4ccb 100644
 -    mark.extend(unsure_field.iter().filter_map(|f| loads.get(f)).flatten().copied());
 +    let mut unsure_global: BTreeSet<u32> = BTreeSet::new();
 +    let mut unsure_field: BTreeSet<(u32, u32)> = unset;
++    // (a field typed as an enum has an integer's slot: a store of undefined into it is a TypeError)
++    let enums: BTreeSet<(u32, u32)> = program
++        .classes
++        .iter()
++        .filter(|_| int_fields_enabled())
++        .flat_map(|c| c.field_types.iter().filter(|(_, k)| *k == "int32").filter_map(|(f, _)| Some((c.id.0, f.parse().ok()?))))
++        .collect();
 +    // (for the log: the slot, the function that stores into it first and the local)
 +    let mut why: BTreeMap<(u32, u32), String> = unsure_field.iter().map(|&slot| (slot, "no value given".to_string())).collect();
 +    mark.extend(unsure_field.iter().flat_map(|&f| read(f)));
@@ -397,7 +425,7 @@ index d3706a8..04f4ccb 100644
              }
          }
          if check.is_empty() {
-@@ -21361,24 +21543,39 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21361,24 +21554,40 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
          }
          for i in std::mem::take(&mut check) {
              let f = &program.functions[i];
@@ -413,6 +441,7 @@ index d3706a8..04f4ccb 100644
              if (valueless || returned.iter().any(|s| unsure.contains(s))) && unsure_result.insert(f.id.0) {
                  mark.extend(callers.get(&f.id.0).into_iter().flatten().copied());
 +                mark.extend(results.get(&f.id.0).into_iter().flatten().filter_map(|m| by_method.get(m)).flatten().copied());
++                mark.extend(getter_of.get(&f.id.0).into_iter().flat_map(|name| by_name(name)));
              }
              // the parameters of `g` that these arguments, the receiver's first, leave unsure
              let given = |g: usize, args: &[u32]| -> Vec<(usize, u32)> {
@@ -431,7 +460,7 @@ index d3706a8..04f4ccb 100644
 +                    }
 +                    Inst::StoreField { obj, field, src, cls, .. } if unsure.contains(&src.0) => {
 +                        for slot in slots(i, &plain[i], obj.0, *cls, field.0) {
-+                            if !unsure_field.insert(slot) {
++                            if enums.contains(&slot) || !unsure_field.insert(slot) {
 +                                continue;
 +                            }
 +                            if log {
@@ -444,7 +473,7 @@ index d3706a8..04f4ccb 100644
                      }
                      Inst::Call { callee, .. } | Inst::CallSpread { callee, .. } => {
                          // (a spread hands over what the array holds, and may hold less than there are parameters)
-@@ -21405,15 +21602,48 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+@@ -21405,15 +21614,51 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
              }
          }
      }
@@ -474,10 +503,13 @@ index d3706a8..04f4ccb 100644
 +                .filter(|&&(k, g)| g == f && (c == ANY || declaring_class(k, g, &classes) == Some(c)))
 +                .filter_map(|(k, _)| classes[k].name.as_deref())
 +                .collect();
-+            if !of.is_empty() {
-+                let by_name = if c == ANY { ", by name" } else { "" };
-+                eprintln!("[unsure-numbers]   {}.{}{by_name}: {first}", of.join("|"), field_names.get(&f).unwrap_or(&"?"));
-+            }
++            let of = match c {
++                ANY => format!("(by name) {}", of.join("|")),
++                PLAIN => "(a literal)".to_string(),
++                _ if of.is_empty() => continue,
++                _ => of.join("|"),
++            };
++            eprintln!("[unsure-numbers]   {of}.{}: {first}", field_names.get(&f).unwrap_or(&"?"));
 +        }
      }
 -    // what can be undefined is no raw double in the object either
@@ -499,7 +531,7 @@ index d3706a8..04f4ccb 100644
      }
  }
  
-@@ -21476,6 +21706,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21476,6 +21721,14 @@ pub(crate) fn split_value_entries(program: &mut Program) {
                          *func = FunctionId(g);
                      }
                  }
@@ -514,7 +546,7 @@ index d3706a8..04f4ccb 100644
                  Inst::Loop { cond_body, body, .. } => { enter(cond_body, clone_of); enter(body, clone_of); }
                  Inst::If { then_body, else_body, .. } => { enter(then_body, clone_of); enter(else_body, clone_of); }
                  Inst::TryCatch { try_body, catch_body, finally_body, .. } => {
-@@ -21501,9 +21739,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
+@@ -21501,9 +21754,15 @@ pub(crate) fn split_value_entries(program: &mut Program) {
      }
  }
  
@@ -531,7 +563,7 @@ index d3706a8..04f4ccb 100644
      let mut unboxed: BTreeSet<u32> = f
          .locals
          .iter()
-@@ -24790,6 +25034,12 @@ fn infer_indirect_funcs(program: &Program) -> BTreeSet<u32> {
+@@ -24790,6 +25049,12 @@ fn infer_indirect_funcs(program: &Program) -> BTreeSet<u32> {
      indirect
  }
  
@@ -544,7 +576,7 @@ index d3706a8..04f4ccb 100644
  fn infer_program_param_facts(
      program: &Program,
      indirect: &BTreeSet<u32>,
-@@ -24853,10 +25103,6 @@ fn infer_program_param_facts(
+@@ -24853,10 +25118,6 @@ fn infer_program_param_facts(
      // they are cached across the iterations (and across the store-proven
      // field pass's rounds): an iteration re-analyzes only the callers whose
      // inputs changed.
@@ -555,7 +587,7 @@ index d3706a8..04f4ccb 100644
      if std::env::var("TSAOT_PARAM_FACTS_LOG").as_deref() == Ok("1") {
          eprintln!("[param-facts] {} callers, indirect: {:?}", callers.len(), indirect);
      }
-@@ -26085,6 +26331,7 @@ fn emit_i64_function(
+@@ -26085,6 +26346,7 @@ fn emit_i64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -563,7 +595,7 @@ index d3706a8..04f4ccb 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26360,6 +26607,7 @@ fn emit_f64_function(
+@@ -26360,6 +26622,7 @@ fn emit_f64_function(
      let json_locals: BTreeSet<u32> = BTreeSet::new();
      let json_roots: BTreeSet<u32> = BTreeSet::new();
      let mut ctx = Ctx {
@@ -571,7 +603,7 @@ index d3706a8..04f4ccb 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params: BTreeSet::new(),
-@@ -26576,6 +26824,7 @@ fn emit_function(
+@@ -26576,6 +26839,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -579,7 +611,7 @@ index d3706a8..04f4ccb 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26679,6 +26928,7 @@ fn emit_function(
+@@ -26679,6 +26943,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -587,7 +619,7 @@ index d3706a8..04f4ccb 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -26782,6 +27032,7 @@ fn emit_function(
+@@ -26782,6 +27047,7 @@ fn emit_function(
          let json_locals: BTreeSet<u32> = BTreeSet::new();
          let json_roots: BTreeSet<u32> = BTreeSet::new();
          let mut ctx = Ctx {
@@ -595,7 +627,7 @@ index d3706a8..04f4ccb 100644
              use_pic: std::cell::Cell::new(pic_everywhere(f)),
              cached_read: std::cell::Cell::new(false),
              bool_params: BTreeSet::new(),
-@@ -27169,6 +27420,7 @@ fn emit_function(
+@@ -27169,6 +27435,7 @@ fn emit_function(
      }
  
      let mut ctx = Ctx {
@@ -603,7 +635,7 @@ index d3706a8..04f4ccb 100644
          use_pic: std::cell::Cell::new(pic_everywhere(f)),
          cached_read: std::cell::Cell::new(false),
          bool_params,
-@@ -29305,10 +29557,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
+@@ -29305,10 +29572,10 @@ fn dead_undef_consts(body: &[Inst]) -> BTreeSet<usize> {
  
  /// Locals that ever hold a non-numeric value (undef/null/bool/string const, or a
  /// typeof result) cannot use the unboxed `double` representation; keep them boxed
@@ -617,7 +649,7 @@ index d3706a8..04f4ccb 100644
          for inst in body {
              match inst {
                  Inst::Const { dst, value } => {
-@@ -29339,23 +29591,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29339,23 +29606,23 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      out.insert(operand.0);
                  }
                  Inst::Copy { dst, src } => {
@@ -646,7 +678,7 @@ index d3706a8..04f4ccb 100644
                  }
                  Inst::TryCatch {
                      try_body,
-@@ -29363,15 +29615,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
+@@ -29363,15 +29630,15 @@ fn collect_non_numeric_consts(body: &[Inst], out: &mut BTreeSet<u32>) {
                      finally_body,
                      ..
                  } => {
@@ -666,7 +698,7 @@ index d3706a8..04f4ccb 100644
  }
  
  /// Is (class `c`, field `field`) a monomorphized numeric (unboxed double) field?
-@@ -29510,13 +29762,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
+@@ -29510,13 +29777,13 @@ fn field_struct(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> Strin
  // Values recorded in ts_class_field.numeric. A descriptor tells the runtime the
  // width even when generated units use the unpacked layout.
  #[derive(Clone, Copy, PartialEq, Eq)]
@@ -682,7 +714,7 @@ index d3706a8..04f4ccb 100644
              Self::Int32 => "int32_t",
              Self::Integer | Self::WideInt32 => "long long",
              Self::Compact | Self::CompactObject => "ts_cref",
-@@ -29528,7 +29780,8 @@ impl FieldKind {
+@@ -29528,7 +29795,8 @@ impl FieldKind {
      fn integer(self) -> bool {
          matches!(self, Self::Int32 | Self::Integer | Self::WideInt32)
      }
@@ -692,7 +724,7 @@ index d3706a8..04f4ccb 100644
      fn holds_value(self) -> bool {
          matches!(self, Self::Boxed | Self::Compact | Self::CompactObject)
      }
-@@ -29575,11 +29828,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
+@@ -29575,11 +29843,12 @@ fn declared_field_kind(c: &ClassDef, field: u32) -> FieldKind {
          Some("int32") if int_fields_enabled() => {
              if pack_structs_enabled() { FieldKind::Int32 } else { FieldKind::WideInt32 }
          }
@@ -707,7 +739,7 @@ index d3706a8..04f4ccb 100644
          _ if c.compact_fields.contains(&field) => {
              if COMPACT_OBJECTS.read().unwrap().contains(&(c.id.0, field)) { FieldKind::CompactObject } else { FieldKind::Compact }
          }
-@@ -29608,6 +29862,7 @@ fn field_kind(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> FieldKi
+@@ -29608,6 +29877,7 @@ fn field_kind(c: u32, field: u32, classes: &BTreeMap<u32, &ClassDef>) -> FieldKi
  fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeSet<(u32, u32)> {
      set_int32_store_fields(BTreeSet::new());
      set_int32_returns(BTreeSet::new());
@@ -715,7 +747,7 @@ index d3706a8..04f4ccb 100644
      let mut cands: BTreeSet<(u32, u32)> = BTreeSet::new();
      if !int_store_fields_enabled() {
          return cands;
-@@ -29631,7 +29886,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
+@@ -29631,7 +29901,7 @@ fn infer_int_store_fields(program: &Program, indirect: &BTreeSet<u32>) -> BTreeS
              continue;
          }
          for f in &c.own_fields {
@@ -724,7 +756,7 @@ index d3706a8..04f4ccb 100644
                  && declaring_class(c.id.0, f.0, &classes) == Some(c.id.0)
              {
                  cands.insert((c.id.0, f.0));
-@@ -40562,8 +40817,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
+@@ -40562,8 +40832,10 @@ fn emit_cand_load_open(s: &mut String, ctx: &Ctx, dst: u32, obj: u32, field: u32
              } else {
                  s.push_str(&ctx.set_num_nonnan(dst, &format!("(double){}", st)));
              }
@@ -736,7 +768,7 @@ index d3706a8..04f4ccb 100644
          } else {
              s.push_str(&ctx.set_val(dst, &kind.value_of(st)));
          }
-@@ -40578,6 +40835,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
+@@ -40578,6 +40850,9 @@ fn field_store_value(ctx: &Ctx, kind: FieldKind, field: u32, src: u32) -> String
          FieldKind::Compact => format!("ts_cref_of_k({}, {field}u)", ctx.val(src)),
          FieldKind::CompactObject => format!("ts_cref_of_object_k({}, {field}u)", ctx.val(src)),
          FieldKind::Double => ctx.num(src),
@@ -746,7 +778,7 @@ index d3706a8..04f4ccb 100644
          FieldKind::Integer if ctx.int_local.contains(&src) => format!("d{src}"),
          FieldKind::Integer => format!("ts_int_field_value_k({}, {field}u)", ctx.num(src)),
          FieldKind::Int32 | FieldKind::WideInt32 if ctx.narrow.contains(&src) || ctx.signed_int32_defs.contains(&src)
-@@ -40625,7 +40885,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
+@@ -40625,7 +40900,7 @@ fn emit_cand_store_open(s: &mut String, ctx: &Ctx, obj: u32, field: u32, src: u3
          let tctx = TmplCtx::new()
              .bool("is_else", open)
              .str("cond", &cond)
@@ -755,7 +787,7 @@ index d3706a8..04f4ccb 100644
              .str("src", &src_name)
              .bool("check_frozen", frozen_tests_on() && !elided_nf)
              .bool("proof_unfrozen", elided_nf && proof_check_enabled())
-@@ -41049,7 +41309,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41049,7 +41324,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -765,7 +797,7 @@ index d3706a8..04f4ccb 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -41111,7 +41372,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -41111,7 +41387,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                          if !boxed.is_empty() {
                              let inits: Vec<String> = boxed
                                  .iter()
@@ -775,7 +807,7 @@ index d3706a8..04f4ccb 100644
                                  .collect();
                              let _ = writeln!(s, "  {}", inits.join(" "));
                          }
-@@ -43963,6 +44225,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -43963,6 +44240,8 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
              } else if ctx.unboxed.contains(&dst.0) {
                  let number = boxed_sum_as_number(s, src.0, ctx).unwrap_or_else(|| ctx.num(src.0));
                  s.push_str(&ctx.set_num(dst.0, &number));
@@ -784,7 +816,20 @@ index d3706a8..04f4ccb 100644
              } else {
                  s.push_str(&ctx.set_val(dst.0, &ctx.val(src.0)));
              }
-@@ -44075,8 +44339,10 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -44069,14 +44348,22 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+                         format!("(({test}) ? {value} : {direct})")
+                     };
+                     let kind = field_kind(c, field.0, ctx.classes);
+-                    if kind.integer() {
++                    let raw = ctx.unboxed.contains(&dst.0) || ctx.int_local.contains(&dst.0) || ctx.int32_use.contains(&dst.0);
++                    // (into a boxed local the failing side's value goes as it is: an object literal's undefined)
++                    if !raw && kind.integer() {
++                        s.push_str(&ctx.set_val(dst.0, &guarded(format!("{}((double){st})", nonnan_boxer()), "")));
++                    } else if !raw && kind == FieldKind::Double {
++                        s.push_str(&ctx.set_val(dst.0, &guarded(format!("ts_num({st})"), "")));
++                    } else if kind.integer() {
+                         if ctx.int_local.contains(&dst.0) {
+                             s.push_str(&ctx.set_int_or_num(dst.0, &guarded(st, "(long long)ts_to_num")));
                          } else {
                              s.push_str(&ctx.set_num(dst.0, &guarded(format!("(double){st}"), "ts_to_num")));
                          }
