@@ -4828,8 +4828,8 @@ MUTANTS = [
     ('a hole is not followed to the store that has left it', C, 'steps.at(-1)!.through = i[2];', 'void i[2];'),
     ('any store that may leave a hole has left the one that is found', 'src/report.ts', 'return passed(all, by.map(({ node }) => node)).length ? by.map(({ node }) => node) : all', 'return all'),
     ('of a hole in a copy nobody is told who may have left it', 'src/report.ts', 'return passed(all, by.map(({ node }) => node)).length ? by.map(({ node }) => node) : all.flatMap(({ kind, node }) => (kind === "hole" || kind === "delete" ? [node] : []));', 'return by.map(({ node }) => node);'),
-    ('what bounds a type parameter names all that there is', 'src/beside.ts', 'if (free.has(t) || isVague(t)) names.delete(t);', 'if (isVague(t)) names.delete(t);'),
-    ('a type that says nothing names all that there is', 'src/beside.ts', 'if (free.has(t) || isVague(t)) names.delete(t);', 'if (free.has(t)) names.delete(t);'),
+    ('what bounds a type parameter names all that there is', 'src/beside.ts', 'if (isFree(t) || isVague(t)) names.delete(t);', 'if (isVague(t)) names.delete(t);'),
+    ('a type that says nothing names all that there is', 'src/beside.ts', 'if (isFree(t) || isVague(t)) names.delete(t);', 'if (isFree(t)) names.delete(t);'),
     ('what is in something that bounds a type parameter names all that there is', 'src/beside.ts', 'freed(typed(p), deep + 1);\n      for (const i', 'void p;\n      for (const i'),
     ('the elements of what bounds a type parameter name all that there is', 'src/beside.ts', 'for (const a of checker.getTypeArguments(t as ts.TypeReference)) freed(a, deep + 1);', 'void 0;'),
     ('nothing is asked of each type of a union that is taken for another', 'src/beside.ts', 'if (t.isUnion()) return t.types.flatMap(each);', 'if (t.isUnion()) return [];'),
@@ -4895,6 +4895,7 @@ MUTANTS = [
     ('each of several modules has the promise by itself', 'src/report.ts', 'if (r.lowered.promised && !r.lowered.singly) out.push', 'if (r.lowered.promised) out.push'),
     ('what a module does to another one is told as done to a package', 'src/report.ts', '${r.lowered.singly ? "other modules" : "what it has from elsewhere"}', 'what it has from elsewhere'),
     ('a reader of the answers is not told that a module takes nothing out of another', 'src/report.ts', '(r.lowered.fromThere.length || r.lowered.singly) && { unkept', 'r.lowered.fromThere.length && { unkept'),
+    ('what bounds a type parameter is looked through again for each type made of the same declaration', 'src/beside.ts', 'if (its) declared.add(its);', ''),
 ]
 
 

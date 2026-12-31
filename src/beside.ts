@@ -64,12 +64,16 @@ export function besides(checker: ts.TypeChecker, file: ts.SourceFile, ofLibrary:
   };
   // (what stands for a type parameter is of a type that whoever calls chooses, and that may tell of more, and so may what is in it: nothing is said of what
   //  bounds one. Nor of a `{}`)
-  const free = new Set<ts.Type>(), isVague = (t: ts.Type): boolean => !checker.getPropertiesOfType(t).length && !t.getCallSignatures().length && !checker.getIndexInfosOfType(t).length;
+  // (of a class or a type with parameters all are free where one is: `Box<A>` may have a method that gives a `Box<Box<A>>`, and so on)
+  const free = new Set<ts.Type>(), declared = new Set<ts.Symbol>(), isFree = (t: ts.Type): boolean => { const s = t.getSymbol(); return free.has(t) || s !== undefined && declared.has(s); };
+  const isVague = (t: ts.Type): boolean => !checker.getPropertiesOfType(t).length && !t.getCallSignatures().length && !checker.getIndexInfosOfType(t).length;
   const freed = (from: ts.Type, deep = 0): void => {
-    for (const t of each(from)) if (!free.has(t) && deep <= DEEP) {
+    for (const t of each(from)) if (!isFree(t) && deep <= DEEP) {
       free.add(t);
       if (target(t)) for (const a of checker.getTypeArguments(t as ts.TypeReference)) freed(a, deep + 1);
       if (ofLibrary(t)) continue;
+      const its = t.getSymbol();
+      if (its) declared.add(its);
       for (const p of checker.getPropertiesOfType(t)) freed(typed(p), deep + 1);
       for (const i of checker.getIndexInfosOfType(t)) freed(i.type, deep + 1);
       for (const g of t.getCallSignatures()) freed(g.getReturnType(), deep + 1);
@@ -97,11 +101,11 @@ export function besides(checker: ts.TypeChecker, file: ts.SourceFile, ofLibrary:
     ts.forEachChild(n, visit);
   };
   visit(file);
-  for (const t of names.keys()) if (free.has(t) || isVague(t)) names.delete(t);
+  for (const t of names.keys()) if (isFree(t) || isVague(t)) names.delete(t);
   // (what is taken for something that is taken for a third has to have nothing there either)
   for (let again = true; again; ) {
     again = false;
-    for (const [s, all] of to) for (const t of all) for (const k of names.get(t) ?? []) if (!tells(s, k) && !free.has(s) && !isVague(s) && put(names, s, k)) again = true;
+    for (const [s, all] of to) for (const t of all) for (const k of names.get(t) ?? []) if (!tells(s, k) && !isFree(s) && !isVague(s) && put(names, s, k)) again = true;
     for (const [s, all] of to) for (const t of all) if (t.getStringIndexType()) for (const k of among.get(s) ?? []) if (!checker.getPropertiesOfType(t).some((q) => q.escapedName === k) && put(among, t, k)) again = true;
   }
   return { names, among };

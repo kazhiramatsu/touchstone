@@ -4015,6 +4015,7 @@
  "what asks for a tag has never put it there itself": "rules/put_there_by_what_asks_for_it.ts",
  "what asks for an accessor of the object itself gets those that it finds": "rules/statics_from_the_beginning.ts",
  "what asserts something says yes": "rules/what_an_exported_guard_says.ts",
+ "what bounds a type parameter is looked through again for each type made of the same declaration": "types that grow where one bounds a type parameter",
  "what bounds a type parameter names all that there is": "rules/what_bounds_a_type_parameter.ts",
  "what bytes tell runs nothing of what is given": "rules/what_a_class_below_does_at_once.ts",
  "what callers get by a type is read whatever its own type is": "rules/a_list_or_a_dictionary_for_callers.ts",

@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { answer, check, checkSource, load, position, type Result, compilerOptions } from "../src/check.ts";
+import { besides } from "../src/beside.ts";
 import { clearly, kept, readIn } from "../src/bundle.ts";
 import { SYMBOLS, sources, target, type Args, type AVal, type Class, type Fn, type Instr, type Makes } from "../src/ir.ts";
 import { ask, type Verdict } from "../src/kernel.ts";
@@ -526,6 +527,15 @@ export const all = [${[..."abcdefghij", ...ks].map((k) => `{ kind: "${k}" }`).jo
     const made = lower(program, source, { library: true });
     const { way, size } = prove(made.program, { library: made.library, apart: made.apart });
     return [...same("it goes to the end in the first way", way, 0), ...(size < 8_000 ? [] : [`${size} steps, where 8,000 are more than enough`])];
+  },
+  // (each method of a `Box<T>` gives a box of something larger, and so does each method of that one: there is no end to the types)
+  "types that grow where one bounds a type parameter"() {
+    const { program, source } = load("grows.ts", `export interface Box<T> { pair(): Box<[T]>; list(): Box<T[]>; named(): Box<{ is: T }>; readonly note: string }
+export const noteOf = <B extends Box<string>>(box: B): string => box.note;
+export const more = (one: { readonly note: string }): number => { const noted: { readonly note: string; readonly more?: number } = one; return noted.more ?? 0; };\n`);
+    const checker = program.getTypeChecker(), before = program.getTypeCount(), { names } = besides(checker, source, (t) => (t.getSymbol()?.declarations ?? []).some((d) => program.isSourceFileDefaultLibrary(d.getSourceFile())));
+    const made = program.getTypeCount() - before;
+    return [...same("what is taken for something with more names", [...names.values()].map((ks) => [...ks]), [["more"]]), ...(made < 500 ? [] : [`${made} types are made, where 500 are more than enough`])];
   },
   "library mode allows arbitrary numbers for numeric enums"() {
     const { program, source } = load("lib_enum.ts", `export enum E { A = 0, B = 1 }\nexport function f(x: E): string {\n  switch (x) {\n    case E.A: return "a";\n    case E.B: return "b";\n  }\n}\n`);
