@@ -110,7 +110,7 @@ export const parts: Record<string, () => string[]> = {
       if (runs) met.add(`${i[0]}${i[0] === "assume" ? ` ${i[3][0]}` : ""} ${j}`);
     }
     const asking: Lowered = { ...made, places: [...made.places, { name: "lost", kind: "variable", node: source.statements[2]!, goal: 0, home: 0 }], program: { ...made.program, home: [...made.program.home, 0] } };
-    return [...bad, ...same("the operands that were tried", [...met].sort(), ["accessor 0", "assign 0", "assign 1", "assume arr 0", "assume born 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume prop 0", "assume same 0", "assume same 1", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume truthy 0", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "new 2", "op 0", "op 1", "own 0", "preset 0", "preset 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "shrink 0", "spread 0", "spread 1", "super 0", "super 1", "super 2", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
+    return [...bad, ...same("the operands that were tried", [...met].sort(), ["accessor 0", "assign 0", "assign 1", "assume arr 0", "assume born 0", "assume has 0", "assume inst 0", "assume inst 1", "assume made 0", "assume prop 0", "assume same 0", "assume same 1", "assume sparse 0", "assume tag 0", "assume tag 1", "assume there 0", "assume there 1", "assume truthy 0", "assume typeof 0", "bitwise 0", "bitwise 1", "call 0", "call 1", "call 2", "call 3", "call 4", "callSuper 0", "callSuper 1", "callSuper 2", "callm 0", "callm 1", "callm 2", "callm 3", "cls 0", "coerce 0", "copy 0", "define 0", "define 1", "defineIndex 0", "defineIndex 1", "defineIndex 2", "delete 0", "elem 0", "get 0", "getSuper 0", "getSuper 1", "getter 0", "getter 1", "index 0", "index 1", "lib 0", "lib 1", "new 0", "new 1", "new 2", "op 0", "op 1", "own 0", "preset 0", "preset 1", "protoOf 0", "putElem 0", "putElem 1", "relink 0", "relink 1", "set 0", "set 1", "setIndex 0", "setIndex 1", "setIndex 2", "setter 0", "setter 1", "shrink 0", "spread 0", "spread 1", "super 0", "super 1", "super 2", "target 0", "throw 0", "update 0", "update 1", "values 0"]),
       ...same("a goal at a place that is never written", answer(source, asking, Infinity, accepts).fault, "the lowering asks about the variable lost at 3:1, and never writes to it")];
   },
   "a lowering that takes a place for another function's"() {
@@ -506,8 +506,8 @@ export const named = (x: unknown): Named | undefined => (isNamed(x) ? x : undefi
       ...(many < 19_000 ? [] : [`${many} instructions, where 19,000 are more than enough`]),
     ];
   },
-  // (behind each test there are two parts of all that callers hand over, one within the other. What the inner one has is in the outer: to go through both, for each such place, takes more than the
-  //  search has, and then it tells no calls apart any more)
+  // (behind each test there are two parts of all that callers hand over, one within the other. What the inner one has is in the outer: to go through both, for each such place, takes six
+  //  times as much here, and in a large module more than the search has: then it tells no calls apart any more)
   "parts of a whole that lie in one another"() {
     const ks = Array.from({ length: 7 }, (_, i) => `k${i}`), { program, source } = load("within.ts", `type Named = { kind: string };
 export function walk(x: unknown, on: boolean): unknown {
@@ -517,7 +517,8 @@ ${ks.map((k) => `  if (o.kind !== "${k}") o = on ? o : (x as Named);`).join("\n"
 }
 export const all = [${[..."abcdefghij", ...ks].map((k) => `{ kind: "${k}" }`).join(", ")}];\n`);
     const made = lower(program, source, { library: true });
-    return same("it goes to the end in the first way", prove(made.program, { library: made.library, apart: made.apart }).way, 0);
+    const { way, size } = prove(made.program, { library: made.library, apart: made.apart });
+    return [...same("it goes to the end in the first way", way, 0), ...(size < 8_000 ? [] : [`${size} steps, where 8,000 are more than enough`])];
   },
   "library mode allows arbitrary numbers for numeric enums"() {
     const { program, source } = load("lib_enum.ts", `export enum E { A = 0, B = 1 }\nexport function f(x: E): string {\n  switch (x) {\n    case E.A: return "a";\n    case E.B: return "b";\n  }\n}\n`);

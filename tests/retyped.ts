@@ -34,7 +34,7 @@ const SAID: Readonly<Record<string, readonly string[]>> = {
 /** So many parts, and how many of those that TypeScript allows are proved in each. (None where there is an answer to nothing: who gets a promise as a `Record<string, …>` may give
  *  it a `constructor`, of which there is no rule once something asks the promise for its species.) */
 export const PARTS = 10;
-const PROVED: readonly number[] = [43, 44, 40, 33, 32, 32, 23, 36, 37, 33];
+const PROVED: readonly number[] = [43, 44, 40, 36, 35, 32, 23, 36, 37, 33];
 
 export function wrongRetyped(part: number): string[] {
   const out: string[] = []; let proved = 0;
