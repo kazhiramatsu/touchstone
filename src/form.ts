@@ -141,11 +141,11 @@ const isStoredInto = (n: ts.Expression): boolean => { let e: ts.Node = n; while 
 
 /** Which of these places something has passed that came by these nodes: those that stand in one of them, or around one, within one function. */
 export function passed(all: readonly Broken[], by: readonly ts.Node[]): Broken[] {
-  // (what is handed over, in a literal or by itself, stands for the whole call)
+  // (what is handed over, in a literal or by itself, stands for the whole call, and what is stored into for the whole assignment)
   const at = by.map((n) => {
     let e = n;
     while (e.parent && (isAround(e.parent) || ts.isObjectLiteralExpression(e.parent) || ts.isArrayLiteralExpression(e.parent) || ts.isPropertyAssignment(e.parent) && e.parent.initializer === e)) e = e.parent;
-    return e.parent && (ts.isCallExpression(e.parent) || ts.isNewExpression(e.parent)) && e.parent.arguments?.some((a) => a === e) ? e.parent : n;
+    return e.parent && ((ts.isCallExpression(e.parent) || ts.isNewExpression(e.parent)) && e.parent.arguments?.some((a) => a === e) || ts.isBinaryExpression(e.parent) && e.parent.left === e && e.parent.operatorToken.kind >= K.FirstAssignment && e.parent.operatorToken.kind <= K.LastAssignment) ? e.parent : n;
   });
   const within = (n: ts.Node, o: ts.Node): boolean => {
     for (let x: ts.Node | undefined = n; x; x = x.parent) { if (x === o) return true; if (ts.isFunctionLike(x) && x !== n) return false; }

@@ -1,4 +1,4 @@
-// open: 8:78, 9:3, 9:35, 9:101, 10:3, 10:34, 10:58, 10:91, 12:103, 14:35, 14:94, 15:50, 16:89, 18:1, 19:3, 19:10, 19:18, 19:18, 19:33, 21:3, 21:29, 24:34, 24:93
+// open: 8:78, 9:3, 9:35, 9:101, 10:3, 10:34, 10:58, 10:91, 12:103, 14:35, 14:94, 15:50, 16:89, 18:1, 19:3, 19:10, 19:18, 19:18, 19:33, 20:21, 20:39, 20:58, 21:3, 21:29, 24:34, 24:93
 // as a library
 // What the program puts into an object of a caller's they get at by its type: they call it, whichever way the object came. And it has to be what
 // the type asks for, also in an instance of a class that they have made, and under a private name.

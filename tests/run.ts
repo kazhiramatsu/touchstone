@@ -213,6 +213,7 @@ piece("tables of whole numbers", () => {
     [["check", "--library", "commands/hands_on.ts"], 0, /has from elsewhere is what is declared of that, and keeps to its types as they do: `node:os`, `node:path`, `node:url`;/],
     [["check", "--library", "commands/form/uncalled.ts"], 1, /is taken for something[^\n]+\n\n +nobody calls these, as far as can be seen, so they were asked for whoever does, with what the types say:\n +cast 1:7, new Left 2:1, Left.twice 2:36\n\n +1:46 /],
     [["check", "--library", "commands/names_beside.ts"], 0, /stores nothing by a name that it has worked out where the type names what stands there: `exp`;/],
+    [["check", "--library", "commands/form/stored.ts"], 1, /2:67 +what is stored in `o\.name`[^]*\n +for the form is not kept at 2:76\n/],
     [["check", "--library", "commands/form/numbers_as_names.ts"], 1, /stores nothing into an array of numbers that it has as something else;/],
     [["check", "--library", "commands/form/no_numbers.ts"], 0, /^(?![^]*into an array of numbers)[^]*7 goals, 7 proved/],
     [["check", "--library", "commands/their_guards.ts"], 0, /is so, and stays so, and they change nothing while they look: `isBig`, `isSmall`;/],

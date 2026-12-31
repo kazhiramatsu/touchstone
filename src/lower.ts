@@ -2673,7 +2673,9 @@ class Lowering {
         }
       }
       this.emit(["assume", left, this.undef(node), ["there", hit], true], node);
-      this.emit(["putElem", hit, left], node);
+      // (where the type has undefined nothing is told, and whoever goes through the list has to know. Else it holds until then that there is none: see `intoTheirs`)
+      const goal = this.places[left]!.goal;
+      if (goal === undefined || tyAcceptsNullish({ types: this.types }, goal, "undef")) this.emit(["putElem", hit, left], node);
     });
   }
   /** What the type says is in the list that something is done to there. */
@@ -11206,6 +11208,11 @@ class Lowering {
     // (and one that is asked whether something is of a type does nothing else: only what else may be called there does)
     const called = i[0] === "call" || i[0] === "callm" ? (i[0] === "call" && this.leftOf.get(i[2])) || i[2] : undefined, whole = called === undefined ? undefined : this.guardsOfTheirs.get(node as ts.CallExpression)?.others.get(called) ?? called;
     if (whole !== undefined && whole !== i[2]) i = (i as Instr[number][]).with(2, whole) as unknown as Instr;
+    if ((i[0] === "set" || i[0] === "setIndex") && this.splitUp.has(i[1])) {
+      const all = this.splitUp.get(i[1]);
+      if (all === undefined) return undefined;
+      i = (i as Instr[number][]).with(1, all) as unknown as Instr;
+    }
     // (what is assigned to stands in front, and is stored into when the rest has been worked out: `to.a = from.a` reads first)
     const by = i[0] === "set" || i[0] === "setIndex" ? assignEndOf(node) : node;
     const is = (e: Partial<Effect>): Effect => ({ node: by, any: false, names: [], guards: [], calls: [], ...e });
@@ -15206,16 +15213,16 @@ class Lowering {
       const o = parts?.object ?? this.receiver(t.expression, `.${t.name.text} =`);
       const base = this.followedBase(t.expression);
       const v = value();
-      this.put(o, name, this.stored(t, v), t);
+      for (const [to, what] of this.intoTheirs(o, this.stored(t, v), t)) this.put(to, name, what, t);
       if (base) this.flowWriteProp(base, name, v, t, assignEndOf(t));
       return v;
     }
     if (ts.isElementAccessExpression(t)) {
-      const o = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression);
+      const all = parts?.object ?? this.receiver(t.expression, "[...] ="), i = parts?.index ?? this.index(t.argumentExpression);
       const base = this.followedBase(t.expression);
-      const v = value(), s = this.stored(t, v), k = this.named(t.argumentExpression), by = k === undefined ? this.partOf(t)?.name : undefined;
+      const v = value(), given = this.stored(t, v), k = this.named(t.argumentExpression), by = k === undefined ? this.partOf(t)?.name : undefined;
       if (k !== undefined) {
-        this.put(o, k, s, t);
+        for (const [to, what] of this.intoTheirs(all, given, t)) this.put(to, k, what, t);
         if (base) this.flowWriteProp(base, k, v, t, assignEndOf(t));
       } else {
         let up: ts.Node = t;
@@ -15225,21 +15232,29 @@ class Lowering {
           ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && p.operand === up && (p.operator === K.PlusPlusToken || p.operator === K.MinusMinusToken))
           ? p : undefined;
         const wb = !ts.isOptionalChain(t) ? this.matchWriteBound(t, storeAt) ?? this.inRange(t, "write") : undefined;
-        if (wb === "zero") {
-          this.emit(["setIndex", o, i, s, true], t);
-        } else if (wb) {
-          this.emit(["setIndex", o, i, s, true], t);
-          for (const list of this.otherLists(t.expression, wb.arr, t)) this.emit(["setIndex", list, i, s], t);
-          this.boundedWrites.push({ fn: this.fn, at: storeAt ?? t, target: t, of: o, idx: i, val: s, bound: wb });
-        } else {
-          this.emit(["setIndex", o, i, s], t);
+        for (const [o, s] of this.intoTheirs(all, given, t)) {
+          this.emit(wb ? ["setIndex", o, i, s, true] : ["setIndex", o, i, s], t);
+          if (wb && wb !== "zero") this.boundedWrites.push({ fn: this.fn, at: storeAt ?? t, target: t, of: o, idx: i, val: s, bound: wb });
         }
+        if (wb && wb !== "zero") for (const list of this.otherLists(t.expression, wb.arr, t)) this.emit(["setIndex", list, i, given], t);
         if (base && by !== undefined && isBy(by)) this.flowWriteProp(base, by, v, t, assignEndOf(t));
       }
       return v;
     }
     this.refuse(t, `an assignment to ${kind(t)}`);
     return value();
+  }
+  /** What stood where these two parts of it stand (`intoTheirs`): what a store there may do is asked once, of the whole. */
+  private readonly splitUp = new Map<number, number | undefined>();
+  /** The things there, and what is stored in them. That undefined or null is stored where the type has none is told where it is stored: what is proved holds until then. So of what callers have
+   *  handed over it changes nothing here, where otherwise all of theirs by that type would be something else; and what the module has made is followed as it is. */
+  private intoTheirs(o: number, s: number, t: ts.Expression): readonly (readonly [on: number, value: number])[] {
+    const goal = this.libraryMode ? this.goalOf(this.typeOf(t)) : undefined, of = { types: this.types }, no = (["undef", "null"] as const).filter((k) => goal !== undefined && !tyAcceptsNullish(of, goal, k));
+    if (!no.length || this.places[s]!.goal !== goal || this.theirAsking.has(s)) return [[o, s]];
+    const only = (q: number, test: Test, truth: boolean): number => { const to = this.temp(t); this.emit(["assume", to, q, test, truth], t); return to; };
+    const own = only(o, ["made", "typed"], false), theirs = only(o, ["made", "typed"], true);
+    this.splitUp.set(own, o).set(theirs, undefined);
+    return [[own, s], [theirs, no.reduce((q, k) => only(q, k === "undef" ? ["typeof", "undefined"] : ["same", this.nullVal(t)], false), s)]];
   }
   /** What is stored in a class's field. It is asked for what the field's type is for this object, where the class itself asks
    *  for something else: the `v` of a `Box<A>` is an A, that of a `Box` can be anything. And for what the type of an object
@@ -15251,9 +15266,11 @@ class Lowering {
     const d = name && this.checker.getSymbolAtLocation(name)?.valueDeclaration, field = d && this.isField(d) ? d : undefined, k = name && this.nameOf(name);
     // (what is static is asked for in the class that declares it, and stored in the one that is named here; and where some
     // class has an accessor of the name, the field may never get it)
-    const there = field && !modified(field, K.StaticKeyword) && !(k !== undefined && this.accessors.has(k)) ? field : undefined;
+    const there = field && !ambient(field) && !modified(field, K.StaticKeyword) && !(k !== undefined && this.accessors.has(k)) ? field : undefined;
     const goal = this.goalOf(this.typeOf(t));
-    if (goal === undefined || (there && goal === this.goalOf(this.typeOf(there))) || goal === this.places[v]!.goal) return v;
+    // (whoever calls a module hands its own things over as well, of which a class's field tells only those made here: see `intoTheirs`)
+    const asked = there !== undefined && goal === this.goalOf(this.typeOf(there)) && !(this.libraryMode && (["undef", "null"] as const).some((k) => !tyAcceptsNullish({ types: this.types }, goal!, k)));
+    if (goal === undefined || asked || goal === this.places[v]!.goal) return v;
     const fromLib = d !== undefined && this.program.isSourceFileDefaultLibrary(d.getSourceFile());
     const q = this.place(this.textOf(t), "stored", t, goal);
     if (fromLib && !this.hasNumericEnum(goal)) this.theirAsking.add(q);

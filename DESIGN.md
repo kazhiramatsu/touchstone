@@ -1864,8 +1864,8 @@ until then, and `if (kept.length > 0) { g(); return kept[0]!; }` wrongly "proved
 `tests/theirs.ts` never took anything out, and never asked whether something was there; they do now. The other way round the module may
 do something to a list of the stranger's after which nothing stands where the type says that something does: `delete xs[0]`,
 `xs.length = 5`, `xs[i] = v` behind the end, `t.pop()` of a `[A, ...A[]]`. TypeScript lets all of it through, and what was read there
-later wrongly counted as an `A`. Now that place is asked for it (`leave`: "what is left behind by `xs.length`"), and nothing is there for
-whoever reads the list next. Taking something out of a list whose type names no element, a store that is known to be within it, or at its
+later wrongly counted as an `A`. Now that place is asked for it (`leave`: "what is left behind by `xs.length`"). Whoever reads a list whose type
+has undefined finds nothing there next; for the others see "What is stored wrongly" below. Taking something out of a list whose type names no element, a store that is known to be within it, or at its
 end, and `xs.length = 0` leave no hole. The strangers promise the same in turn: they leave no hole in an array and make no tuple shorter.
 For the reads this means that a stranger's list has what its type says up to its end: `xs[i]` is an element where the bound is known to
 hold, as it is for the module's own arrays (what whoever calls the module may do in between is looked for in the same way), and `t[0]` is
@@ -1878,6 +1878,14 @@ it asks too much is to be seen with the modules that many use; if so, it goes ag
   own (`theirsDoneTo` in `src/lower.ts`). Where it does so anywhere, all that it has given out may be shorter;
 - what they have made themselves they may make shorter whenever code of theirs runs;
 - they may delete a property that may be missing by its type, and take things out of a `Map` or a `Set`: `get` says already that there may be nothing.
+**What is stored wrongly in a stranger's thing is told where it is stored** (2026-12-31). A thing of a stranger's is known by its type alone, so
+what the module stored in one was found in every other of that type: one `node.next = undefined!` opened 130 of the 150 goals of a module
+that takes a tree apart. The report says of an open goal that the rest holds until then, and that is what is done now for undefined and null, and for a hole
+that is left in a list: the place where it is stored is open, and what strangers hand over is by its type elsewhere (`intoTheirs`, `leave`). What the module has made itself is
+followed as before, and has it from then on. The place that is stored into has to ask for that: a field of a package's class asks nobody by itself, and one of the
+module's own classes tells only of the instances that are made here, so with `--library` both are asked at the store. Where the type has undefined itself nothing is told, and
+the hole is there for whoever goes through the list. Another wrong value (`o.name = 5 as any`) still goes into everything of theirs by that type. `passed` takes the whole
+assignment for what is stored into: until then the report said of `o.name = s!` that the form is kept.
 **The form in which types can be believed** (2026-12-30, `src/form.ts`). What may be done to a library, by its own text or by its callers, has no end, and
 to follow all of it was a race: of 44 kinds of wrong answers that `--library` gave between two versions of `main`, 20 began with the module itself doing what no type can
 survive, and 6 with callers who do. So the question is put in another order. First: does the module keep to a form in which types can be believed, and where does it not?

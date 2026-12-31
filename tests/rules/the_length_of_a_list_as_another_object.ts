@@ -1,4 +1,4 @@
-// open: 4:14, 4:23, 4:24, 4:85, 5:14, 5:24, 5:25, 5:92, 5:113
+// open: 4:85, 5:92
 // as a library
 // What says of a list only that it has a length lets the length be set: what is left behind has to be right for the list too.
 export const longer = (o: string[]): string[] => { const x: { length: number } = o; x.length = 5; return o; };
