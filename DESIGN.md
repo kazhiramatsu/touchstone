@@ -1710,6 +1710,22 @@ Asked of it: 5 new faults in the checker. 5 programs are proved by it.
 - **How a value came is looked up without a copy** of all that stand beside it (`came`): that was 2.5 of the 3.6 seconds that the report took.
 - **Nothing of the lowering holds TypeScript's checker** once it is done (`freeIn`): one question that is asked later did, and 300 MB with it.
 
+**The kernel in less time, as built** (2026-12-31). A program of 300 lines in which everything gets out took the kernel 148 seconds and takes 11; a
+module of jose's took more than 100 and takes 12. The answer is the same, and the proof says so.
+
+- **The hands get instructions, not contexts** (`ctxOkBy`): the run of a module is one context, and it may be longer than all others together. The
+  instructions that are refused are looked for in the same way.
+- **What has been found of two lists is not looked at again** (`subAgain`): a thousand objects hold a few lists, and a copy of each into each asked the
+  same thing a million times. A list is known by where it is in memory. What is remembered is not the answer alone but the lists with a proof that the
+  one is in the other, and that they are the two that are asked about is looked at once more: so nothing is believed because of an address.
+- **A call of which the certificate says nothing apart is asked once for all things that it may be made on** (`callAll`, `invokeEach`): they all run it in
+  the context of the function's own.
+
+Asked of it: 9 new faults in the kernel.
+
+**Neither does a run that is compared take the certificate apart** (`compare` in src/observe.ts): one list of values stands under thousands of names. It
+copied the list for each of them, 4 GB for the program above; now it puts a list together when a run has seen something under such a name, and once.
+
 **Libraries in less room, as built** (2026-12-30). Callers can hand back all that they have ever got from a library, wherever it takes something of
 theirs. Nine of ten values that the search kept for one were copies of that one set, and most of the big sets were what a test had let through of it. A
 library of five hundred lines ran out of room for telling its calls apart, and one of a thousand did not come to an end.

@@ -209,8 +209,8 @@ structure Cert where
   /-- of each context its function and the context around it; the first is the module's own run -/
   ctxs : Array (FnId × Ctx)
   /-- which context is entered when instruction `n` of context `x` calls function `f`, made in context `e`, with this
-  value for `this` -/
-  enter : Std.HashMap (Ctx × Option Nat × FnId × Ctx × AVal) Ctx
+  value for `this` (by the values, so that a call can be asked whether it has any line of its own) -/
+  enter : Std.HashMap (Ctx × Option Nat × FnId × Ctx) (Std.HashMap AVal Ctx)
   /-- and which one where that says nothing of the call: the one in which code from outside runs what it has got hold of. (Of
   what has gone out each may be called with each at every such call, and a line for each would be most of the certificate) -/
   outer : Std.HashMap (FnId × Ctx) Ctx
@@ -265,7 +265,9 @@ def isFn : AVal → Bool
 namespace Cert
 
 def enterAt (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (self : AVal) : Ctx :=
-  c.enter.getD (x, n, f, e, self) (c.outer.getD (f, e) 0)
+  match c.enter[(x, n, f, e)]? with
+  | none => c.outer.getD (f, e) 0
+  | some own => own.getD self (c.outer.getD (f, e) 0)
 def isBelow (c : Cert) (a b : TypeId) : Bool := a == b || c.below.contains (a, b)
 /-- May the one be below the other, for all that is known before the pair with this number? -/
 def mayBelow (c : Cert) (n : Nat) (a b : TypeId) : Bool := match c.apartTypes[(a, b)]? with | some m => decide (n ≤ m) | none => true
@@ -396,6 +398,44 @@ theorem within_refl (S : List AVal) : within S S = true := by simp [within, alon
 
 /-- So; and what goes on from one place to the next is one list in memory, at which there is nothing to look. -/
 def sub (S T : List AVal) : Bool := withPtrEq S T (fun _ => within S T) fun h => h ▸ within_refl S
+
+/-- Are they the same? (Nobody looks at what is one list in memory.) -/
+def alike (S T : List AVal) : Bool := withPtrEq S T (fun _ => S == T) fun h => by simp [h]
+
+/-- One answer is like another that is the same. -/
+instance {b : Bool} : Subsingleton {a : Bool // a = b} := ⟨fun x y => Subtype.ext (x.2.trans y.2.symm)⟩
+
+/-- Pairs of lists of which the one is in the other, by where they are in memory. (`Squash`: that it is asked for by an address does not show in
+what comes of it.) -/
+abbrev Been := Squash (Std.HashMap (USize × USize) {e : List AVal × List AVal // sub e.1 e.2 = true})
+def Been.none : Been := Squash.mk {}
+
+/-- Is the first list in the second? What has been found so for two lists is not looked at again for the same two: a thousand objects hold a few
+lists. (Short ones are looked at in less time than that takes.) -/
+def subAgain (S T : List AVal) (been : Been) : {b : Bool // b = sub S T} × Been :=
+  if (S.drop 8).isEmpty then (⟨sub S T, rfl⟩, been) else
+    Squash.lift been (fun known =>
+      withPtrAddr S (fun s => withPtrAddr T (fun t =>
+        match known[(s, t)]? with
+        | some e =>
+          if h : (alike e.1.1 S && alike e.1.2 T) = true then
+            (⟨true, by
+              have := e.2
+              simp only [alike, withPtrEq, Bool.and_eq_true, beq_iff_eq] at h
+              rw [h.1, h.2] at this
+              exact this.symm⟩, Squash.mk known)
+          else (⟨sub S T, rfl⟩, Squash.mk known)
+        | none => if h : sub S T = true then (⟨true, h.symm⟩, Squash.mk (known.insert (s, t) ⟨(S, T), h⟩)) else (⟨sub S T, rfl⟩, Squash.mk known))
+        (fun _ _ => Subsingleton.elim _ _)) (fun _ _ => Subsingleton.elim _ _))
+
+def subsRun : List (List AVal × List AVal) → Been → Bool × Been
+  | [], been => (true, been)
+  | e :: l, been => let r := subAgain e.1 e.2 been; if r.1.1 then subsRun l r.2 else (false, r.2)
+
+/-- Is it so for the lists that `f` gives of each? -/
+def subsEach {α : Type} (f : α → List (List AVal × List AVal)) : List α → Been → Bool
+  | [], _ => true
+  | a :: l, been => let r := subsRun (f a) been; if r.1 then subsEach f l r.2 else false
 
 /-- Every primitive, undefined and null. -/
 def flatVals : List AVal := [.undef, .null, .prim .num, .prim .str, .prim .bool, .prim .big, .prim .sym]
@@ -705,9 +745,6 @@ def readAllParts (p : Program) (c : Cert) (a : AVal) (k : Key) : Option (List (L
 /-- So many are looked at one by one, and of more what they have in common first. -/
 def few : Nat := 32
 
-/-- Are they the same? (Nobody looks at what is one list in memory.) -/
-def alike (S T : List AVal) : Bool := withPtrEq S T (fun _ => S == T) fun h => by simp [h]
-
 /-- `a` comes to those that have the list, where it is one of the first so many. -/
 def joined (S : List AVal) (a : AVal) : Nat → List (List AVal × List AVal) → Option (List (List AVal × List AVal))
   | n + 1, (T, A) :: l => if alike S T then some ((T, a :: A) :: l) else (joined S a n l).map ((T, A) :: ·)
@@ -769,9 +806,10 @@ def callOk (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : C
   entered p c x (c.enterAt x n f e a.whole) f e [a] args d
 
 /-- And with each of these. (What the call hands over and gives is looked at once for all that enter one context: code from
-outside calls whatever it has with whatever it has.) -/
+outside calls whatever it has with whatever it has. Where the certificate says nothing of the call by itself, that is one for all.) -/
 def callAll (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (f : FnId) (e : Ctx) (S : List AVal) (args : Args)
     (d : Option PlaceId) : Bool :=
+  if (c.enter[(x, n, f, e)]?).isNone then S.isEmpty || entered p c x (c.outer.getD (f, e) 0) f e S args d else
   let ys := S.map fun a => (c.enterAt x n f e a.whole, a)
   (ys.map (·.1)).eraseDups.all fun y => entered p c x y f e ((ys.filter (·.1 == y)).map (·.2)) args d
 
@@ -1010,8 +1048,10 @@ def invokeEach (p : Program) (c : Cert) (x : Ctx) (n : Option Nat) (S : List AVa
     (d : Option PlaceId) : Bool :=
   if S.length ≤ few then S.all fun a => invokeAll p c x n a a k args d else
     (gathered (S.flatMap fun a => (a :: found p c a).flatMap fun b => (heldParts p c b k).map (·, a))).all (fun e =>
-      outsideAll p c x e.1 e.2 args d && e.1.all fun
-        | .fn g i => callAll p c x n g i e.2 args d
+      -- (in the order in which they stand elsewhere)
+      let who := e.2.reverse
+      outsideAll p c x e.1 who args d && e.1.all fun
+        | .fn g i => callAll p c x n g i who args d
         | _ => true) &&
     S.all fun a => (a :: found p c a).all (invokeRest p c x n · a k args d)
 
@@ -1050,10 +1090,8 @@ def typedInto (p : Program) (c : Cert) (t u : AVal) (tid : TypeId) (but : List K
   othersOk c t (match indexed p tid with | some i => inhabit p c i | none => c.comes p) (declared p tid ++ but) &&
   (declared p tid).all fun k => but.contains k || match readAll p c u k with | some S => sub S (c.fieldOf t k) | none => false
 
-/-- What `u` has under a name that is said, under any and by its accessors, the object `t` has too. -/
-def copiedOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
-  sub (c.elemsOf u) (c.elemsOf t) &&
-  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered && e.1 != Cert.taken || sub e.2 (keptAt c t e.1)) &&
+/-- What the accessors of `u` give the object `t` has too, and what `u` gives without a name. -/
+def copiedRest (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
   (c.gettersAt u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered || e.2.all fun
     | .fn g i => callOk p c x (some n) g i u ⟨[], none⟩ none &&
         match p.fns[g]? with
@@ -1066,10 +1104,36 @@ def copiedOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : Li
   (u.sort != .outside && u.sort != .shared || sub (answer p c u) (c.elemsOf t)) &&
   (u.sort != .nums || sub (c.comes p) (c.elemsOf t))
 
-/-- Instruction `n` of context `x` gives the object `t` what `u` has itself, but for these names. -/
-def assignOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
-  copiedOk p c x n t u but && othersOk c t (c.othersOf u) (c.apartOf u ++ but) &&
+/-- What `u` has under a name that is said, under any and by its accessors, the object `t` has too. -/
+def copiedOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
+  sub (c.elemsOf u) (c.elemsOf t) &&
+  (c.fieldsOf u).all (fun e => but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered && e.1 != Cert.taken || sub e.2 (keptAt c t e.1)) &&
+  copiedRest p c x n t u but
+
+/-- But for the lists that are held against each other, instruction `n` of context `x` gives the object `t` what `u` has itself, but for these
+names. -/
+def assignRest (p : Program) (c : Cert) (x : Ctx) (n : Nat) (t u : AVal) (but : List Key) : Bool :=
+  copiedRest p c x n t u but && othersOk c t (c.othersOf u) (c.apartOf u ++ but) &&
   match u.sort with | .typed tid => typedInto p c t u tid but | _ => true
+
+/-- Where `t` keeps what comes under each of these names, put together once. -/
+def KeptOf (c : Cert) (t : AVal) := Std.DHashMap Key fun k => {T : List AVal // T = keptAt c t k}
+def keptOf (c : Cert) (t : AVal) (us : List AVal) : KeptOf c t :=
+  us.foldl (fun m u => (c.fieldsOf u).foldl (fun m e => if m.contains e.1 then m else m.insert e.1 ⟨keptAt c t e.1, rfl⟩) m) Std.DHashMap.emptyWithCapacity
+def KeptOf.at {c : Cert} {t : AVal} (m : KeptOf c t) (k : Key) : {T : List AVal // T = keptAt c t k} := (m.get? k).getD ⟨keptAt c t k, rfl⟩
+
+/-- The lists of `u` that have to be in those of `t`. -/
+def copied (c : Cert) (t : AVal) (kept : KeptOf c t) (but : List Key) (u : AVal) : List (List AVal × List AVal) :=
+  (c.elemsOf u, c.elemsOf t) :: (c.fieldsOf u).filterMap fun e =>
+    if but.contains e.1 && e.1 != Cert.anyName && e.1 != Cert.numbered && e.1 != Cert.taken then none else some (e.2, (kept.at e.1).1)
+
+/-- Instruction `n` of context `x` gives each of the objects `ts` what each of the others has itself, but for these names. -/
+def assignAll (p : Program) (c : Cert) (x : Ctx) (n : Nat) (ts us : List AVal) (but : List Key) : Bool :=
+  ts.all fun t => t.sort.isObj && subsEach (copied c t (keptOf c t us) but) us .none && us.all (assignRest p c x n t · but)
+
+/-- All that each of these has is there. -/
+def valuesIn (c : Cert) (us : List AVal) (T : List AVal) : Bool :=
+  subsEach (fun u => (c.elemsOf u, T) :: (c.fieldsOf u).map fun e => (e.2, T)) us .none
 
 /-- May the test of the value come out as `b`? -/
 def mayPass (p : Program) (c : Cert) (x : Ctx) (b : Bool) (a : AVal) : Test → Bool
@@ -1295,8 +1359,8 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
             | _ => false
         | .library => sub sharedVals (c.elemsOf t)
         | .throws => true
-  | .assign o s but => (c.seen p x o).all fun t => t.sort.isObj && (c.seen p x s).all (assignOk p c x n t · but)
-  | .values d o => (c.seen p x o).all fun a => everyValue c a (sub · (c.seen p x d)) && sub (protoMethods p c a none) (c.seen p x d) &&
+  | .assign o s but => assignAll p c x n (c.seen p x o) (c.seen p x s) but
+  | .values d o => valuesIn c (c.seen p x o) (c.seen p x d) && (c.seen p x o).all fun a => sub (protoMethods p c a none) (c.seen p x d) &&
       (a.sort != .shared || sub sharedVals (c.seen p x d))
   | .coerce s => coercible c (c.seen p x s)
   | .call d g self args => outsideAll p c x (c.seen p x g) (c.seen p x self) args (some d) &&
@@ -1324,12 +1388,13 @@ def instrOk (p : Program) (c : Cert) (x : Ctx) (n : Nat) : Instr → Bool
   | .catch d => sub c.thrown (c.seen p x d) && sub foreignVals (c.seen p x d)
   | .norule _ => false
 
-/-- What is turned into a primitive: an array asks its elements, an object its methods. -/
+/-- What is turned into a primitive: an array asks its elements, an object its methods. (There may be thousands, that have the
+same methods.) -/
 def coercedOk (p : Program) (c : Cert) : Bool :=
-  c.coerced.all fun a =>
-    (!a.sort.isArr || everyElem c a (coercible c) && arrayCoercers.all fun k =>
+  (c.coerced.all fun a =>
+    !a.sort.isArr || everyElem c a (coercible c) && arrayCoercers.all fun k =>
       outsideOk p c 0 (c.fieldOf a k) a (p.hinted k) none && callsOk p c 0 none (c.fieldOf a k) a (p.hinted k) none) &&
-    (!a.sort.bag || coercers.all fun k => invokeAll p c 0 none a a k (p.hinted k) none)
+  coercers.all fun k => invokeEach p c 0 none (c.coerced.filter (·.sort.bag)) k (p.hinted k) none
 
 /-- Is what the certificate says of the types so? -/
 def typesOk (p : Program) (c : Cert) : Bool :=
@@ -1356,10 +1421,22 @@ def checkWith (p : Program) (c : Cert) (codes : Bool) : Bool :=
     ((c.gone p).all fun a => (!a.sort.bag && !a.sort.isArr) || (c.deletedOf a).contains none) && codes
 def check (p : Program) (c : Cert) : Bool := checkWith p c ((List.range c.ctxs.size).all (ctxOk p c))
 
-/-- The same, with the contexts dealt out to `n` that go through them side by side. -/
+/-- Of the instructions of a context those that are dealt to hand `i` of `n`. (The run of the module may be longer than all others together.) -/
+def ctxOkBy (n i : Nat) (p : Program) (c : Cert) (x : Ctx) : Bool :=
+  match c.ctxs[x]? with
+  | none => true
+  | some (f, _) =>
+    match p.fns[f]? with
+    | some fn => (List.range fn.code.size).all fun k => (x + k) % n != i ||
+        match fn.code[k]? with
+        | some ins => instrOk p c x k ins
+        | none => true
+    | none => true
+
+/-- The same, with the instructions dealt out to `n` that go through them side by side. -/
 def checkBy (n : Nat) (p : Program) (c : Cert) : Bool :=
   let hands := (List.range n).map fun i =>
-    Task.spawn (prio := .dedicated) fun _ => (List.range c.ctxs.size).all fun x => x % n != i || ctxOk p c x
+    Task.spawn (prio := .dedicated) fun _ => (List.range c.ctxs.size).all (ctxOkBy n i p c)
   checkWith p c (hands.all Task.get)
 
 /-- What stands at each place, context by context. -/

@@ -312,7 +312,7 @@ def cert (h : IO.FS.Handle) : IO Cert := do
     | [f, e] => some do pure (a.push (← nat f, ← nat e))
     | _ => none) #[]
   let enter ← rows "enter" (fun m r => match r with
-    | [x, n, f, e, a, y] => some do pure (m.insert (← nat x, ← opt n, ← nat f, ← nat e, ← val a) (← nat y))
+    | [x, n, f, e, a, y] => some do let a ← val a; let y ← nat y; pure (m.alter (← nat x, ← opt n, ← nat f, ← nat e) fun own => some ((own.getD {}).insert a y))
     | _ => none) {}
   let outer ← rows "outer" (fun m r => match r with
     | [f, e, y] => some do pure (m.insert (← nat f, ← nat e) (← nat y))

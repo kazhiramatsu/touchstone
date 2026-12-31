@@ -10,28 +10,34 @@ Why an accepted program's verdicts can be believed: `Touchstone.proved_sound`, w
 -/
 open Touchstone Lean
 
+/-- For a few contexts in which little stands it is not worth it that several look at them. -/
+def hands (c : Cert) : Nat := if c.ctxs.size < 2000 && c.place.size < 10000 then 1 else 4
+
 /-- The instructions that are refused in some context, for the message: `check` alone decides. -/
 def refusals (p : Program) (c : Cert) : List (Nat × Nat) :=
-  ((List.range c.ctxs.size).flatMap fun x =>
+  let n := hands c
+  let found := (List.range n).map fun i => Task.spawn (prio := .dedicated) fun _ => ((List.range c.ctxs.size).flatMap fun x =>
     match c.ctxs[x]? with
     | none => []
     | some (f, _) =>
       match p.fns[f]? with
-      | some fn => (List.range fn.code.size).filterMap fun n =>
-          match fn.code[n]? with
-          | some i => if instrOk p c x n i then none else some (f, n)
+      | some fn => (List.range fn.code.size).filterMap fun k =>
+          if (x + k) % n != i then none else
+          match fn.code[k]? with
+          | some ins => if instrOk p c x k ins then none else some (f, k)
           | none => none
       | none => []).eraseDups
+  (found.flatMap Task.get).eraseDups
 
 /-- What is only read is nobody's to count: so the hands do not wait for each other at every value that they look at. -/
 unsafe def keepIn {α : Type} (a : α) : BaseIO α := Runtime.markPersistent a
 @[implemented_by keepIn] def keep {α : Type} (a : α) : BaseIO α := return a
 
-/-- `check`, by one or by several (for a few contexts it is not worth it). -/
-def checked (p : Program) (c : Cert) : Bool := checkBy (if c.ctxs.size < 2000 then 1 else 4) p c
+/-- `check`, by one or by several. -/
+def checked (p : Program) (c : Cert) : Bool := checkBy (hands c) p c
 
 theorem checked_eq (p : Program) (c : Cert) : checked p c = check p c := by
-  unfold checked; split <;> exact checkBy_eq (by decide) p c
+  unfold checked hands; split <;> exact checkBy_eq (by decide) p c
 
 def answer (p : Program) (c : Cert) (goals : List (PlaceId × TypeId)) : Json :=
   if checked p c then
