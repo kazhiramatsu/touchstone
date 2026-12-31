@@ -1569,6 +1569,7 @@
  "a second call to a store goes by the guard of the first": "rules/two_ways_to_one_store.ts",
  "a second declaration of an enum makes another object": "rules/enums_that_are_objects.ts",
  "a second declaration of what a namespace exports makes another object": "rules/namespaces.ts",
+ "a second reason under the same condition test overwrites the first": "touchstone check --library commands/provided/two_reasons_one_test.ts",
  "a set calls nobody for each that it has": "rules/methods_that_call_nobody.ts",
  "a set does not ask another for its size": "rules/sets_together.ts",
  "a set does not ask another for what it has": "rules/sets_together.ts",

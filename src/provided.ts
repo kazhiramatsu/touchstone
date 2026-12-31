@@ -43,7 +43,7 @@ function beginning(proof: Proof, { id, origin }: Held): string {
 /** The same program, in which nothing gets to an instruction that there is no rule for. Undefined where that cannot be said, or would say nothing. */
 export function providing(l: Lowered, proof: Proof): Lowered | undefined {
   const { program: p } = l, fns = p.fns.map((f) => ({ ...f, code: [...f.code] })), at = l.at.map((ns) => [...ns]), places = [...l.places], home = [...p.home], provided = [...l.provided!];
-  const wants = new Map<string, { f: number; n: number; operand: number; numbered: boolean; gapped: Set<number>; tests: Map<string, { test: Test; truth: boolean; why: string }> }>();
+  const wants = new Map<string, { f: number; n: number; operand: number; numbered: boolean; gapped: Set<number>; tests: Map<string, { test: Test; truth: boolean; whys: Set<string> }> }>();
   for (const { f, n, why, of } of proof.gaps) {
     // (what the library writes for itself stands nowhere in the program's text)
     if (!of || l.library.has(f)) return undefined;
@@ -52,7 +52,10 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
     let all = wants.get(where);
     if (!all) wants.set(where, (all = { f, n, operand: of.operand, numbered: of.value === undefined, gapped: new Set(), tests: new Map() }));
     if (of.id !== undefined) all.gapped.add(of.id);
-    all.tests.set(JSON.stringify(test), { test, truth: of.value !== undefined, why });
+    const key = `${of.value !== undefined} ${JSON.stringify(test)}`;
+    let one = all.tests.get(key);
+    if (!one) all.tests.set(key, (one = { test, truth: of.value !== undefined, whys: new Set() }));
+    one.whys.add(why);
   }
   const anew = new Map<Instr, Instr[]>();
   // (filter operand 1 before splitting an instruction on operand 2 for an array of numbers)
@@ -66,11 +69,11 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
     if (!here.some((h) => stays(h) && !(h.value[0] === "outside" && without.has(beginning(proof, h))))) return undefined;
     const place = (): number => { home.push(f); return places.push({ name: "", kind: "value", node, goal: undefined, home: f }) - 1; };
     let from = first;
-    for (const { test, truth, why } of tests.values()) {
+    for (const { test, truth, whys } of tests.values()) {
       const lost = place(), to = place();
       fns[f]!.code.push(["assume", lost, from, test, truth], ["assume", to, from, test, !truth]);
       at[f]!.push(node, node);
-      provided.push({ lost, why, node });
+      for (const why of whys) provided.push({ lost, why, node });
       from = to;
     }
     if (numbered && proof.at(p.fns[f]!.code[n]![1] as number).some((h) => h.value[0] !== "nums")) {
