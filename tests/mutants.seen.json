@@ -2249,6 +2249,7 @@
  "an instance that has been given another prototype is still one": "rules/casts_that_a_prototype_passes.ts",
  "an instance that is asked for its class leads nowhere": "rules/an_instance_leads_to_its_class.ts",
  "an instance's own accessor is not asked": "rules/defined_by_descriptors.ts",
+ "an instruction rewritten twice for conditions falls out of its tables": "an instruction rewritten twice for conditions stays in its tables",
  "an interface behind an `export =` runs behind it": "joined/assigned_before_the_end/entry.ts",
  "an interface of a class written elsewhere is of no class": "rules/things_of_theirs_under_another_type.ts",
  "an interface of the library says nothing of what callers hand over": "rules/an_answer_from_what_was_asked.ts",

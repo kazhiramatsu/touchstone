@@ -544,4 +544,10 @@ export const more = (one: { readonly note: string }): number => { const noted: {
       ...same("external callers may pass non-member numbers so switch fallthrough stays open", [r.status, causes(r).length, r.goals.filter((g) => g.verdict === "open").length, r.goals.filter((g) => g.verdict === "in part").length], ["open", 1, 2, 1]),
     ];
   },
+  "an instruction rewritten twice for conditions stays in its tables"() {
+    const { program, source } = load(fileURLToPath(new URL("commands/provided/two_operands.ts", import.meta.url)));
+    const r = checkSource(program, source, Infinity, { library: true, provided: true });
+    const sets = r.lowered.program.fns.flatMap((f) => f.code).filter((i) => i[0] === "setIndex");
+    return [...same("both splits", sets.length, 2), ...same("both stay in direct", sets.every((i) => r.lowered.direct.has(i)), true)];
+  },
 };

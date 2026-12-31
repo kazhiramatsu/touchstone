@@ -92,6 +92,7 @@ export function providing(l: Lowered, proof: Proof): Lowered | undefined {
       anew.set(i, [now]);
     }
   }
-  const all = (of: ReadonlySet<Instr>): Set<Instr> => new Set([...of].flatMap((i) => anew.get(i) ?? [i]));
-  return { ...l, program: { ...p, fns, home }, places, at, provided, direct: all(l.direct), byCallers: all(l.byCallers), fromJson: all(l.fromJson), libraryBy: new Map([...l.libraryBy].flatMap(([i, by]) => (anew.get(i) ?? [i]).map((j) => [j, by] as const))) };
+  const into = (i: Instr): Instr[] => { const next = anew.get(i); return next ? next.flatMap(into) : [i]; };
+  const all = (of: ReadonlySet<Instr>): Set<Instr> => new Set([...of].flatMap(into));
+  return { ...l, program: { ...p, fns, home }, places, at, provided, direct: all(l.direct), byCallers: all(l.byCallers), fromJson: all(l.fromJson), libraryBy: new Map([...l.libraryBy].flatMap(([i, by]) => into(i).map((j) => [j, by] as const))) };
 }
