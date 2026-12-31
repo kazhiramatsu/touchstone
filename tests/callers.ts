@@ -68,7 +68,8 @@ class Table {
     if (this.checker.isArrayType(t)) return ["arr", this.of(this.checker.getTypeArguments(t as ts.TypeReference)[0]!)];
     const s = t.getSymbol(), d = s?.declarations?.[0];
     if (s && d && (this.program.isSourceFileDefaultLibrary(d.getSourceFile()) || d.getSourceFile().fileName.includes("/@types/node/")) && !(s.flags & ts.SymbolFlags.TypeLiteral)) return LIB.has(s.name) ? ["lib", s.name, s.name === "Function" || s.name === "Object" ? [] : this.checker.getTypeArguments(t as ts.TypeReference).map((u) => this.of(u))] : ["any"];
-    if (d && d.getSourceFile() !== this.source) return ["any"];
+    // (a `Record` or a `Pick` is what its members say)
+    if (d && d.getSourceFile() !== this.source && !(s!.flags & ts.SymbolFlags.TypeLiteral && this.program.isSourceFileDefaultLibrary(d.getSourceFile()))) return ["any"];
     const cls = d && ts.isClassLike(d) && t.isClassOrInterface() || (d && ts.isClassLike(d) && (t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) ? s! : undefined;
     const hidden = (p: ts.Symbol): boolean => String(p.escapedName).startsWith("__#") || (p.declarations ?? []).some((x) => ts.getCombinedModifierFlags(x) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected));
     const props = this.checker.getPropertiesOfType(t), open = props.filter((p) => !hidden(p) && !p.name.startsWith("__@") && p.name !== "prototype");

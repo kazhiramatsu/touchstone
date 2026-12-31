@@ -76,7 +76,7 @@ function value(t, depth = 0) {
   if (depth > 8) throw new None();
   if (!Array.isArray(s)) {
     // (a class: one that it exports can be made, and where the type tells all that it has a thing that looks like it will do)
-    if (s.cls && typeof m[s.cls] === "function" && (s.own || chance(0.7))) { const g = gives.find(([n]) => n === s.cls), c = g && types[g[1]]; if (c && !Array.isArray(c) && c.makes.length) return new m[s.cls](...given(pick(c.makes), depth + 1)); }
+    if (s.cls && typeof m[s.cls] === "function" && (s.own || chance(0.7))) { const g = gives.find(([n]) => n === s.cls), c = g && types[g[1]]; if (c && !Array.isArray(c) && c.makes.length) return fitted(new m[s.cls](...given(pick(c.makes), depth + 1)), s, t, depth); }
     if (s.own) throw new None();
     const o = s.makes.length ? class { } : s.sigs.length ? function (...xs) { if (s.sigs.length === 1) tells(s.sigs[0], xs); if (chance(0.3)) xs.forEach((x, i) => { if (typeof x === "function" && s.sigs[0].params[i] !== undefined) attempt(() => use(x, s.sigs[0].params[i], 5)); }); return value(s.sigs.at(-1).ret, depth + 1); } : {};
     if (s.makes.length || s.sigs.some((g) => g.any)) throw new None();
@@ -116,6 +116,12 @@ function value(t, depth = 0) {
       }
     }
   }
+}
+/** An instance of `Box<string>` is made as one of any `Box<T>` is: what is not of the type in it is put there anew. */
+function fitted(o, s, t, depth) {
+  for (const [k, , u, method, writable] of s.props) if (writable && !method && "value" in (look(o, k) ?? {}) && amiss(o[k], u)) o[k] = value(u, depth + 1);
+  if (amiss(o, t)) throw new None();
+  return o;
 }
 /** Something of which the type says nothing: with some of the names in it that the module looks for. */
 function thing(depth) {
