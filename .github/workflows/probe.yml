@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# What the numbers that are not there cost tsc-ts, with slots of their own
+# What the numbers that are not there cost tsc-ts, by function
 name: probe
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        skip: [none, class]
+        skip: [none, off]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
@@ -25,3 +25,5 @@ jobs:
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
       - run: bash here/probe/tsc.sh "$PWD/garnet" "${{ matrix.skip }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "tsc-${{ matrix.skip }}", path: "garnet/${{ matrix.skip }}", retention-days: 2 }
