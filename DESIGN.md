@@ -1965,6 +1965,9 @@ each name, for now the answer rests on them too. Without `--library` nothing is 
   the report names it. Not what belongs to the language, whose functions do what no type tells of (`Object.assign`), nor what has all of that in it (`window`, `self`), nor what runs a text as a program
   (`node:vm`). What is in such a thing is read there, for the program may have changed it: `(screen as any).width = "wide"` is found by `screen.width`. A few functions had a rule for what they are given
   and none for what they give (`path.parse`, `os.cpus`): these give what their declaration says (`BY_TYPE` in `src/node.ts`).
+  `globalThis.fetch` is `fetch`, and what `process` has without a rule is told by its declaration too (`process.getuid?.()`): nothing can be put on either. Something can be put on `process.stdout`, so
+  what is read there may be that. `console`, `crypto` and `performance` have rules by their paths (`console.log`), but not where the module has one of them as a value (`log: Log = console`): then that is
+  what is declared of it, and all that is in it is looked for in there, for the module or who gets it may have put something in its place.
 - What the package gets it may do with what its type allows: `clear(box)`, declared as `(x: { n?: number }) => void`, may take the `n` out of a `{ n: number }`, and that is reported at `box`.
 - A call may run what it is handed, and does something nobody sees: what a test has said before it is asked again behind it.
 - What `new` makes of a class of theirs with several signatures, or with type parameters, is told for each call by the one that TypeScript has chosen, as the result of a call has been.

@@ -40,7 +40,8 @@ export interface Shown { seen: Recording; wrong: Kept[]; text?: string; tested?:
 export function shown(h: Held): Shown {
   const { program, source } = loaded(h), tested = checkSource(program, source, Infinity, { tested: true }), w = written(tested), alone = checkSource(program, source);
   // (where something is from elsewhere a library knows it by its types, and another program looks at more, for nobody knows what that does)
-  const plain = AS_A_LIBRARY.test(h.text) && alone.lowered.strangers ? checkSource(program, source, Infinity, { library: true }) : alone;
+  // (nor is it told what only a declaration says, and there what is looked at is not what a library looks at)
+  const plain = AS_A_LIBRARY.test(h.text) && (alone.lowered.strangers || alone.status === "cannot tell") ? checkSource(program, source, Infinity, { library: true }) : alone;
   return { seen: record(plain, undefined, keeper), wrong: lies(program, source).lies.map(kept), ...(h.modules && { text: source.text }), ...(tested.goals.some((g) => isTest(g.place)) && { tested: record(tested, undefined, keeper) }), ...(w && { written: record(w.result, undefined, keeper), writtenText: w.text }), ...(FIRST.test(h.text) && { first: record(checkSource(program, source, Infinity, { first: true }), undefined, keeper) }) };
 }
 const AS_A_LIBRARY = /^\/\/ as a library/m;
@@ -81,7 +82,8 @@ function withTests(r: Result, program: ts.Program, source: ts.SourceFile, run: S
   if (t.fault) return [`with its casts as tests a fault: ${t.fault}`];
   // (only of a library is it known what a class is that comes from elsewhere, and what is tested here is a program)
   if (r.lowered.extended.length) return [];
-  if (t.status === "cannot tell") return r.status === "cannot tell" ? [] : ["with its casts as tests it cannot tell"];
+  // (and only a library is told by a declaration what the environment has)
+  if (t.status === "cannot tell") return r.status === "cannot tell" || (r.lowered.alone && checkSource(program, source).status === "cannot tell") ? [] : ["with its casts as tests it cannot tell"];
   // (a type that says something of an instance's fields says more than a test for its class sees)
   const fields = (tid: number): boolean => { const u = t.lowered.program.types[tid]!; return u[0] === "inter" || (u[0] === "union" && u[1].some(fields)); };
   const bad = (among: ReadonlySet<string>): GoalResult[] => t.goals.filter((g) => (g.verdict === "tested" && !isTest(g.place, t.lowered.program)) || (isTest(g.place, t.lowered.program) && g.verdict === "open" && then === undefined && !fields(g.place.goal!)) || ((g.verdict === "open" || g.verdict === "tested") && !isTest(g.place, t.lowered.program) && !among.has(key(t, g))));

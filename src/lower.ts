@@ -968,6 +968,8 @@ const BIGINTS = ["BigInt64Array", "BigUint64Array"], isNumbers = (name: string):
 /** Is it the prototype of one of the library's classes? It has what it has as any class's does. */
 const MODELLED: readonly ReadonlyMap<string, unknown>[] = [libraryCalls, alsoCalled, nodeCalls, libraryNews, nodeNews, libraryConstants, nodeConstants, borrowed, libraryClasses, nodeClasses];
 /** What has the whole language in it as well, or everything that a program has. */
+/** What the environment has under its own names that modules hand on: `log: Logger = console`. */
+const HANDED_ON_WHOLE: ReadonlySet<string> = new Set(["console", "crypto", "performance"]);
 const ALL_IN_ONE = /^(?:global|globalThis|self|window|frames|parent|top|module|exports|require)(?:\.|$)|^process$/;
 const isTheirs = (path: string | undefined): boolean => path?.endsWith(".prototype") === true && isKnownClass(path.slice(0, -".prototype".length));
 /** Is it one of the language's that is no class's here, to which nothing leads as if it came from outside? What stands under `prototype` in
@@ -5091,7 +5093,7 @@ class Lowering {
   private libraryName(e: ts.Expression): string | undefined {
     // (`(Array)` is `Array`. An assertion stays: what it asks has to be asked where it stands)
     e = inParens(e);
-    if (ts.isPropertyAccessExpression(e) && GLOBAL.test(e.name.text) && this.ofGlobalObject(e)) return e.name.text;
+    if (ts.isPropertyAccessExpression(e) && (GLOBAL.test(e.name.text) || this.isEnvironments(e.name.text)) && this.ofGlobalObject(e)) return e.name.text;
     // (`import * as url from "node:url"`: what is a global thing too is the same there)
     if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression)) { const from = this.libraryName(e.expression), k = `${from}.${e.name.text}`; return from?.startsWith("node:") && globalName(k) !== k ? globalName(k) : undefined; }
     if (!ts.isIdentifier(e)) return undefined;
@@ -5106,6 +5108,12 @@ class Lowering {
     // (of those that only Node has, the program may have no types, or declare them itself)
     return NODE.has(e.text) && !(s && this.inProgram(s)) ? e.text : undefined;
   }
+  /** Is it a name of the environment's that a library is told of by its declaration: `globalThis.fetch` is `fetch` then? (The program puts nothing there: that has no rule.) */
+  private isEnvironments(name: string): boolean {
+    if (!this.libraryMode || OF_THE_LANGUAGE.test(name) || ALL_IN_ONE.test(name)) return false;
+    const s = this.checker.resolveName(name, undefined, ts.SymbolFlags.Value, false);
+    return s !== undefined && s.declarations?.every((d) => d.getSourceFile().isDeclarationFile) === true;
+  }
   /** The same with the members that are named behind it: `Math.max`, `process.stdout.write`. */
   private libraryPath(e: ts.Expression): string | undefined {
     e = inParens(e);
@@ -5114,6 +5122,7 @@ class Lowering {
     // (what the program has put there itself is none of the library's)
     if (this.everywhere.has(e.name.text)) return undefined;
     const of = this.libraryPath(e.expression);
+    if (this.isWhole(of)) return undefined;
     return of ? `${of}.${e.name.text}` : makerOfLiteral(e);
   }
   /** The path of the function that a constant is another name of: `const { hasOwn } = Object`, `const slice = Array.prototype.slice`. (It is called without
@@ -5140,6 +5149,7 @@ class Lowering {
     if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) ||
         !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer || d.getSourceFile() !== this.file || ambient(d)) return undefined;
     const k = this.methodPath(bare(d.initializer));
+    if (this.isWhole(k)) return undefined;
     return k === "Math" || k === "JSON" || k === "Atomics" || k === "console" || k === "Promise" || k === "Function.prototype" || TAKEN.test(`${k}.${name}`) ? k : undefined;
   }
   /** The path of one of the functions that anyone may take out, by a name between brackets or from what a constant holds
@@ -13051,7 +13061,7 @@ class Lowering {
   /** What the environment has under the path, if a library is to be told of it by its declaration: something of which nothing else is known here (`crypto.subtle`, `statfsSync`). What
    *  belongs to the language is no such thing, nor is what has all of that in it, or runs what it is given as a program. */
   private ofEnvironment(path: string | undefined): ts.Symbol | undefined {
-    if (path === undefined || !this.libraryMode || OF_THE_LANGUAGE.test(path) || UNLIKE.test(path) || ALL_IN_ONE.test(path) || /\.prototype(\.|$)/.test(path) || !BY_TYPE.has(path) && (MODELLED.some((all) => all.has(path)) || kindThere(path) !== "undefined" && isKnown(path))) return undefined;
+    if (path === undefined || !this.libraryMode || OF_THE_LANGUAGE.test(path) || UNLIKE.test(path) || ALL_IN_ONE.test(path) || /\.prototype(\.|$)/.test(path) || !BY_TYPE.has(path) && !this.isWhole(path) && (MODELLED.some((all) => all.has(path)) || kindThere(path) !== "undefined" && isKnown(path))) return undefined;
     const had = this.inEnvironment.get(path);
     if (had !== undefined) return had ?? undefined;
     const C = this.checker, [, module, names] = /^(node:[\w/]+)?\.?(.*)$/.exec(path)!, [first, ...rest] = names!.split(".");
@@ -13738,8 +13748,32 @@ class Lowering {
   }
   /** Is it one of the things that the library has under its own names, and not as one of its classes has them? */
   private isPartOf(of: string | undefined, lib: string | undefined): lib is string {
-    return lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib) || nodeCalls.has(lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);
+    return lib !== undefined && (!this.isValue(of) || libraryCalls.has(lib) || nodeCalls.has(lib) || this.isDeclaredIn(of, lib)) && !isKnownClass(of) && !isTheirs(of) || this.isValue(lib);
   }
+  /** Is it something of the process that a library is told of by its declaration, though the process itself is known: `process.getuid`? (Nothing can be put there.) */
+  private isDeclaredIn(of: string | undefined, lib: string): boolean { return of === "process" && this.ofEnvironment(lib) !== undefined; }
+  /** Does a library have `console` somewhere as a value, and not only what is in it? Then it is what is declared of it, and all that is in it is looked for in there:
+   *  the module, or who gets it, may have put something in place of that. */
+  private isWhole(name: string | undefined): boolean {
+    if (name === undefined || !this.libraryMode || !HANDED_ON_WHOLE.has(name)) return false;
+    if (!this.wholes) {
+      this.wholes = new Set();
+      const walk = (n: ts.Node): void => {
+        if (ts.isTypeQueryNode(n)) return;
+        const is = ts.isIdentifier(n) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) || ts.isPropertyAccessExpression(n) ? this.libraryName(n) : undefined;
+        if (is !== undefined && HANDED_ON_WHOLE.has(is)) {
+          let e: ts.Node = n;
+          while (ts.isParenthesizedExpression(e.parent)) e = e.parent;
+          const p = e.parent;
+          if (!(ts.isPropertyAccessExpression(p) && p.expression === e || ts.isTypeOfExpression(p) || ts.isVariableDeclaration(p) && ts.isObjectBindingPattern(p.name))) this.wholes!.add(is);
+        }
+        ts.forEachChild(n, walk);
+      };
+      walk(this.file);
+    }
+    return this.wholes.has(name);
+  }
+  private wholes: Set<string> | undefined;
   private libraryPart(lib: string, e: ts.Node): number {
     const v = this.ofEnvironment(lib) ? undefined : this.libraryValue(lib, e);
     return v === undefined ? this.asItIs(lib, e) : this.alsoPut(v, undefined, e, true);
@@ -13748,7 +13782,7 @@ class Lowering {
    *  is taken from. */
   private takenApart(d: ts.VariableDeclaration): string | undefined {
     const of = ts.isObjectBindingPattern(d.name) && d.initializer ? this.libraryPath(d.initializer) : undefined;
-    return of !== undefined && (d.name as ts.ObjectBindingPattern).elements.every((e) => {
+    return of !== undefined && !this.isWhole(of) && (d.name as ts.ObjectBindingPattern).elements.every((e) => {
       const n = e.propertyName ?? e.name, k = ts.isIdentifier(n) || ts.isStringLiteral(n) ? n.text : undefined;
       return !e.dotDotDotToken && k !== undefined && !this.everywhere.has(k) && mayBeTaken(`${of}.${k}`) && this.isPartOf(of, `${of}.${k}`);
     }) ? of : undefined;
@@ -14399,7 +14433,7 @@ class Lowering {
     }
     // (a method of a value that the library has is asked of that, and one of a class's prototype)
     const owner = ts.isPropertyAccessExpression(c) ? this.libraryPath(c.expression) : undefined;
-    if (lib !== undefined && !this.isValue(owner) && !isTheirs(owner) && !this.ofEnvironment(owner)) {
+    if (lib !== undefined && (!this.isValue(owner) || this.isDeclaredIn(owner, lib)) && !isTheirs(owner) && !this.ofEnvironment(owner)) {
       if (this.ofEnvironment(lib)) {
         this.takeAll(c);
         const d = this.temp(e), f = this.asItIs(lib, c), args = this.given(e);

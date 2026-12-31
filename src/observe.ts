@@ -760,9 +760,10 @@ export function compare(r: Result, seen: Recording): Miss[] {
   for (const [s, v] of seen.stood) {
     const q = places.get(s), n = nodes.get(s), what = s.slice(0, s.indexOf(" "));
     // (and where the program puts something on what comes from outside a function of the library's may have it: `Meant.puts`)
-    const there = q === undefined ? [] : r.proof.at(q), put = l.puts && what === "value" && v[0] === "fn" && THEIR_FUNCTIONS.has(v[1]) && !there.some((h) => h.value[0] === "outside" || h.value[0] === "shared");
+    // (what the module has from elsewhere may be one of the library's own things, or a function of the library's: `console` and what is in it)
+    const there = q === undefined ? [] : r.proof.at(q), told = l.elsewhere.length > 0 && there.some((h) => h.value[0] === "typed"), put = l.puts && !told && what === "value" && v[0] === "fn" && THEIR_FUNCTIONS.has(v[1]) && !there.some((h) => h.value[0] === "outside" || h.value[0] === "shared");
     // (what somebody of whom only the types are known has got of the program's is one of theirs when it comes back: whatever they do with it they may do then as well)
-    const back = there.some((h) => h.value[0] === "typed") && handed.some((s) => among(v, [s]));
+    const back = there.some((h) => h.value[0] === "typed") && handed.some((s) => among(v, [s])) || told && v[0] === "theirs";
     if (q !== undefined && !put && (back || among(spelled(v), there.flatMap((h) => sight(h.id))))) continue;
     const text = n ? n.getText(r.file).replace(/\s+/g, " ").slice(0, 60) : "";
     out.push({ seen: tell(v), at: n ? position(n) : s, where: !n ? "an expression that is not written down" : what === "value" ? `\`${text}\`` : what === "this" ? `\`this\` of \`${(n as ts.NamedDeclaration).name?.getText(r.file) ?? "(function)"}\`` : `the parameter \`${text}\`` });
