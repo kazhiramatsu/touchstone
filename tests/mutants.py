@@ -709,7 +709,7 @@ MUTANTS = [
     ("a prototype is an instance of the class above it to the recorder", O, '  if (hasOf(protos, v)) return ["proto", getOf(protos, v)];\n', ''),
     ("an accessor's functions are nobody's to the recorder", O, '(which === "get" ? d.get : which === "set" ? d.set : d.value)', 'd.value'),
     ('the symbols that the library lists are none that the program writes out', L, 'lib === "Reflect.ownKeys") for (const k of this.symbols) this.aliased.add(k);', 'lib === "Reflect.ownKeys") { }'),
-    ('an accessor of every name is none', P, 'i[3] === null ? this.all(this[of], c).map(([, h]) => h) : this.under(i[3])', 'i[3] === null ? [] : this.under(i[3])'),
+    ('an accessor of every name is none', P, 'i[3] === null ? this.all(of, c).map(([, h]) => h) : this.under(i[3])', 'i[3] === null ? [] : this.under(i[3])'),
     ("a test is written for a class that runs code as it is made", W, '    if (goal.some((c) => runs(decls.get(c)))) throw new NoPlace("its class runs code as it is made, before its name stands for it");\n', ''),
     ("a pattern's default is taken for what is stored", W, '{ if (inPattern(p)) throw new NoPlace("it is a pattern\'s target, with a default"); return p.right; }', "return p.right;"),
     ("only a throw of the program's is shown", L, '    if (i[0] === "throw") this.throws = true;', '    if (i[0] === "throw" && ts.isThrowStatement(node)) this.throws = true;'),
@@ -1031,7 +1031,7 @@ MUTANTS = [
     ('what a getter gives is not called', P, 'each(this.enter(n, f[1], f[2], self, from, [[]], undefined)); this.asBoth(', 'this.enter(n, f[1], f[2], self, from, [[]], undefined); this.asBoth('),
     ('an accessor under any name is one under a number', P, '[a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME]', '[NUMBERED]'),
     ('an accessor may be under the first of its names only', P, 'for (const k of ks ?? [a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME])', 'for (const k of ks?.slice(0, 1) ?? [a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME])'),
-    ('a setter under a name that is worked out is a getter', P, 'this.own(i[4] ? "getters" : "setters", v, k), 4,', 'this.own("getters", v, k), 4,'),
+    ('a setter under a name that is worked out is a getter', P, 'this.toOwn(i[4] ? "getters" : "setters", v, k), 4,', 'this.toOwn("getters", v, k), 4,'),
     ('the name of an accessor is worked out without asking anything', P, 'this.crossNames(this.to(i[1]), this.to(i[2]), (v, x) => {\n        const o', 'this.cross(this.to(i[1]), this.to(i[2]), (v, x) => {\n        const o'),
     ('anything takes an accessor under a name that is worked out', P, 'if (ks ? !ks.every((k) => this.t.accessors(o, k)) : !this.t.accessorsAny(o)) this.gap(`giving ${this.name(v)} an accessor by a computed name`, v);\n        else for', 'for'),
     ("`instanceof` asks nobody", B, "else if (!o.symbols.has(HAS_INSTANCE)) return;\n  // (the library's own", "else if (o !== undefined) return;\n  // (the library's own"),
@@ -1307,7 +1307,7 @@ MUTANTS = [
     ('many accessors run for the first thing alone that is asked', P, 'row = [asker, h, self * SHAPES + (given ? shapeOf(...given) : 0)];', 'row = [asker, h, 0];'),
     ('many accessors run for the first instruction alone that asks', P, 'row = [asker, h, self * SHAPES + (given ? shapeOf(...given) : 0)];', 'row = [0, h, self * SHAPES];'),
     ("an accessor of a class's does not run for a name that is worked out", P, '      if (has) for (const k of this.t.accessorsOf(a[1])) if (maySpell(w, k)) for (const g of this.declared(of, b, k)) this.enterFn(g, v, from, args, d);\n', ''),
-    ("no accessor that something was given runs for a name that is worked out", P, '      for (const o of [b, ...(has ? this.protos(b) : this.above(b))]) for (const [k, h] of this.all(this[of], o))', '      for (const o of [] as number[]) for (const [k, h] of this.all(this[of], o))'),
+    ('no accessor that something was given runs for a name that is worked out', P, '      for (const o of [b, ...(has ? this.protos(b) : this.above(b))]) for (const [k, h] of this.all(of, o))', '      for (const o of [] as number[]) for (const [k, h] of this.all(of, o))'),
     ("what stands above a thing has no accessor under a name that is worked out", P, 'for (const o of [b, ...(has ? this.protos(b) : this.above(b))]) for (const [k, h]', 'for (const o of [b]) for (const [k, h]'),
     ("a program of which something gets out is not written again", C, '  while (r.again) r = answer(r.again);\n', ''),
     ('nobody says that something of the program\'s gets out', C, 'const now = { meets: out, ', 'const now = { meets, '),
@@ -4911,6 +4911,7 @@ MUTANTS = [
     ('a value that a module exports without a name has no rule by itself', 'src/check.ts', 'const its = isNameless(source) || hasElements(source)', 'const its = hasElements(source)'),
     ('an element has no rule in a module by itself', 'src/check.ts', 'const its = isNameless(source) || hasElements(source) ||', 'const its = isNameless(source) ||'),
     ('a module by itself does not see what another one declares for all', 'src/check.ts', 'alone ? one.program.getRootFileNames() : undefined', 'undefined'),
+    ('who goes through all accessors of a thing does not hear of one under another name', P, 'for (const s of this.watchers.get(v) ?? []) this.wakeAnew(s); }\n    return h;', '}\n    return h;'),
 ]
 
 

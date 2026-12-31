@@ -1733,6 +1733,9 @@ library of five hundred lines ran out of room for telling its calls apart, and o
 - **What has gone out is called together** (2026-12-31, `calledTogether`, `crossCalls`): under each name of each object that callers have had in hand may stand any function that has gone out. An
   instruction that calls such a method went through each two of them, 400 objects and 400 functions, in each context. Now it goes once through the functions, and once through the objects: what code
   from outside runs is called with everything that has gone out in any case, and what callers' own functions are handed goes by their types to one place for all.
+- **Who goes through all accessors of a thing goes through those that something has given it** (2026-12-31, `installed`). Asking a thing for an accessor by its name makes a place for the answer, and a
+  thing that has gone out is asked for a hundred names. `{ ...a }` went through all these empty places, and began anew with each new one: one module of jose did that 370,000 times, and did not come to an
+  end in two minutes. Now it takes 24 seconds, and the search need not fall back to a coarser way.
 - **That something came from outside is still known behind the tests that the entry asks** (`behind`): the entry takes apart what callers have, by what made it, before it calls it. The functions of
   the module that are left then were taken for calls that tell something, and each got a context for each of twenty places in the entry.
 - **All things are one name** (`crossNames`): `o[k]` with an object as `k` asks that for a text, of which nobody knows more. It is looked up once and not for each object.

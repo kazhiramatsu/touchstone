@@ -4772,6 +4772,7 @@
  "who defines something by a descriptor lists nothing": "rules/what_a_reviver_makes_of_the_programs_own.ts",
  "who extends a class has no methods of their own": "rules/as_a_library_and_who_extends_it.ts",
  "who goes through a base does not come back for more": "rules/as_a_library_and_a_guard_beside_the_parser.ts",
+ "who goes through all accessors of a thing does not hear of one under another name": "rules/accessors_put_there_later.ts",
  "who has listened to a signal is forgotten": "rules/signals_and_their_reasons.ts",
  "who has the method that is called is asked nothing": "rules/an_accessor_from_outside_after_a_test.ts",
  "who is given nothing is asked for what that is": "rules/library_called_with_nothing.ts",

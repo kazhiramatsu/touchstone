@@ -1415,7 +1415,6 @@ class Prover {
       m.set(k, (h = is === ACCESSOR ? this.holder(is) : this.holder(is, v)));
       if (is === FIELD) this.keys.set(h, k);
       if (of === this.field) { const { now } = this; for (const { by, f } of this.followers.get(v) ?? []) { this.turnTo(by); f(k, h); } this.turnTo(now); }
-      else for (const s of this.watchers.get(v) ?? []) this.wakeAnew(s);
     }
     return h;
   }
@@ -1425,12 +1424,19 @@ class Prover {
     if (all) all.push(one); else this.followers.set(v, [one]);
     for (const [k, h] of [...this.field.get(v) ?? []]) f(k, h);
   }
-  /** The accessors that it has itself, by the names. */
-  private all(of: Map<number, Map<string, Holder>>, v: number): [string, Holder][] {
+  /** The accessors that something may have given it itself, by the names. (Whoever asks for one by name makes a place for it, and there may be a hundred of these with nothing there.) */
+  private all(of: "getters" | "setters", v: number): [string, Holder][] {
     let s = this.watchers.get(v);
     if (!s) this.watchers.set(v, (s = new Set()));
     s.add(this.now);
-    return [...of.get(v) ?? []];
+    return [...this.installed[of].get(v) ?? []];
+  }
+  private readonly installed = { getters: new Map<number, Map<string, Holder>>(), setters: new Map<number, Map<string, Holder>>() };
+  /** Where one goes that an instruction gives it. Who goes through all that it has begins anew with a new name. */
+  private toOwn(of: "getters" | "setters", v: number, k: string): Holder {
+    const h = this.own(of, v, k), all = this.installed[of].get(v) ?? new Map<string, Holder>();
+    if (!all.has(k)) { this.installed[of].set(v, all.set(k, h)); for (const s of this.watchers.get(v) ?? []) this.wakeAnew(s); }
+    return h;
   }
   private fieldOf(v: number, k: string): Holder { return this.named(this.field, v, k, FIELD); }
   /** Where a thing keeps its own property: some may have anything under a name that is not known, but for those that no text
@@ -1610,7 +1616,7 @@ class Prover {
     for (const b of [v, ...this.found(v)]) {
       const a = this.vals[b]!, has = a[0] === "inst" || a[0] === "proto";
       if (has) for (const k of this.t.accessorsOf(a[1])) if (maySpell(w, k)) for (const g of this.declared(of, b, k)) this.enterFn(g, v, from, args, d);
-      for (const o of [b, ...(has ? this.protos(b) : this.above(b))]) for (const [k, h] of this.all(this[of], o)) if (k === ANY_NAME || k === NUMBERED || maySpell(w, k)) this.accessAt(h, v, from, args, d);
+      for (const o of [b, ...(has ? this.protos(b) : this.above(b))]) for (const [k, h] of this.all(of, o)) if (k === ANY_NAME || k === NUMBERED || maySpell(w, k)) this.accessAt(h, v, from, args, d);
     }
   }
   /** The names under which a thing keeps the accessors that it may have under this one. */
@@ -2158,9 +2164,9 @@ class Prover {
     }
     // (what has accessors of its own)
     if (!bag(a)) return;
-    for (const [k, h] of this.all(this.getters, u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, into(k)); }
+    for (const [k, h] of this.all("getters", u)) if (!but.includes(k)) for (const g of this.look(h)) { const r = this.enterFn(g, u, from, [[]], undefined); if (r) this.flow(r, into(k)); }
     // (what has a setter gives undefined to whoever copies it, unless a getter came with that)
-    for (const [k, h] of this.all(this.setters, u)) if (!but.includes(k) && this.any(h) && (k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(into(k), this.flat[0]!);
+    for (const [k, h] of this.all("setters", u)) if (!but.includes(k) && this.any(h) && (k === ANY_NAME || k === NUMBERED ? this.isSparse(u) : this.isDeleted(u, k))) this.put(into(k), this.flat[0]!);
   }
   /** The constructor that makes an instance of the class runs on it. */
   private construct(c: number, v: number, n: number, args: Args, from?: Holder, at?: Holder, found?: number): void {
@@ -2512,7 +2518,7 @@ class Prover {
       case "accessor": for (const v of this.fresh(this.to(i[2]))) this.byItself(() => {
         const of = i[4] ? "getters" : "setters";
         for (const b of i[5] ? [v, ...this.found(v)] : [v]) for (const c of i[5] ? [b, ...this.above(b), ...this.protos(b)] : [b])
-          for (const h of i[3] === null ? this.all(this[of], c).map(([, h]) => h) : this.under(i[3]).flatMap((k) => this.ownOf(of, c, k))) this.flow(h, this.to(i[1]));
+          for (const h of i[3] === null ? this.all(of, c).map(([, h]) => h) : this.under(i[3]).flatMap((k) => this.ownOf(of, c, k))) this.flow(h, this.to(i[1]));
         const a = this.vals[v]!;
         if (a[0] === "proto") for (const k of i[3] === null ? this.t.members(a[1]) : [i[3]]) {
           const m = i[4] ? this.t.getter(a[1], k) : this.t.setter(a[1], k);
@@ -2535,7 +2541,7 @@ class Prover {
         if (isOutside(this.vals[v]!)) { this.goes(this.to(i[3])); continue; }
         if (i[0] === "setter" && !i[4]) this.markDeleted(v, i[2]);
         if (!this.t.accessors(this.vals[v]!, i[2])) { this.gap(`giving ${this.name(v)} an accessor .${i[2]}`, v); continue; }
-        this.flow(this.to(i[3]), this.own(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, this.turn((f) => (this.vals[f]![0] === "fn" ? f : -1), "function"));
+        this.flow(this.to(i[3]), this.toOwn(i[0] === "getter" ? "getters" : "setters", v, i[2]), 4, this.turn((f) => (this.vals[f]![0] === "fn" ? f : -1), "function"));
       } return;
       case "getSuper": { const o = this.to(i[2]); this.overHome(o, this.to(i[3]), i[4], (v, b) => this.readInto(i[1], b, i[4], o, v)); return; }
       case "index": this.crossNames(this.to(i[2]), this.to(i[3]), (v, x) => {
@@ -2611,7 +2617,7 @@ class Prover {
         const o = this.vals[v]!, a = this.vals[x]!, ks = keysOf(a), f = this.to(i[3]);
         if (isOutside(o)) return;
         if (ks ? !ks.every((k) => this.t.accessors(o, k)) : !this.t.accessorsAny(o)) this.gap(`giving ${this.name(v)} an accessor by a computed name`, v);
-        else for (const k of ks ?? [a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME]) this.flow(f, this.own(i[4] ? "getters" : "setters", v, k), 4, this.turn((g) => (this.vals[g]![0] === "fn" ? g : -1), "function"));
+        else for (const k of ks ?? [a[0] === "prim" && a[1] !== "str" ? NUMBERED : ANY_NAME]) this.flow(f, this.toOwn(i[4] ? "getters" : "setters", v, k), 4, this.turn((g) => (this.vals[g]![0] === "fn" ? g : -1), "function"));
       }); return;
       case "elem": for (const v of this.fresh(this.to(i[2]))) this.byItself(() => {
         const d = this.to(i[1]), a = this.vals[v]!;
