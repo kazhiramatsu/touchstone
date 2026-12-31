@@ -19,6 +19,7 @@ import type { Stop } from "./first.ts";
 import type { Provided } from "./provided.ts";
 import type { Broken } from "./form.ts";
 import { besides } from "./beside.ts";
+import type { Taking } from "./keeps.ts";
 import { arraysAsked, askedThere, besides as besidesOf, eachOf, endless, everyone, everyOf, functionsAsked, isEvery, lacks, Looks, missing as nothingUnder, OF_ANY, OUT_OF_JSON, toldBy, under, ways as waysOf, valueOf, writtenOf, type Above, type Every, type Kind, type Looked, type Written, type Way } from "./looks.ts";
 import { ASKED_FOR_A_TEXT, HANDED_ON, Proxies, type Key } from "./proxies.ts";
 import { readByNode } from "./translations.ts";
@@ -93,6 +94,10 @@ export interface Lowered {
   instanceOnly: readonly string[];
   /** From where a library has something that is taken to be what is declared of it: a module that is not the program's, or a name that `declare` says is there. */
   elsewhere: readonly string[];
+  /** Where all stands that it has from each of them. */
+  fromThere: readonly { from: string; all: number }[];
+  /** Where the module takes something out of a list or an object (`unkept` in src/keeps.ts): by which instruction, out of what, and under which name, if that is known. */
+  takes: readonly { f: number; n: number; on: number; is: Taking; k: string | null }[];
   /** The classes from there that one of the program's extends. */
   extended: readonly string[];
   /** And the functions that stand for what these have. */
@@ -1598,7 +1603,7 @@ class Lowering {
       if (kept !== this.keeps) this.emit(["copy", kept, this.keeps], this.file);
     });
     return { program: { fns: this.fns, classes: this.classes, home: this.places.map((p) => p.home), hint, out, kept, given: this.libraryMode ? this.handedBack : out, shapes: this.shapes, types: this.types }, places: this.places, at: this.at, valueOf: this.valueOf,
-      form: [], ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], beside: [...this.untold].sort((a, b) => Number(OF_TEXTS.has(a)) - Number(OF_TEXTS.has(b))), instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...[...this.fromElsewhere.values(), ...this.toldAbove.values()].map((x) => x.from), ...(this.libraryMode ? this.passedOn : [])])].sort(), extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), extendedHave: new Set(this.bodyOfTold.values()), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, namedBeside: [...this.namedBeside].sort(), numbersHeld: this.numbersHeld, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
+      form: [], takes: this.takesOut, fromThere: [...this.fromElsewhere.values()].map(({ from, all }) => ({ from, all })), ...(this.libraryMode && { alone: this.alone }), fnOf: this.fnOf, direct: this.direct, hashed: this.hashed, byCallers: this.byCallers, libraryBy: this.libraryBy, pairs: this.pairs, classOf: this.classOf, copiedFrom: this.copiedFrom, strays: this.strays, heard: this.heard, marked: this.marked, handedOver: this.handedOver.map(({ all }) => all), namedBy: this.namedBy, follows: this.follows, unreadAbove: new Set([...this.aboveIs.keys()].flatMap((c) => [...this.classes.keys()].filter((d) => this.isBelow(d, c)))), makers: this.makers, argumentsAt: this.argumentsAt, library: this.library, thisOf: this.thisOf, apart: this.leftOpen(), typeNames: this.typeNames, whole, theirAsking: this.theirAsking, promised: this.libraryMode, unnamed: [...this.lookedFor].filter((k) => k !== "call"), parting: [...this.parting], beside: [...this.untold].sort((a, b) => Number(OF_TEXTS.has(a)) - Number(OF_TEXTS.has(b))), instanceOnly: [...this.instanceOnly].sort(), elsewhere: [...new Set([...[...this.fromElsewhere.values(), ...this.toldAbove.values()].map((x) => x.from), ...(this.libraryMode ? this.passedOn : [])])].sort(), extended: [...new Set([...this.toldAbove.values()].map(({ is }) => this.classes[is]!.name))].sort(), extendedHave: new Set(this.bodyOfTold.values()), guards: [...this.guardsOfTheirs].map(([e, { yes }]) => { const by = bare(e.expression); return { name: ts.isIdentifier(by) ? by.text : ts.isPropertyAccessExpression(by) ? by.name.text : "(function)", at: yes }; }), plain: [...this.plain], searched: this.searched, touched: this.touched, addresses: this.addresses, addressed: !this.libraryNames.has("URL") && this.instancesOf.some(([names]) => names.includes("URL")), wanting: this.wanting, fromJson: this.fromJson, retold: this.retold, claiming: this.claiming, standing: this.stood, others: this.others, halves: this.halves, namedBeside: [...this.namedBeside].sort(), numbersHeld: this.numbersHeld, onlyClasses: this.onlyClasses, tested: this.tested, meets: this.meets, extending: this.extending, bases: this.bases, circles: this.circles, copies: new Map([...this.copies].flatMap(([c, all]) => all.slice(1).map((d) => [d, c] as const))), strangers: this.strangers, puts: this.puts, equips: this.equips, owns: this.replaces, proxies: this.proxies, prototypeAt: this.prototypeAt, saidByName: this.saidByName, resultless: this.resultless, soon: this.soon, stops: new Map(), common: this.everywhere, bornProtoCheck: this.usesMethods && this.allowBornMethods && this.unmade.has("prototype"), protoIndexed: this.protoIndexed, added: this.added, adds: this.adds, free: freeIn(this.program, this.file) };
   }
   /** Nobody else is to get hold of a proxy that is followed: neither code from outside nor a function of the library's. */
   /** Whoever asks for an instance of a class takes a proxy of one too, as TypeScript and `instanceof` do: one that is read as the type of the class
@@ -1678,7 +1683,9 @@ class Lowering {
   /** In `--library` mode, synthesize hostile external calls to every exported function, class, and object API using `typed` arguments derived from declared parameter types. */
   private emitLibraryEntry(): void {
     if (!this.libraryMode) return;
-    for (const [f, { code }] of this.fns.entries()) if (!this.library.has(f)) for (const i of code) {
+    for (const [f, { code }] of this.fns.entries()) if (!this.library.has(f)) for (const [n, i] of code.entries()) {
+      if (i[0] === "shrink" || i[0] === "set" && i[2] === "length") this.takesOut.push({ f, n, on: i[1], is: "cut", k: null });
+      if (i[0] === "delete") this.takesOut.push(...(i[2] === null || namesElement(i[2]) ? [{ f, n, on: i[1], is: "hole", k: i[2] } as const] : []), { f, n, on: i[1], is: "lost", k: i[2] });
       if (i[0] === "set" || i[0] === "define" || i[0] === "getter") push(this.puttings, i[2], [f, i[1]] as const);
       else if (i[0] === "delete" && !this.holing.has(i)) push(this.takings, i[2], [f, i[1]] as const);
       if (i[0] === "putElem" || i[0] === "spread" || i[0] === "setIndex" || i[0] === "defineIndex" || i[0] === "accessorIndex" || i[0] === "assign" || (i[0] === "set" || i[0] === "define") && namesElement(i[2])) push(this.takings, FILLED, [f, i[1]] as const);
@@ -2630,6 +2637,7 @@ class Lowering {
     for (const by of new Set([id, this.contract(id)])) this.emit(["assume", its, q, ["isa", by], true], node);
     return its;
   }
+  private readonly takesOut: Lowered["takes"][number][] = [];
   private readonly takings = new Map<string | null, (readonly [fn: number, on: number])[]>();
   private readonly takenAt = new Map<string | null, number>();
   private readonly givenAt = new Map<string, { all: number | undefined; classes: readonly number[] }>();

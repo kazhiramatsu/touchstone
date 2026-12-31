@@ -4863,6 +4863,18 @@ MUTANTS = [
     ('it is not told what callers have nothing under', 'src/report.ts', '(l.beside.length ? ', '(false ? '),
     ('a name of the library says that there is nothing', L, 'k === undefined || but.includes(k) || p.declarations?.every((x) => this.ofLibrary(x)) ||', 'k === undefined || but.includes(k) ||'),
     ('a cast says what is taken for what', 'src/beside.ts', '&& !checker.isTypeAssignableTo(from, by))) taken(from, by);', '&& !from)) taken(from, by);'),
+    ('nothing is told of a list of a package that is made shorter', L, 'if (i[0] === "shrink" || i[0] === "set" && i[2] === "length") this.takesOut.push({ f, n, on: i[1], is: "cut", k: null });\n', ''),
+    ('only what makes a list shorter by one is told of a list of a package', L, 'if (i[0] === "shrink" || i[0] === "set" && i[2] === "length") this.takesOut', 'if (i[0] === "shrink") this.takesOut'),
+    ('nothing is told of a hole that is left in a list of a package', L, '...(i[2] === null || namesElement(i[2]) ? [{ f, n, on: i[1], is: "hole", k: i[2] } as const] : []), ', ''),
+    ('nothing is told of what a dictionary of a package loses', L, ', { f, n, on: i[1], is: "lost", k: i[2] });', ');'),
+    ('what may be missing in something of a package is not to be taken away', 'src/keeps.ts', 'return field ? !field[1] :', 'return field ? true :'),
+    ('no element of a list of a package may be taken away, be it undefined or not', 'src/keeps.ts', 'return t[0] === "arr" ? !mayBeUndefined(t[1]) :', 'return t[0] === "arr" ? true :'),
+    ('what a package is given is its own', 'src/keeps.ts', 'also([t[1], ...t[2], t[3]], side ? 0 : 1);', 'also([t[1], ...t[2], t[3]]);'),
+    ('what a package has in what it has is not its own', 'src/keeps.ts', 'if (t[0] === "arr") also([t[1]]);', 'if (t[0] === "arr") void 0;'),
+    ('whatever is taken out of a list may be of a package', 'src/keeps.ts', 'those.some((id) => its.has(id)) ? [name]', 'those.length ? [name]'),
+    ("what is one's own may be of a package", 'src/keeps.ts', '(v[0] === "typed" && isAsked(v[1], is, k) ? [v[1]] : [])', '(v[0] === "typed" ? isAsked(v[1], is, k) ? [v[1]] : [] : [...by.values()].flatMap((s) => [...s]).slice(0, 1))'),
+    ('a reader of the answer is not told what is taken out of what a package has', 'src/report.ts', '...(r.lowered.fromThere.length && { unkept:', '...(false && { unkept:'),
+    ('it is not told what is taken out of what a package has', 'src/report.ts', '  if (not.length) out.push(', '  if (not.length < 0) out.push('),
 ]
 
 

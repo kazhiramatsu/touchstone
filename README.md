@@ -94,6 +94,7 @@ names a class of the program is asked for by that class, and another one with th
 |---|---|
 | `format` | `touchstone check 1`, with another number when what a reader goes by has changed |
 | `status` | `cannot tell`: then the goals say nothing, and `fault` and `gaps` say why. With `provided: true` they say what is so as long as nothing in `gaps` happens |
+| `unkept` | with `--library`, where the module takes something out of what it has from elsewhere (`from`) that whoever calls a library is asked to leave there: `cut`, `hole` or `lost` |
 | `library`, `tested`, `classes`, `first` | whether `--library`, `--tested-casts`, `--classes` or `--first` was asked for: the answer holds as long as callers keep to their types, or of the program with its tests in it, or of classes alone, or as far as the first wrong value |
 | `files` | the modules of the program: `file`, seen from the first one's folder, and the `bytes` and the `sha256` of what stands on the disk |
 | `goals` | of each where it stands (`at`, up to `to`): line and column from 1, with the file in front where there are several; its `kind`, as `parameter`, `variable`, `this`, and `receiver` for the object of `name`; what it `asks` for; and the `verdict` |
@@ -161,7 +162,7 @@ they hand over neither changes nor calls back by being read or made a text, that
 a `Map` or a `Promise` is one of the library's own. Where the module takes an `{ a: string }` for an `{ a: string; b?: number }`, as TypeScript lets it, they hand over
 nothing for the first that has something under `b`: the report says for which names that matters. What the module imports from a package, or `declare` says is there, is what its declaration says,
 and so is what the environment has and no rule here tells of (`crypto.subtle`, `document`),
-and keeps to its types as callers do; the report names where it has something from. A function of theirs whose type says `x is T` or `asserts x` is right about that, and
+and keeps to its types as callers do; the report names where it has something from, and the places where the module takes something out of a list or a dictionary that it has from there, as its own callers are asked not to do. A function of theirs whose type says `x is T` or `asserts x` is right about that, and
 changes nothing while it looks; those that are asked are named too. Where the module looks into something that they hand over or give back as `unknown`
 (`typeof x.name === "string"`), what it has found must stay so: nobody changes that thing afterwards. Where something
 stays open, the module may give them a thing that is not of its type, and they may hand that on: what is proved holds until then.

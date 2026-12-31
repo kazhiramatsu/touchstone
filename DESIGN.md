@@ -1954,6 +1954,16 @@ each name, for now the answer rests on them too. Without `--library` nothing is 
 - `export { x } from "package"` and `export * from "package"` hand on what the package says of it (2026-12-31): nothing of it runs here, and the report names the package among what is taken at its word.
 - An accessor that has a setter alone gives undefined when it is read, whatever its type says: `h.heard` with `set heard(f: (n: number) => void)` is no function (2026-12-31, `onlySet`). TypeScript lets one read it.
 
+**What a module does to what it has from elsewhere** (2026-12-31, `src/keeps.ts`). Whoever calls a library promises a few things that TypeScript does not ask for, and a module that has something from a package is one who
+calls a library. Its answer takes for granted that the package keeps to its types, and the package does that as long as the module keeps those promises. So the report has the places where it does not: where it makes a list
+shorter, leaves a hole in one, or takes away what the type says to be there (an entry of a dictionary, a name that is not optional) that it may have from there. It names the package. The verdicts of the goals are not changed by it:
+what is wrong then is wrong in the package.
+- What a package gives are the types that stand in the type of what is imported: what is in it, what its functions give, and what they hand to a function that they are given. What it is only given is not among them.
+- A typed value does not say who has handed it over. Of a `string[]` that callers hand over and a package has too it is said that it *may* be the package's.
+- Where the type lets undefined in anyway nothing is lost, and nothing is told.
+- Not looked at yet, of the same promises: a method that is read by itself and called on something else, a list, a function or a `Map` that is handed over where the type tells of none, and an object with more than its type
+  tells of. (That a method is replaced is a break of the form, and told as that.) With these, and the names that each module's report asks for, modules that are asked one by one could be put together to an answer for all of them.
+
 **A class that extends one from elsewhere** (2026-12-31, `standsBelow` and `writeTold` in `src/lower.ts`). `class SignJWT extends JWTClaimsBuilder` and `class Bus extends EventEmitter` had no rule, and
 with them a module had no answer at all. With `--library` a class stands now for the one above, made of what is declared of it:
 - Its instances have what the declaration says from the time on that `super(...)` has returned: the fields, the accessors (which may give something else each time, whatever has been stored there), and methods

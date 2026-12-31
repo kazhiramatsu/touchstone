@@ -1,4 +1,5 @@
 // What a result says, for people and for programs.
+import { TAKES, unkept } from "./keeps.ts";
 import ts from "typescript";
 import { joinOf } from "./bundle.ts";
 import { position, type GoalResult, type Result } from "./check.ts";
@@ -83,6 +84,8 @@ export function report(name: string, r: Result): string {
   const out = [`${r.status === "cannot tell" ? `${[...none, ""].join("\n")}\n  as long as none of that happens` : name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
   const form = formOf(r);
   out.push(...broken(r, form));
+  const not = unkept(r.lowered, r.proof);
+  if (not.length) out.push("", "  it does not keep to all that is asked of whoever calls a library, towards what it has from elsewhere: the types there may be wrong from then on:", ...not.slice(0, 40).map(({ node, is, from }) => `    ${position(node)}  ${TAKES[is]} that it may have from ${from.map((k) => `\`${k}\``).join(" or ")}`), ...(not.length > 40 ? [`    and ${not.length - 40} more`] : []));
   const by = alone(r), one = by.length === 1;
   if (by.length) out.push("", `  nobody calls ${one ? "this" : "these"}, as far as can be seen, so ${one ? "it was" : "they were"} asked for whoever does, with what the types say:`, `    ${by.slice(0, 20).map(({ name, at }) => `${name} ${position(at)}`).join(", ")}${by.length > 20 ? `, and ${by.length - 20} more` : ""}`);
   for (const { goal: g, rest } of groups) {
@@ -119,6 +122,7 @@ function entry(path: string, r: Result): object {
   const form = formOf(r), number = new Map(form.all.map((b, i) => [b, i]));
   return { file: path, status: r.status, fault: r.fault, ...(r.lowered.stops.size && { first: true }), gaps: r.gaps.map((g) => ({ at: position(g.node), why: g.why })), ...(r.status === "cannot tell" && r.goals.length > 0 && { provided: true }), causes: causes(r).length,
     ...(r.lowered.promised && { form: form.all.map((b) => ({ at: position(b.node), to: position(b.node, true), kind: b.kind, says: SAYS[b.kind], ...((r.status !== "cannot tell" || r.goals.length > 0) && { harm: form.harm.has(b) }) })) }),
+    ...(r.lowered.fromThere.length && { unkept: unkept(r.lowered, r.proof).map(({ node, is, from }) => ({ at: position(node), to: position(node, true), kind: is, says: `${TAKES[is]} that it may have from elsewhere`, from })) }),
     // (`x.m().m()` has two objects that begin at one place and are asked for one member: only the end tells them apart)
     ...(r.lowered.alone?.size && { alone: alone(r).map(({ name, at }) => ({ name, at: position(at) })) }),
     goals: r.goals.map((g) => ({ at: position(g.place.node), to: position(g.place.node, true), kind: g.place.kind, name: g.place.name, asks: asked(r, g.place.goal!), verdict: g.verdict, ...(r.lowered.promised && g.verdict === "open" && { form: form.behind.get(g)!.map((b) => number.get(b)!) }),
