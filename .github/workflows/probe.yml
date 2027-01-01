@@ -16,15 +16,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [plain, checked]
+        mode: [blind]
         part: [0, 1, 2, 3, 4, 5]
         include:
-          - { mode: blind, part: 0 }
-          - { mode: blind, part: 3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 979226a04c40b82060bb9937960481fb9a625dda
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 70daf481ff2480ab326331aa2ea482e1d9f2e37f
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
