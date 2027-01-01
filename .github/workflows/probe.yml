@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# garnet: every way a number comes to be none, every way it is carried, every way it is looked at, against Node
+# garnet: what the KPIs are made of, function by function
 name: probe
 on:
   push:
@@ -10,22 +10,22 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  nan:
+  kpi:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        mode: [blind]
-        part: [0, 1, 2, 3, 4, 5]
+        kind: [base, tsc]
+        at: [dc7f32bf095a66d80b3b117deb2d9581bec290dd, 465c684200487919eaae425ddbfec639be6c52c7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 036bd19d34878b0efc5a149ed38f16d9b96a937b
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q ${{ matrix.at }} && cp here/probe/kpi.sh here/probe/kpi_functions.py here/probe/ci_linux_setup.sh garnet/scripts/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
-      - run: bash here/probe/routes.sh "$PWD/garnet" ${{ matrix.mode }} ${{ matrix.part }} 6
+      - run: bash here/probe/kpif.sh "$PWD/garnet" ${{ matrix.kind }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "nan-${{ matrix.mode }}-${{ matrix.part }}", path: garnet/out, retention-days: 2 }
+        with: { name: "kpif-${{ matrix.kind }}-${{ matrix.at }}", path: garnet/out, retention-days: 5 }
