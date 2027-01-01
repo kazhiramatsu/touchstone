@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# garnet: what the KPIs are made of, function by function
+# Can other ahead-of-time compilers compile tsc-ts, garnet's benchmark?
 name: probe
 on:
   push:
@@ -10,22 +10,17 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  kpi:
+  aot:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        kind: [base, tsc]
-        at: [dc7f32bf095a66d80b3b117deb2d9581bec290dd, 465c684200487919eaae425ddbfec639be6c52c7]
+        who: [bun, bunjit, perry]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q ${{ matrix.at }} && cp here/probe/kpi.sh here/probe/kpi_functions.py here/probe/ci_linux_setup.sh garnet/scripts/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version-file: garnet/.node-version }
-      - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
-      - run: bash here/probe/kpif.sh "$PWD/garnet" ${{ matrix.kind }}
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: "kpif-${{ matrix.kind }}-${{ matrix.at }}", path: garnet/out, retention-days: 5 }
+        with: { node-version: 24 }
+      - run: sudo apt-get update -q > /dev/null; sudo apt-get install -y -q time clang lld linux-tools-common "linux-tools-$(uname -r)" > /dev/null; sudo sysctl -q -w kernel.perf_event_paranoid=-1
+      - run: bash here/probe/aot1.sh ${{ matrix.who }}
