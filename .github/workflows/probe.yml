@@ -1,5 +1,3 @@
-# Looking into something, and no check: git push -f origin HEAD:probe
-# garnet: the KPIs of a build and of the real projects, tried out
 name: probe
 on:
   push:
@@ -10,22 +8,24 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  kpi:
+  hono_exp:
     strategy:
       fail-fast: false
       matrix:
-        what: [pairs]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 70
+        os: [ubuntu-24.04-arm, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 9fee14d3a611943cd9f18bb2bbb914f5f597c6ba && git -C garnet checkout -q 9fee14d3a611943cd9f18bb2bbb914f5f597c6ba
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 33a69371b0fbafb14a3893a35914dda068403cea && git -C garnet checkout -q 33a69371b0fbafb14a3893a35914dda068403cea
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
-      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi && (cd analyzer && cargo build --release 2>&1 | tail -1)
-      - run: cd garnet && bash ../here/probe/kp.sh ${{ matrix.what }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: "kpi-${{ matrix.what }}", path: garnet/build/kpi*.tsv, if-no-files-found: ignore }
+      - run: |
+          cd garnet
+          bash benchmarks/real/fetch.sh hono hono_app
+          p=build/real/hono_app
+          cp benchmarks/real/hono_app/driver.ts $p/garnet-driver.ts
+          for f in benchmarks/real/hono_app/*.tsx; do [ -e "$f" ] && cp "$f" "$p/garnet-$(basename "$f")"; done
+          cp benchmarks/real/hono_app/tsconfig.json $p/garnet-tsconfig.json
+          /usr/bin/time -l node exporter/exporter.js --project $p/garnet-tsconfig.json $p/garnet-driver.ts p.json l.json 2>&1 || /usr/bin/time -v node exporter/exporter.js --project $p/garnet-tsconfig.json $p/garnet-driver.ts p.json l.json 2>&1
+          TSAOT_LOOSE_CONTENTS_LOG=1 TSAOT_PHASE_TIMINGS=1 node exporter/exporter.js --project $p/garnet-tsconfig.json $p/garnet-driver.ts p.json l.json 2>&1 | grep "loose\|phase" | cut -c1-260 | tail -150
