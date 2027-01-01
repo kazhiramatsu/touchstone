@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 9fee14d && git -C garnet checkout -q 9fee14d
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 9fee14d3a611943cd9f18bb2bbb914f5f597c6ba && git -C garnet checkout -q 9fee14d3a611943cd9f18bb2bbb914f5f597c6ba
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
