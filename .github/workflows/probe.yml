@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# Random programs of numbers that are not there, garnet beside Node
+# Random programs of values behind the type number that are none, garnet beside Node
 name: probe
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 1d298c39f204510ab9961dd6e384e7156b1fc13d && git -C garnet apply ../here/probe/toggles.patch
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 435aeafa89a61d72cd8cd31ccd3bf8e1c3a8ec25
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
