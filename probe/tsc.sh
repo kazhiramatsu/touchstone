@@ -4,6 +4,7 @@ cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_STRUCTURAL_LOG=1 TSAOT_SURE_BO
 case "$2" in
   all|main) ;;
   hints) export TSAOT_PARAM_CLASS_HINTS=0;;
+  casts) export TSAOT_UNSURE_CASTS=1;;
   exact) export TSAOT_CHECKED_NUMBERS=0;;
   keys) export TSAOT_X=keys;;
   truthy) sed -i '1i #define TSAOT_X_TRUTHY 1' runtime/ts_rt.h;;
