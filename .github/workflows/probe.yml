@@ -14,15 +14,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [stages, front]
+        what: [tsc, hono]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 623c0f97438807c232734bbab875094bf86e3efe && git -C garnet checkout -q 623c0f97438807c232734bbab875094bf86e3efe
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 6cda2d054d0d3212406705fa66b51d23974bfd75 && git -C garnet checkout -q 6cda2d054d0d3212406705fa66b51d23974bfd75
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
       - run: cd garnet && bash scripts/ci_linux_setup.sh kpi && (cd analyzer && RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release 2>&1 | tail -1)
-      - run: cd garnet && bash ../here/probe/bt.sh ${{ matrix.what }}
+      - run: cd garnet && bash ../here/probe/bt2.sh ${{ matrix.what }}
