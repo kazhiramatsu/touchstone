@@ -9,7 +9,11 @@ case "$2" in
   keyscomp) export TSAOT_X=keys,computed;;
   none) export TSAOT_X=keys,computed,any,arg TSAOT_LOOSE_CONTENTS=0 TSAOT_PARAM_CLASS_HINTS=0;;
 esac
-bash scripts/gate.sh kpi tsc build/kpi.tsv
+# watch the memory: what grows past 9 GB is stopped and named
+( while sleep 5; do ps -eo rss,pid,etimes,args --sort=-rss | head -4 | tail -3 | cut -c1-170 > "$O/ps.now"; echo "$(date +%T) $(free -m | awk '/Mem:/{print $3}') MB" >> "$O/mem.txt"; head -1 "$O/ps.now" >> "$O/mem.txt"
+  read -r rss pid _ < "$O/ps.now"; if [ "$rss" -gt 9000000 ]; then echo "STOPPED $(head -1 "$O/ps.now")"; kill -9 "$pid"; fi; done ) & W=$!
+timeout 1100 bash scripts/gate.sh kpi tsc build/kpi.tsv; kill $W
+awk 'NR%2==1{t=$0} NR%2==0{print t, $0}' "$O/mem.txt" | sort -k2 -n -r | head -3; tail -4 "$O/mem.txt"; tail -5 build/kpi/tsc-build.log | cut -c1-300; tail -5 build/kpi/*.err 2>/dev/null | cut -c1-300
 echo "== $2"; cat build/kpi.tsv
 cp build/kpi/tsc-build.log build/kpi.tsv "$O/"
 grep -c "\[loose\]" build/kpi/tsc-build.log; grep "\[loose\] all\|\[unsure-numbers\]" build/kpi/tsc-build.log | cut -c1-300 | head -20
