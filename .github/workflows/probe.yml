@@ -19,6 +19,8 @@ jobs:
         mode: [plain, check, checked]
         part: [0, 1, 2, 3, 4, 5]
         include:
+          - { mode: single, part: 0 }
+          - { mode: single, part: 1 }
           - { mode: conf, part: 0 }
           - { mode: conf, part: 1 }
           - { mode: confstrict, part: 0 }
