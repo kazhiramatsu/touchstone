@@ -19,5 +19,5 @@ for i,t in self_.items():
 print(f'total {tot/1e6:.1f} s')
 print('== self, by file'); [print(f'{t/1e6:8.2f} s {100*t/tot:5.1f}%  {k}') for k,t in byfile.most_common(8)]
 print('== self, by function'); [print(f'{t/1e6:8.2f} s  {k[0]}:{k[2]} {k[1]}') for k,t in byfn.most_common(40)]
-print('== with what it calls'); [print(f'{t/1e6:8.2f} s  {k[0]}:{k[2]} {k[1]}') for k,t in inc.most_common(110)]
+print('== with what it calls'); [print(f'{t/1e6:8.2f} s  {k[0]}:{k[2]} {k[1]}') for k,t in inc.most_common(int(sys.argv[2]) if len(sys.argv)>2 else 110)]
 print("== the innermost function of the exporter: its own time and the checker's under it"); [print(f'{t/1e6:8.2f} s  {k[0]}:{k[2]} {k[1]}') for k,t in own.most_common(50)]
