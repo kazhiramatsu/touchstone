@@ -292,7 +292,8 @@ function instrument(program: ts.Program, file: ts.SourceFile): { text: string; l
     /** The class, which says from within what its instances and itself should have in their fields, before anything else in
      *  it runs. Every instance tells each of its classes of itself, in a field that only that class sees. */
     const telling = (o: ts.ClassLikeDeclaration, m: ts.ClassLikeDeclaration): ts.Node => {
-      const of = typeOf(o).getSymbol(), holds = (x: ts.Node): x is ts.PropertyDeclaration => ts.isPropertyDeclaration(x) || ts.isPropertySignature(x) || ts.isParameter(x);
+      // (what extends a `T` is of its own type and of the T's: `{ new (...) } & T`)
+      const own = typeOf(o), of = own.getSymbol() ?? (own.isIntersection() ? own.types.find((t) => t.symbol?.declarations?.includes(o))?.symbol : undefined), holds = (x: ts.Node): x is ts.PropertyDeclaration => ts.isPropertyDeclaration(x) || ts.isPropertySignature(x) || ts.isParameter(x);
       // (one for what the class says of it, and one for each declaration by itself. The classes above ask for themselves)
       const looks = (t: ts.Type, own: (d: ts.Declaration) => boolean): ts.Expression => f.createArrayLiteralExpression(c.getPropertiesOfType(t).flatMap((p) => {
         const d = p.valueDeclaration ?? p.declarations?.[0];
