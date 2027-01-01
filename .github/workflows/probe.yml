@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# garnet: what in tsc-ts makes its numbers unsure
+# Perry on tsc-ts: for a plain CPU, and with an assembler that knows the machine's own
 name: probe
 on:
   push:
@@ -10,14 +10,26 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  loose:
+  perry:
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [generic, native]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: here }
       - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q fda5a26bd9bcdc480664bf79d13f384ea4760738
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
-      - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
-      - run: bash here/probe/loose1.sh "$PWD/garnet"
+      - name: build
+        run: |
+          lscpu | grep -i "model name\|flags" | cut -c1-400
+          if [ "${{ matrix.how }}" = generic ]; then export PERRY_TARGET_CPU=generic
+          else mkdir -p wrap; printf '#!/bin/bash\nexec /usr/bin/clang -mcpu=native "$@"\n' > wrap/clang; chmod +x wrap/clang; export PERRY_LLVM_CLANG="$PWD/wrap/clang" PATH="$PWD/wrap:$PATH"; fi
+          bash garnet/scripts/aot_compare.sh build perry work
+          grep -i " error:" work/perry/build.log | sort | uniq -c | sort -rn | head -5 || true
+          cd work/perry; ls -la; [ -x program ] || exit 0
+          mkdir -p t; printf 'export const a: number = "x";\n' > t/a.ts; echo '{"compilerOptions":{"strict":true,"noEmit":true,"types":[],"target":"es2022"},"files":["a.ts"]}' > t/tsconfig.json
+          (mkdir -p lib; cd lib; npm pack --silent @scriptc/cli-darwin-arm64@0.4.0 > /dev/null; tar xzf ./*.tgz)
+          export TSC_TS_LIB_DIR="$PWD/lib/package/dist/lib/typescript/lib"
+          ./program --version; echo "exit $?"; timeout 120 ./program -p t --singleThreaded --pretty false 2>&1 | head -20; echo "exit $?"
