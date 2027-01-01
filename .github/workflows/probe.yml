@@ -19,7 +19,7 @@ jobs:
         who: [node, garnet, garnet-plain, bun, bun-jit, perry]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { repository: kazhiramatsu/garnet, ref: 99e6e79b6cf5eb42ff410e0cdef633b92cf8665e }
+        with: { repository: kazhiramatsu/garnet, ref: 55bbd5fb592e762bae864632d2e9d337632dd4b9 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version }
       - if: startsWith(matrix.who, 'garnet')
@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { repository: kazhiramatsu/garnet, ref: 99e6e79b6cf5eb42ff410e0cdef633b92cf8665e }
+        with: { repository: kazhiramatsu/garnet, ref: 55bbd5fb592e762bae864632d2e9d337632dd4b9 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: .node-version }
       - run: bash scripts/ci_linux_setup.sh kpi
