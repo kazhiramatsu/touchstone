@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# tsc.sh GARNET VARIANT: the KPIs of tsc-ts, its instructions by function, and the C it is made of
-cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_STRUCTURAL_LOG=1 TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_INT_STORE_FIELDS_LOG=1 TSAOT_INT32_STORE_FIELDS_LOG=1
-case "$2" in off) export TSAOT_UNSURE_NUMBERS=0;; class) export TSAOT_UNSURE_NUMBERS_LOADS=class;; nodemand) export TSAOT_UNSURE_NUMBERS_DEMAND=0;; noname|noresult|nonew|noclosure|all) export TSAOT_X=$2;; esac
+# tsc.sh GARNET VARIANT: the KPIs of tsc-ts under one variant, and what the marks say
+cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_LOOSE_LOG=1
+case "$2" in
+  all) ;;
+  hints) export TSAOT_PARAM_CLASS_HINTS=0;;
+  lc0) export TSAOT_LOOSE_CONTENTS=0;;
+  lc1) export TSAOT_LOOSE_CONTENTS=1;;
+  lc2) export TSAOT_LOOSE_CONTENTS=2;;
+  keys) export TSAOT_X=keys;;
+  any) export TSAOT_X=any;;
+  none) export TSAOT_X=keys,any,arg TSAOT_LOOSE_CONTENTS=0 TSAOT_PARAM_CLASS_HINTS=0;;
+esac
 bash scripts/gate.sh kpi tsc build/kpi.tsv
 echo "== $2"; cat build/kpi.tsv
-sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.perf_event_mlock_kb=131072 kernel.perf_event_max_sample_rate=400000 kernel.perf_cpu_time_max_percent=0 || true
-W=$PWD/build/kpi; cp "$W/tsc-build.log" build/kpi.tsv "$O/"
-(cd "$W/typescript"; export TSAOT_CPUS=1 TSC_TS_CACHE=0 TSC_TS_LIB_DIR="$W/lib/package/dist/lib/typescript/lib"
-perf record -e instructions:u -c 20000 -m 16M -o "$W/perf.data" "$W/tsc-build/tsc-ts" -p src/compiler/tsconfig.json --singleThreaded --noEmit --composite false --incremental false \
-  --declaration false --declarationMap false --emitDeclarationOnly false --isolatedDeclarations false --sourceMap false --pretty false > /dev/null 2>&1
-perf report -i "$W/perf.data" --stdio --no-children --sort symbol -n 2>/dev/null | grep -v "^#" | grep . > "$O/perf.txt")
-wc -l "$O/perf.txt"; head -40 "$O/perf.txt"
-tar czf "$O/units.tgz" -C "$W/tsc-build" units units.order; ls -la "$O"
+cp build/kpi/tsc-build.log build/kpi.tsv "$O/"
+grep -c "\[loose\]" build/kpi/tsc-build.log; grep "\[loose\] all\|\[unsure-numbers\]" build/kpi/tsc-build.log | cut -c1-300 | head -20

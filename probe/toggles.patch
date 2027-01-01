@@ -1,20 +1,792 @@
-diff --git a/scripts/fuzz/gen_absent.py b/scripts/fuzz/gen_absent.py
-index 94f0bd3..d4ec75c 100644
---- a/scripts/fuzz/gen_absent.py
-+++ b/scripts/fuzz/gen_absent.py
-@@ -37,13 +37,13 @@ class Gen:
-     def pair(self, scope, depth):      # an instance, another class's of the same members, or a literal
-         r, a, b = self.r, self.value(scope, max(depth, 0)), self.value(scope, 0)
-         return r.choice([f"new Pair({a}, {b})", f"new Pair({a}, {b})", f"new Twin({a}, {b})", f"asPair({{ a: {a}, b: {b}, sum() {{ return this.a + this.b; }}, swap() {{ return new Pair(this.b, this.a); }} }})"])
--    def cond(self, scope, depth):
-+    def cond(self, scope, depth):      # (compared with `undefined` as it is, x is `never` behind the test, and `1 + x` a string)
-         r = self.r
-         x = r.choice(scope) if scope else self.source()
-         if r.random() < 0.2:      # two fields beside one another
-             i, j, a, b, op = r.randint(0, 2), r.randint(0, 2), r.choice("ab"), r.choice("ab"), r.choice(["===", "!=="])
-             return r.choice([f"pairs[{i}].{a} {op} pairs[{j}].{b}", f"alike(pairs[{i}], {self.pair(scope, 0)})", f"holder.p {op} pairs[{i}].{a}"])
--        return r.choice([f"({x} as number) {r.choice(CMP)} {r.choice(INTS)}", f"{x} === undefined", f"{x} == null", x, f"!{x}", f"{x} !== {self.value(scope, depth)}"])
-+        return r.choice([f"({x} as number) {r.choice(CMP)} {r.choice(INTS)}", f"{x} === (undefined as unknown)", f"{x} == (null as unknown)", x, f"!{x}", f"{x} !== {self.value(scope, depth)}"])
-     def call(self, scope, depth):
-         r = self.r
-         if not self.fns: return self.source()
+diff --git a/analyzer/src/devirt.rs b/analyzer/src/devirt.rs
+index 3d5d82d..800bb55 100644
+--- a/analyzer/src/devirt.rs
++++ b/analyzer/src/devirt.rs
+@@ -558,7 +558,7 @@ fn rewrite_body(
+ ) {
+     for (idx, inst) in body.iter_mut().enumerate() {
+         match inst {
+-            Inst::Call { callee, recv, .. } => {
++            Inst::Call { callee, recv, receiver, .. } => {
+                 if let CalleeRef::Method {
+                     recv_class,
+                     method,
+@@ -575,6 +575,7 @@ fn rewrite_body(
+                     } else {
+                         table.devirtualize(recv_class, method, recv_stable, use_rta)
+                     };
++                    *receiver = Some(ResolvedReceiver { class: recv_class, method, field: method_field });
+                     *callee = match &disp {
+                         Dispatch::Direct(func) => CalleeRef::Direct { func: *func },
+                         Dispatch::Virtual { .. } => {
+diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
+index 9c6d1a9..03def33 100644
+--- a/analyzer/src/emit_c.rs
++++ b/analyzer/src/emit_c.rs
+@@ -2619,6 +2619,8 @@ struct Ctx<'a> {
+     stack_cells: bool,
+     /// locals of numeric type in the IR (RefKind::Primitive), whatever their
+     /// representation: a maybe-undefined or nullable numeric stays boxed
++    /// The call being emitted has tested its receiver (`outside_call`).
++    receiver_tested: std::cell::Cell<bool>,
+     /// The local and the property's name of the load being emitted, where a value that is no number can be behind a
+     /// property typed number (`STRAY_PROPERTIES`).
+     stray_load: std::cell::Cell<Option<(u32, u32)>>,
+@@ -10610,6 +10612,7 @@ fn param_fact_bounds(fact: Option<&NumFact>) -> (i64, i64, bool) {
+ /// runtime pass is not what the parameter's type says, and a string or an object there is a TypeError.
+ fn number_argument(f: &Function, j: usize) -> String {
+     let name = c_string_lit(f.debug_name.as_deref().or(f.name.as_deref()).unwrap_or(""));
++    if std::env::var("TSAOT_X").unwrap_or_default().contains("arg") { return format!("ts_to_num(args[{j}])"); }
+     format!("ts_arg_num(args[{j}], {name}, {})", j - usize::from(f.takes_this && j > 0))
+ }
+ 
+@@ -21043,20 +21046,22 @@ fn struct_fields_of(c: u32, classes: &BTreeMap<u32, &ClassDef>) -> usize {
+     }
+     n
+ }
+-/// TSAOT_PARAM_CLASS_HINTS=1 (a measurement of what it costs, docs/receiver_proofs_design.md, "The ground under
+-/// a class type"): a parameter's class is what its annotation says, which a sibling's instance can stand
+-/// behind without a cast (an array's covariance, an override's narrower parameter) or with one that is wrong
+-/// for a value. With the knob the annotation is no fact of the function: an access of the parameter takes
+-/// its own hint (`cls`) and the hint's guard, as an access of any other value of that type does. The
+-/// compiler's own records (a closure's context, a cell, a continuation) stay facts. Holds the ids of those
+-/// classes when the knob is on.
++/// A parameter's class is what its annotation says, which a sibling's instance can stand behind without a cast (an
++/// array's covariance, an override's narrower parameter) or with one that is wrong for a value
++/// (docs/receiver_proofs_design.md, "The ground under a class type"). So the annotation is no fact of the function: an
++/// access of the parameter takes its own hint (`cls`) and the hint's guard, as an access of any other value of that type
++/// does. The compiler's own records (a closure's context, a cell, a continuation) stay facts: their ids are here.
++/// TSAOT_PARAM_CLASS_HINTS=0 trusts the annotation, for a measurement.
+ static PARAM_CLASS_HINTS: std::sync::RwLock<Option<BTreeSet<u32>>> = std::sync::RwLock::new(None);
+ fn set_param_class_hints(program: &Program) {
+-    if std::env::var("TSAOT_PARAM_CLASS_HINTS").as_deref() == Ok("1") {
++    if std::env::var("TSAOT_PARAM_CLASS_HINTS").as_deref() != Ok("0") {
+         let internal: BTreeSet<u32> = program.classes.iter().filter(|c| c.is_internal_ctx).map(|c| c.id.0).collect();
+         *PARAM_CLASS_HINTS.write().unwrap() = Some(internal);
+     }
+ }
++fn receiver_classes_trusted() -> bool {
++    PARAM_CLASS_HINTS.read().unwrap().is_none()
++}
+ fn local_class_map(f: &Function) -> BTreeMap<u32, u32> {
+     let mut local_class: BTreeMap<u32, u32> = BTreeMap::new();
+     let hints = PARAM_CLASS_HINTS.read().unwrap();
+@@ -21590,6 +21595,9 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+             f.locals.iter_mut().filter(|l| known.contains(&l.id.0)).for_each(|l| l.loose = 0);
+         }
+     }
++    if std::env::var("TSAOT_X").unwrap_or_default().contains("any") {
++        program.functions.iter_mut().flat_map(|f| f.locals.iter_mut()).for_each(|l| l.loose = l.loose.min(1));
++    }
+     // (for the log: what was boxed before anything is marked)
+     let boxed_before: Vec<BTreeSet<u32>> = program.functions.iter().filter(|_| trace).map(|f| needs_box_numeric_locals(f, &maybe_undef_numeric_locals(f))).collect();
+     // (a slot's class: a receiver of no known class; an object literal or a value of the library's, which only a type that is
+@@ -21656,6 +21664,7 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+     let mut literals: Vec<BTreeSet<u32>> = Vec::new();
+     let mut set_globals: BTreeSet<u32> = BTreeSet::new();
+     let mut by_method: BTreeMap<u32, Vec<(usize, u32)>> = BTreeMap::new();
++    let mut by_receiver: BTreeMap<(u32, u32), Vec<(usize, u32)>> = BTreeMap::new();
+     let mut constructors: BTreeSet<usize> = BTreeSet::new();
+     // (accessors whose function is not known)
+     let mut accessors: Vec<(u32, String)> = Vec::new();
+@@ -21694,8 +21703,11 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+         }
+         for inst in flat {
+             match inst {
+-                Inst::Call { dst: Some(dst), callee: CalleeRef::Method { method, .. }, .. } | Inst::CallSpread { dst: Some(dst), callee: CalleeRef::Method { method, .. }, .. } => {
++                Inst::Call { dst: Some(dst), callee: CalleeRef::Method { method, recv_class, .. }, .. } | Inst::CallSpread { dst: Some(dst), callee: CalleeRef::Method { method, recv_class, .. }, .. } => {
+                     by_method.entry(method.0).or_default().push((i, dst.0));
++                    if classes.contains_key(&recv_class.0) {
++                        by_receiver.entry((recv_class.0, method.0)).or_default().push((i, dst.0));
++                    }
+                 }
+                 Inst::Call { dst: Some(dst), callee, .. } | Inst::CallSpread { dst: Some(dst), callee, .. } => match callee {
+                     CalleeRef::Direct { func } => callers.entry(func.0).or_default().push((i, dst.0)),
+@@ -21778,6 +21790,11 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+     let by_class = std::env::var("TSAOT_UNSURE_NUMBERS_LOADS").as_deref() == Ok("class");
+     let open: BTreeSet<u32> = program.classes.iter().filter(|c| !by_class && !c.is_internal_ctx && !c.closed_type).map(|c| c.id.0).collect();
+     let family = |c: u32| classes.get(&c).and_then(|k| k.specialization_of).map_or(c, |o| o.0);
++    // (the generic classes that an object of other type arguments can stand behind: a `Box<string>` for a `Box<number>`)
++    let lent: BTreeSet<u32> = {
++        let generic: BTreeSet<u32> = program.classes.iter().filter_map(|c| c.specialization_of).map(|o| o.0).collect();
++        program.classes.iter().filter(|c| generic.contains(&family(c.id.0)) && (open.contains(&c.id.0) || open.contains(&family(c.id.0)))).map(|c| c.id.0).collect()
++    };
+     let behind_class = |c: u32| -> BTreeSet<u32> {
+         let below = |mut q: u32| loop {
+             if q == c {
+@@ -21900,6 +21917,15 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+             found.into_iter().collect()
+         }).clone()
+     };
++    // (the calls whose results can be anything besides, by the function: of a method that is not among `results`)
++    let mut others: BTreeMap<usize, Vec<(usize, u32)>> = BTreeMap::new();
++    for (&(c, method), calls) in &by_receiver {
++        for g in reached(c, method) {
++            if !results.get(&program.functions[g].id.0).is_some_and(|of| of.contains(&method)) {
++                others.entry(g).or_default().extend(calls);
++            }
++        }
++    }
+     let mut check: BTreeSet<usize> = (0..program.functions.len()).collect();
+     let mut marked: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); program.functions.len()];
+     let mut anything: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); program.functions.len()];
+@@ -21945,6 +21971,7 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+                 to.extend(results.get(&f.id.0).into_iter().flatten().filter_map(|m| by_method.get(m)).flatten().copied());
+                 to.extend(getters.get(&f.id.0).into_iter().flatten().flat_map(|(c, name)| read_name(*c, name)));
+                 if result == ANYTHING {
++                    to.extend(others.get(&i).into_iter().flatten().copied());
+                     if values.contains(&i) {
+                         to.extend(&value_results);
+                     }
+@@ -21977,6 +22004,7 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+                     Some(Some(field)) => (slots(i, obj, 0, field).into_iter().map(|(c, f)| (if c == ANY && literals[i].contains(&obj) { LITERAL } else { c }, f)).collect(), stored),
+                     None if builtin[i].contains(&obj) => (Vec::new(), 0),
+                     None if literals[i].contains(&obj) => (number_fields.iter().map(|&(_, f)| (LITERAL, f)).collect(), stored),
++                    None if std::env::var("TSAOT_X").unwrap_or_default().contains("keys") => (Vec::new(), 0),
+                     None => match class {
+                         Some(c) => {
+                             let of: BTreeSet<u32> = behind_class(c).iter().flat_map(|q| ancestry(*q, &classes)).map(|k| k.id.0).collect();
+@@ -22009,7 +22037,12 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+                     Inst::StoreField { obj, field, src, cls, .. } if level(src.0) > 0 => {
+                         for slot in slots(i, obj.0, *cls, field.0) {
+                             let slot = if slot.0 == ANY && literals[i].contains(&obj.0) { (LITERAL, slot.1) } else { slot };
+-                            let no_number = loose_properties && slot.0 >= LITERAL && !nothing.contains(&src.0) && f.locals.iter().any(|l| l.id.0 == src.0 && !matches!(l.ref_kind, RefKind::Primitive) && !l.nullable_numeric && l.loose != ABSENT);
++                            // (of a type parameter: what the function's callers give, where the function is not a specialization's)
++                            let of_lent = lent.contains(&slot.0);
++                            let no_number = loose_properties && (slot.0 >= LITERAL || of_lent) && !nothing.contains(&src.0) && f.locals.iter().any(|l| {
++                                l.id.0 == src.0 && !matches!(l.ref_kind, RefKind::Primitive) && !l.nullable_numeric
++                                    && (l.loose != ABSENT || (of_lent && (!matches!(l.ref_kind, RefKind::Unknown) || marked[i].contains(&src.0))))
++                            });
+                             stores.push((slot, if no_number { ANYTHING } else { level(src.0) }, src.0));
+                             // (a setter behind a receiver that is not resolved)
+                             to!(level(src.0)).extend(named.get(&field.0).into_iter().flatten().filter(|_| !builtin[i].contains(&obj.0)).flat_map(|&g| every(g)));
+@@ -27093,6 +27126,7 @@ fn emit_i64_function(
+         ret_kind: RetKind::Boxed,
+         stack_cells: true,
+         prim_kind: prim_kind_locals(f),
++        receiver_tested: Default::default(),
+         stray_load: Default::default(),
+         cast_numbers: cast_numbers(f),
+         any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -27374,6 +27408,7 @@ fn emit_f64_function(
+         ret_kind: RetKind::Boxed,
+         stack_cells: true,
+         prim_kind: prim_kind_locals(f),
++        receiver_tested: Default::default(),
+         stray_load: Default::default(),
+         cast_numbers: cast_numbers(f),
+         any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -27596,6 +27631,7 @@ fn emit_function(
+             ret_kind: RetKind::Boxed,
+             stack_cells: false,
+             prim_kind: prim_kind_locals(f),
++            receiver_tested: Default::default(),
+             stray_load: Default::default(),
+             cast_numbers: cast_numbers(f),
+             any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -27705,6 +27741,7 @@ fn emit_function(
+             ret_kind: RetKind::Boxed,
+             stack_cells: false,
+             prim_kind: prim_kind_locals(f),
++            receiver_tested: Default::default(),
+             stray_load: Default::default(),
+             cast_numbers: cast_numbers(f),
+             any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -27814,6 +27851,7 @@ fn emit_function(
+             ret_kind: RetKind::Boxed,
+             stack_cells: false,
+             prim_kind: prim_kind_locals(f),
++            receiver_tested: Default::default(),
+             stray_load: Default::default(),
+             cast_numbers: cast_numbers(f),
+             any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -28212,6 +28250,7 @@ fn emit_function(
+         ret_kind: ret_kind,
+         stack_cells: true,
+         prim_kind: prim_kind_locals(f),
++        receiver_tested: Default::default(),
+         stray_load: Default::default(),
+         cast_numbers: cast_numbers(f),
+         any_kind: f.locals.iter().filter(|l| l.loose == ANYTHING).map(|l| l.id.0).collect(),
+@@ -29820,6 +29859,10 @@ thread_local! {
+     static INSTANCE_METHOD_NAMES: std::cell::RefCell<(BTreeMap<u32, (String, bool)>, BTreeMap<(u32, u32), (String, bool)>)> =
+         std::cell::RefCell::new((BTreeMap::new(), BTreeMap::new()));
+ }
++thread_local! {
++    /// The same by function, with what kind of method it is.
++    static INSTANCE_METHOD_KINDS: std::cell::RefCell<BTreeMap<u32, (String, MethodKind)>> = std::cell::RefCell::new(BTreeMap::new());
++}
+ fn instance_method_name(func: u32) -> Option<(String, bool)> {
+     INSTANCE_METHOD_NAMES.with(|m| m.borrow().0.get(&func).cloned())
+ }
+@@ -29835,6 +29878,9 @@ fn class_method_name(c: u32, method: u32, classes: &BTreeMap<u32, &ClassDef>) ->
+     None
+ }
+ fn set_method_classes(program: &Program) {
++    INSTANCE_METHOD_KINDS.with(|m| {
++        *m.borrow_mut() = program.classes.iter().flat_map(|c| &c.own_methods).filter_map(|m| Some((m.func.0, (m.prop_name.clone()?, m.kind)))).collect();
++    });
+     {
+         let mut by_func: BTreeMap<u32, (String, bool)> = BTreeMap::new();
+         let mut by_class: BTreeMap<(u32, u32), (String, bool)> = BTreeMap::new();
+@@ -41942,6 +41988,86 @@ fn emit_store_field_cached(s: &mut String, ctx: &Ctx, obj: &LocalId, field: &Fie
+     emit_store_field_generic(s, obj.0, field.0, src.0, ctx, *sized);
+ }
+ 
++/// A method call that the receiver's class resolved enters that class's method, and what stands behind the class's type
++/// can be a sibling's instance (an array written through an alias, a cast that is wrong for a value): the test that it is
++/// an instance of the class, and the call by name for what is not. None where the receiver needs no test, or none but that
++/// it is an object (a hierarchy's root: no value from outside the hierarchy reaches the type of a stable class).
++fn outside_call(ctx: &Ctx, func: u32, recv: u32, args: &[LocalId], at: &ResolvedReceiver, dst: &Option<LocalId>) -> Option<(String, String)> {
++    if nullish_receivers_mode() & 2 == 0 || receiver_classes_trusted() || ctx.this_local == Some(recv) || ctx.fresh_objects.contains(&recv)
++        || ctx.json_locals.contains(&recv) || ctx.unboxed.contains(&recv) {
++        return None;
++    }
++    if ctx.classes.get(&at.class.0).is_none_or(|c| c.stable && c.parent.is_none()) {
++        return None;
++    }
++    let (name, kind) = INSTANCE_METHOD_KINDS.with(|m| m.borrow().get(&func).cloned())?;
++    if name.starts_with('#') || name.starts_with('[') || name.starts_with("__") {
++        return None;
++    }
++    let dfs = class_dfs();
++    let (&lo, &span) = (dfs.index.get(&at.class.0)?, dfs.span.get(&at.class.0)?);
++    if !class_index_enabled() {
++        return None;
++    }
++    let v = ctx.val(recv);
++    let inside = format!("ts_is_obj({v}) && (uint32_t)(ts_obj_cls((ts_object*)ts_obj_ptr({v})) - {}u) < {span}u", lo + 1);
++    let name = c_string_lit(&name);
++    let mut s = String::new();
++    let call = match kind {
++        MethodKind::Getter => format!("ts_outside_get({v}, {name})"),
++        MethodKind::Setter => format!("ts_outside_set({v}, {name}, {})", args.first().map_or("TS_UNDEFINED".to_string(), |a| ctx.val(a.0))),
++        _ => {
++            let _ = writeln!(s, "    tsv _oa[{}] = {{ {} }};", args.len() + 1, std::iter::once(v.clone()).chain(args.iter().map(|a| ctx.val(a.0))).collect::<Vec<_>>().join(", "));
++            format!(
++                "ts_outside_call(_oa, {}, {}, {}, {name})",
++                args.len() + 1,
++                at.field.map_or("UINT32_MAX".to_string(), |f| format!("{}u", f.0)),
++                method_key_str(at.method.0, ctx.wksym)
++            )
++        }
++    };
++    match dst {
++        // what the resolved method's results are known to be, this one's is asked for
++        Some(d) => {
++            let ret = ctx.direct_sigs.get(&func).map(|sig| sig.ret);
++            let level = match ret {
++                Some(RetKind::Bool) => 0,
++                _ if ctx.int_local.contains(&d.0) => OUTSIDE_INTEGER,
++                Some(RetKind::F64 | RetKind::I64) => OUTSIDE_NUMBER,
++                _ => return_fact_level(func),
++            };
++            if matches!(ret, Some(RetKind::Bool)) && (ctx.unboxed.contains(&d.0) || ctx.int_local.contains(&d.0)) {
++                let _ = writeln!(s, "    d{} = ts_truthy({call});", d.0);
++            } else {
++                s.push_str("  ");
++                s.push_str(&ctx.set_val(d.0, &if level == 0 { call } else { format!("ts_outside_result({call}, {level}, {name})") }));
++            }
++        }
++        None => { let _ = writeln!(s, "    {call};"); }
++    }
++    Some((inside, s))
++}
++/// What a function's result is known to be and read as without a test, as a field's fact level (`field_fact_level`).
++fn return_fact_level(func: u32) -> u32 {
++    if let Some(&level) = ARRAY_FACTS.read().unwrap().returns.get(&func).filter(|&&level| level != ARR_NONE) {
++        return level as u32;
++    }
++    let ta = TA_FACTS.read().unwrap().returns.get(&func).map_or(0, |level| level.c_fact());
++    if ta != 0 {
++        return ta as u32;
++    }
++    let objects = PARAM_OBJECTS.read().unwrap();
++    if objects.returns.contains(&func) {
++        FIELD_FACT_OBJECT
++    } else if objects.maybe_undef_object_returns.contains(&func) {
++        FIELD_FACT_OBJECT_OR_UNDEFINED
++    } else {
++        0
++    }
++}
++const OUTSIDE_NUMBER: u32 = 64;
++const OUTSIDE_INTEGER: u32 = 65;
++
+ fn emit_inst(s: &mut String, inst: &Inst, ctx: &Ctx) {
+     emit_inst_with_field_guard(s, inst, ctx, false);
+ }
+@@ -46041,8 +46167,23 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+             callee,
+             recv,
+             args,
+-            ..
++            receiver,
+         } => {
++            if let (CalleeRef::Direct { func }, Some(r), Some(at), false) = (callee, recv, receiver, ctx.receiver_tested.get()) {
++                if let Some((inside, outside)) = outside_call(ctx, func.0, r.0, args, at, dst) {
++                    match ctx.entry_leave.as_deref() {
++                        Some(leave) => { let _ = writeln!(s, "  if (TS_RT_UNLIKELY(!({inside}))) {{ {leave} }}"); }
++                        None => { let _ = writeln!(s, "  if (TS_RT_LIKELY({inside})) {{"); }
++                    }
++                    ctx.receiver_tested.set(true);
++                    emit_inst_dispatch(s, inst, ctx, field_guard_proven);
++                    ctx.receiver_tested.set(false);
++                    if ctx.entry_leave.is_none() {
++                        let _ = writeln!(s, "  }} else {{\n{outside}  }}");
++                    }
++                    return;
++                }
++            }
+             let mut argv: Vec<u32> = Vec::new();
+             if let Some(r) = recv {
+                 argv.push(r.0);
+@@ -46067,6 +46208,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+                 };
+                 if let Some((name, setter)) = named {
+                     if nullish_receivers_mode() & 2 != 0
++                        && !ctx.receiver_tested.get()
+                         && ctx.this_local != Some(r.0)
+                         && !ctx.fresh_objects.contains(&r.0)
+                         && !ctx.narrowed_obj_fields.contains(&(inst as *const Inst as usize))
+diff --git a/analyzer/src/escape_ir.rs b/analyzer/src/escape_ir.rs
+index dac53af..cf0d13a 100644
+--- a/analyzer/src/escape_ir.rs
++++ b/analyzer/src/escape_ir.rs
+@@ -777,8 +777,10 @@ pub enum Inst {
+         #[serde(default)]
+         recv: Option<LocalId>,
+         args: Vec<LocalId>,
++        /// Of a method call that the receiver's class resolved (devirt.rs): the class and the method's name. What stands
++        /// behind the type can be another class's instance, which the call finds its method of by name.
+         #[serde(default)]
+-        resolved_sig: Option<SignatureId>,
++        receiver: Option<ResolvedReceiver>,
+     },
+     Return {
+         #[serde(default)]
+@@ -1100,6 +1102,14 @@ pub enum ConstVal {
+     NegZero,
+ }
+ 
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++pub struct ResolvedReceiver {
++    pub class: ClassId,
++    pub method: Name,
++    #[serde(default)]
++    pub field: Option<FieldId>,
++}
++
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ #[serde(tag = "kind", rename_all_fields = "camelCase")]
+ pub enum CalleeRef {
+diff --git a/analyzer/src/soundness/mod.rs b/analyzer/src/soundness/mod.rs
+index 9bbbb8a..48732d1 100644
+--- a/analyzer/src/soundness/mod.rs
++++ b/analyzer/src/soundness/mod.rs
+@@ -158,7 +158,7 @@ mod tests {
+             callee: CalleeRef::Direct { func: FunctionId(func) },
+             recv: recv.map(LocalId),
+             args: args.into_iter().map(LocalId).collect(),
+-            resolved_sig: None,
++            receiver: None,
+         }
+     }
+ 
+@@ -231,7 +231,7 @@ mod tests {
+                 },
+                 recv: Some(LocalId(0)),
+                 args: vec![],
+-                resolved_sig: None,
++                receiver: None,
+             }],
+         );
+         // f3: ChildEsc_ctor(this=0) { super_esc(this); this.tags = []; }
+@@ -1008,14 +1008,14 @@ mod tests {
+                         callee: CalleeRef::Direct { func: FunctionId(1) },
+                         recv: None,
+                         args: vec![LocalId(0)],
+-                        resolved_sig: None,
++                        receiver: None,
+                     },
+                     Inst::Call {
+                         dst: Some(LocalId(3)),
+                         callee: CalleeRef::Direct { func: FunctionId(1) },
+                         recv: None,
+                         args: vec![LocalId(1)],
+-                        resolved_sig: None,
++                        receiver: None,
+                     },
+                     // Only publish B's return value (l3), NOT A's (l2)!
+                     publish_inst(3),
+@@ -1168,7 +1168,7 @@ mod tests {
+                     callee: CalleeRef::Direct { func: FunctionId(0) },
+                     recv: None,
+                     args: vec![LocalId(0)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 Inst::Return { src: Some(LocalId(1)) },
+             ],
+@@ -1211,7 +1211,7 @@ mod tests {
+                     callee: CalleeRef::Direct { func: FunctionId(2) },
+                     recv: None,
+                     args: vec![LocalId(2)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 Inst::Return { src: Some(LocalId(3)) },
+             ],
+@@ -1237,14 +1237,14 @@ mod tests {
+                     callee: CalleeRef::Direct { func: FunctionId(1) },
+                     recv: None,
+                     args: vec![LocalId(0)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 Inst::Call {
+                     dst: Some(LocalId(5)),
+                     callee: CalleeRef::Direct { func: FunctionId(1) },
+                     recv: None,
+                     args: vec![LocalId(2)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 publish_inst(4),
+                 // pub_map.set("k", new PubA()); priv_map.set("k", new PrivB());
+@@ -1268,14 +1268,14 @@ mod tests {
+                     callee: CalleeRef::Direct { func: FunctionId(3) },
+                     recv: None,
+                     args: vec![LocalId(10), LocalId(12)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 Inst::Call {
+                     dst: Some(LocalId(14)),
+                     callee: CalleeRef::Direct { func: FunctionId(3) },
+                     recv: None,
+                     args: vec![LocalId(11), LocalId(12)],
+-                    resolved_sig: None,
++                    receiver: None,
+                 },
+                 publish_inst(13),
+             ],
+diff --git a/analyzer/src/sroa.rs b/analyzer/src/sroa.rs
+index 060f089..5021bf9 100644
+--- a/analyzer/src/sroa.rs
++++ b/analyzer/src/sroa.rs
+@@ -3133,7 +3133,7 @@ fn inline_free_fn(
+         let nl = fresh(next, new_locals, !matches!(l.ref_kind, RefKind::Primitive));
+         // (a number that may be undefined is one in the caller's body too)
+         let made = new_locals.last_mut().unwrap();
+-        (made.nullable_numeric, made.converted, made.narrowed) = (l.nullable_numeric, l.converted, l.narrowed);
++        (made.nullable_numeric, made.converted, made.narrowed, made.loose) = (l.nullable_numeric, l.converted, l.narrowed, l.loose);
+         subst.insert(l.id.0, nl);
+     }
+     let m = |id: LocalId| -> LocalId { LocalId(*subst.get(&id.0).unwrap_or(&id.0)) };
+@@ -3310,7 +3310,7 @@ fn inline_callee(
+         let nl = fresh(next, new_locals, !matches!(l.ref_kind, RefKind::Primitive));
+         // (a number that may be undefined is one in the caller's body too)
+         let made = new_locals.last_mut().unwrap();
+-        (made.nullable_numeric, made.converted, made.narrowed) = (l.nullable_numeric, l.converted, l.narrowed);
++        (made.nullable_numeric, made.converted, made.narrowed, made.loose) = (l.nullable_numeric, l.converted, l.narrowed, l.loose);
+         subst.insert(l.id.0, nl);
+     }
+     let cx = InlineCx {
+@@ -3432,7 +3432,7 @@ fn inline_insts(
+                         callee: CalleeRef::Direct { func: *func },
+                         recv: Some(m(*r)),
+                         args: margs,
+-                        resolved_sig: None,
++                        receiver: None,
+                     });
+                 }
+             }
+@@ -3771,13 +3771,13 @@ pub(crate) fn remap_inst_operands(inst: &Inst, m: &dyn Fn(LocalId) -> LocalId) -
+             callee,
+             recv,
+             args,
+-            resolved_sig,
++            receiver,
+         } => Inst::Call {
+             dst: mopt(dst),
+             callee: mcallee(callee),
+             recv: mopt(recv),
+             args: args.iter().map(|a| m(*a)).collect(),
+-            resolved_sig: *resolved_sig,
++            receiver: *receiver,
+         },
+         Inst::CallSpread {
+             dst,
+diff --git a/analyzer/src/string_materialization.rs b/analyzer/src/string_materialization.rs
+index ed32969..b2bdc48 100644
+--- a/analyzer/src/string_materialization.rs
++++ b/analyzer/src/string_materialization.rs
+@@ -1162,7 +1162,7 @@ mod tests {
+             callee: CalleeRef::Unknown,
+             recv: Some(l(recv)),
+             args,
+-            resolved_sig: None,
++            receiver: None,
+         }
+     }
+ 
+diff --git a/analyzer/src/string_metrics.rs b/analyzer/src/string_metrics.rs
+index b756ca2..5881c8e 100644
+--- a/analyzer/src/string_metrics.rs
++++ b/analyzer/src/string_metrics.rs
+@@ -1129,7 +1129,7 @@ mod tests {
+             callee: CalleeRef::Unknown,
+             recv: Some(l(recv)),
+             args,
+-            resolved_sig: None,
++            receiver: None,
+         }
+     }
+ 
+diff --git a/exporter/exporter.ts b/exporter/exporter.ts
+index ed7e6a4..bbd0570 100644
+--- a/exporter/exporter.ts
++++ b/exporter/exporter.ts
+@@ -7257,6 +7257,7 @@ class Exporter {
+   looseContents(): number {
+     if (this.untyped) return 0;
+     const c = this.rawChecker, F = ts.TypeFlags;
++    let all = 0;
+     let found = 0, wideView = false, wideStore = false, lentView = false, lentStore = false;
+     const nothing = F.Undefined | F.Null | F.Void;
+     const parts = (t: ts.Type): ts.Type[] => (t.isUnion() ? t.types : [t]).filter((m) => (m.flags & nothing) === 0);
+@@ -7328,13 +7329,20 @@ class Exporter {
+       return ts.isCallExpression(p) && p.expression !== e && ts.isPropertyAccessExpression(p.expression) &&
+         ["push", "unshift", "fill", "splice", "toSpliced", "with", "set", "add", "concat"].includes(p.expression.name.text);
+     };
++    const told = (e: ts.Node, why: string, bit: number, from?: ts.Type, to?: ts.Type): number => {
++      if (process.env.TSAOT_LOOSE_LOG && bit !== 0) {
++        const sf = e.getSourceFile(), at = sf.getLineAndCharacterOfPosition(e.getStart());
++        console.error(`[loose] ${bit} ${why} ${sf.fileName.split("/").pop()}:${at.line + 1} ${from ? c.typeToString(from).slice(0, 60) : ""} -> ${to ? c.typeToString(to).slice(0, 60) : ""}`);
++      }
++      return bit;
++    };
+     const convert = (e: ts.Expression, from: ts.Type, to: ts.Type): void => {
+       if (this.looseness(to) === 2) lentView ||= (content(from) & 1) !== 0 && !this.libraryArgument(e);
+       if (from === to || this.looseness(to) === 2) return;
+       if (this.looseness(from) === 2) {
+         if (fresh(e) || this.foreignSource(e)) return;
+-        if (inserts(e) && this.onlyNumbers(to, true)) found |= 1;
+-        found |= inside(to);
++        if (inserts(e) && this.onlyNumbers(to, true)) found |= told(e, "insert", 1, from, to);
++        found |= told(e, "any", inside(to), from, to);
+         return;
+       }
+       for (const f of parts(from).flatMap((t) => t.getCallSignatures())) {
+@@ -7346,7 +7354,7 @@ class Exporter {
+         });
+       }
+       const a = content(from), b = content(to);
+-      if ((a & 2) !== 0 && (b & 1) !== 0 && !fresh(e)) found |= 1;
++      if ((a & 2) !== 0 && (b & 1) !== 0 && !fresh(e)) found |= told(e, "content", 1, from, to);
+       if ((a & 1) !== 0 && (b & 2) !== 0 && !parts(to).every((m) => m.symbol !== undefined && /^Readonly|^Iter/.test(m.symbol.name))) wideView = true;
+     };
+     const visit = (n: ts.Node): void => {
+@@ -7357,6 +7365,7 @@ class Exporter {
+         const values = into === undefined ? [] : ts.isCallExpression(n) ? n.arguments : [(n as ts.BinaryExpression).right];
+         lentStore = values.some((v) => !this.onlyNumbers(c.getTypeAtLocation(v), true)) && this.looseness(c.getTypeAtLocation(into!)) === 2;
+       }
++      if (process.env.TSAOT_LOOSE_LOG && (found & 2) !== 0) found &= 1, all |= 2;
+       if (ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) {
+         if (!ts.isConstTypeReference(n.type)) {
+           const to = c.getTypeFromTypeNode(n.type);
+@@ -7368,7 +7377,7 @@ class Exporter {
+           if (this.looseness(from) !== 2 && this.looseness(to) !== 2 && (from.flags & F.Object) !== 0 && (found & 2) === 0) {
+             for (const p of parts(to).flatMap((m) => (m.flags & F.Object) !== 0 && !isLib(m) ? c.getPropertiesOfType(m) : [])) {
+               const was = (p.flags & ts.SymbolFlags.Property) !== 0 ? from.getProperty(p.name) : undefined;
+-              if (was !== undefined && this.onlyNumbers(c.getTypeOfSymbol(p), true) && !this.onlyNumbers(c.getTypeOfSymbol(was), true) && parts(c.getTypeOfSymbol(was)).length > 0) { found |= 2; break; }
++              if (was !== undefined && this.onlyNumbers(c.getTypeOfSymbol(p), true) && !this.onlyNumbers(c.getTypeOfSymbol(was), true) && parts(c.getTypeOfSymbol(was)).length > 0) { found |= told(n, "cast", 2, from, to); break; }
+             }
+           }
+         }
+@@ -7394,7 +7403,8 @@ class Exporter {
+       ts.forEachChild(n, visit);
+     };
+     for (const m of this.modules) visit(m);
+-    return found | ((wideView && wideStore) || (lentView && lentStore) ? 1 : 0);
++    if (process.env.TSAOT_LOOSE_LOG) console.error(`[loose] all ${found | all} wide ${wideView} ${wideStore} lent ${lentView} ${lentStore}`);
++    return (found | all | ((wideView && wideStore) || (lentView && lentStore) ? 1 : 0)) & Number(process.env.TSAOT_LOOSE_CONTENTS ?? 3);
+   }
+   private mayHoldNumber(t: ts.Type): boolean {
+     return (t.isUnion() ? t.types : [t]).some((m) => (m.flags & ts.TypeFlags.NumberLike) !== 0);
+@@ -17589,8 +17599,8 @@ class Exporter {
+   private accessorProven(e: ts.PropertyAccessExpression, how = ""): boolean {
+     return !this.typeProofs || this.typeProofs.receiver(e.expression, `.${e.name.text}${how}`);
+   }
+-  /** Is `recv` known to carry the member, so an access needs no test? A receiver typed as the class is
+-   *  trusted as every typed access is; `this` in the class's own code too, unless the program has foreign
++  /** Is `recv` known to carry the member, so an access needs no test? A receiver typed as a class that extends none is,
++   *  and one that the proofs the program comes with tell of; `this` in the class's own code too, unless the program has foreign
+    *  receivers at all (closedReceivers). */
+   private privateReceiverProven(recv: ts.Expression, m: PrivateMember, name: string): boolean {
+     if (m.isStatic) return false;
+@@ -17604,7 +17614,9 @@ class Exporter {
+     let r = recv;
+     while (ts.isParenthesizedExpression(r)) r = r.expression;
+     if (ts.isNonNullExpression(r)) return false;
+-    return r.kind === ts.SyntaxKind.ThisKeyword ? this.closedReceivers.closed : !this.untyped &&
++    if (r.kind === ts.SyntaxKind.ThisKeyword) return this.closedReceivers.closed;
++    // (what is no instance can stand behind the class's type: a sibling's instance, or anything where the type is open)
++    return !this.untyped && (this.typeProofs !== undefined || (this.parentIdOf(m.classId) === undefined && !this.classExtractor.openType(m.classId))) &&
+       ["", "()", " ="].some((how) => this.recvStable(recv, `.${name}${how}`));
+   }
+   /** The private name's element must be `recv`'s own: a field's slot, a static member, the class's brand. */
+diff --git a/runtime/ts_rt.c b/runtime/ts_rt.c
+index 839245a..b8847d3 100644
+--- a/runtime/ts_rt.c
++++ b/runtime/ts_rt.c
+@@ -11563,6 +11563,32 @@ __attribute__((cold, noinline)) tsv ts_vtable_fallback_call(tsv* a, int argc, ui
+   return ts_call_method_inline(mv, a, argc);
+ }
+ 
++static uint32_t field_of_name(const char* name){ return ts_intern_field(name, (uint32_t)strlen(name)); }
++__attribute__((noinline)) tsv ts_outside_call(tsv* a, int argc, uint32_t field_key, uint32_t method_key, const char* name){
++  if (!ts_is_obj(a[0])) ts_method_of_no_object(a[0], name, 0);
++  return ts_vtable_fallback_call(a, argc, field_key, method_key, field_of_name(name));
++}
++__attribute__((noinline)) tsv ts_outside_get(tsv recv, const char* name){
++  if (!ts_is_obj(recv)) ts_method_of_no_object(recv, name, 0);
++  return ts_get(recv, field_of_name(name));
++}
++__attribute__((noinline)) tsv ts_outside_set(tsv recv, const char* name, tsv v){
++  if (!ts_is_obj(recv)) ts_method_of_no_object(recv, name, 1);
++  ts_set(recv, field_of_name(name), v);
++  return TS_UNDEFINED;
++}
++static void fact_store_check(int level, tsv v, ts_key key);
++__attribute__((noinline)) tsv ts_outside_result(tsv v, int level, const char* name){
++  if (level < 64){ fact_store_check(level, v, field_of_name(name)); return v; }
++  double d = ts_is_num(v) ? ts_to_num(v) : 0;
++  if (!ts_is_num(v) || (level == 65 && !(d >= -9007199254740992.0 && d <= 9007199254740992.0 && (double)(long long)d == d))){
++    char msg[256];
++    snprintf(msg, sizeof msg, "'%s' of another class than the type's gives a value that is no %s", name, level == 65 ? "integer" : "number");
++    ts_throw_type_error_msg(msg);
++  }
++  return v;
++}
++
+ /* ---------------- standard library: String methods ---------------- */
+ 
+ static uint32_t ts_str_next_code_point(ts_strview x, uint32_t* index){
+diff --git a/runtime/ts_rt.h b/runtime/ts_rt.h
+index 183fb09..caf3856 100644
+--- a/runtime/ts_rt.h
++++ b/runtime/ts_rt.h
+@@ -3598,16 +3598,19 @@ tsv  ts_add(tsv a, tsv b);            /* JS '+' (number add or string concat) */
+ /* `a + b` where the number is what the program goes on with (`total += o.x + o.y`): two numbers are added in line,
+    without the box between the sum and its use. *sum is the value itself, for a use of it after this one. */
+ TS_RT_ALWAYS_INLINE double ts_add_number(tsv a, tsv b, tsv* sum){
+-  if (TS_RT_LIKELY(ts_is_num(a) && ts_is_num(b))){
+-    double d = ts_to_num(a) + ts_to_num(b);
+-    *sum = ts_num(d);
++  double d = ts_to_num(a) + ts_to_num(b);
++  if (TS_RT_LIKELY(d == d)){
++    *sum = ts_num_nonnan(d);
+     return d;
+   }
+   *sum = ts_add(a, b);
+   return ts_to_num(*sum);
+ }
++/* The word of what is no number reads as a NaN (TS_NUM_XOR), and a NaN goes through the addition: one test of the sum says
++   that both are numbers. */
+ TS_RT_ALWAYS_INLINE tsv ts_add_any(tsv a, tsv b){
+-  return TS_RT_LIKELY(ts_is_num(a) && ts_is_num(b)) ? ts_num(ts_to_num(a) + ts_to_num(b)) : ts_add(a, b);
++  double d = ts_to_num(a) + ts_to_num(b);
++  return TS_RT_LIKELY(d == d) ? ts_num_nonnan(d) : ts_add(a, b);
+ }
+ tsv ts_str_add_i64(tsv a, int64_t b);
+ tsv ts_i64_add_str(int64_t a, tsv b);
+@@ -3757,6 +3760,13 @@ static inline void ts_check_method_recv(tsv recv, uint32_t name_field){
+ /* Cold fallback for a guarded vtable call when the receiver is outside the class interval,
+    has own extension properties shadowing the method, or a prototype was relinked. */
+ tsv ts_vtable_fallback_call(tsv* a, int argc, uint32_t field_key, uint32_t method_key, uint32_t name_field);
++/* A member that the receiver's class resolved, of a receiver that is no instance of the class: found by name, as V8 finds
++   it. `ts_outside_result`: what the class's own member is known to give (a fact level of ts_class_field, or a number (64),
++   an integer (65)) is asked for of this one. */
++__attribute__((cold)) tsv ts_outside_call(tsv* a, int argc, uint32_t field_key, uint32_t method_key, const char* name);
++__attribute__((cold)) tsv ts_outside_get(tsv recv, const char* name);
++__attribute__((cold)) tsv ts_outside_set(tsv recv, const char* name, tsv v);
++__attribute__((cold)) tsv ts_outside_result(tsv v, int level, const char* name);
+ TS_RT_NORETURN void ts_throw_not_a_function(const char* name); /* throws TypeError: <name>/value is not a function */
+ /* diagnostic per-site allocation counters (TSAOT_SITE_STATS=1 builds only) */
+ void ts_site_note(uint32_t site, uint32_t func);
+diff --git a/tests/call_graph_p2_tests.rs b/tests/call_graph_p2_tests.rs
+index 03c3f1f..2bba013 100644
+--- a/tests/call_graph_p2_tests.rs
++++ b/tests/call_graph_p2_tests.rs
+@@ -8,10 +8,10 @@ use call_graph::{build_call_graph, CallGraph};
+ // plus optionally an Unknown call.
+ fn fn_calling(id: u32, directs: &[u32], unknown: bool) -> Function {
+     let mut body: Vec<Inst> = directs.iter().map(|&g| Inst::Call {
+-        dst: None, callee: CalleeRef::Direct { func: FunctionId(g) }, recv: None, args: vec![], resolved_sig: None,
++        dst: None, callee: CalleeRef::Direct { func: FunctionId(g) }, recv: None, args: vec![], receiver: None,
+     }).collect();
+     if unknown {
+-        body.push(Inst::Call { dst: None, callee: CalleeRef::Unknown, recv: None, args: vec![], resolved_sig: None });
++        body.push(Inst::Call { dst: None, callee: CalleeRef::Unknown, recv: None, args: vec![], receiver: None });
+     }
+     Function { id: FunctionId(id), name: None, params: vec![], ret: TypeId(0), locals: vec![], body, is_exported: false, param_classes: Default::default(), rest_param: None, is_async: false, is_generator: false, capture_count: 0, takes_this: false, arity: 0, has_prototype: false, debug_name: None, src: None }
+ }
+diff --git a/tests/devirt_tests.rs b/tests/devirt_tests.rs
+index bfde528..ebda31c 100644
+--- a/tests/devirt_tests.rs
++++ b/tests/devirt_tests.rs
+@@ -52,7 +52,7 @@ fn main(){
+   let g = func(0, vec![], 3, false, vec![
+       AllocObject {dst:LocalId(0),type_id:TypeId(0),site:SiteId(800), class_id: None, proto: None },  // receiver
+       Call{dst:Some(LocalId(1)), recv:Some(LocalId(0)),
+-           callee:CalleeRef::Method{recv_class:ClassId(0),method:Name(AREA),recv_stable:true,method_field:None}, args:vec![], resolved_sig:None},
++           callee:CalleeRef::Method{recv_class:ClassId(0),method:Name(AREA),recv_stable:true,method_field:None}, args:vec![], receiver:None},
+       StoreGlobal{gref:GlobalId(0),src:LocalId(1)},  // leak the returned object
+   ]);
+   let mut prog = Program{version:1,strict_type_optimizations: Default::default(), closed_receivers: Default::default(), loose_contents: 0, freeze_args: None,types:vec![],fields:vec![],signatures:vec![],globals:vec![],
+diff --git a/tests/escape_analysis_p1_tests.rs b/tests/escape_analysis_p1_tests.rs
+index de670c1..648dc3c 100644
+--- a/tests/escape_analysis_p1_tests.rs
++++ b/tests/escape_analysis_p1_tests.rs
+@@ -71,7 +71,7 @@ fn main() {
+     // S4: passed as arg to unknown call -> GlobalEscape (conservative P1).
+     let f = func(0, vec![], 1, vec![
+         AllocObject { dst: LocalId(0), type_id: TypeId(0), site: SiteId(0), class_id: None, proto: None },
+-        Call { dst: None, callee: CalleeRef::Unknown, recv: None, args: vec![LocalId(0)], resolved_sig: None },
++        Call { dst: None, callee: CalleeRef::Unknown, recv: None, args: vec![LocalId(0)], receiver: None },
+     ]);
+     let r = analyze(&prog(vec![f]));
+     check("S4 unknown-call-arg", state_of(&r,0), GlobalEscape);
+diff --git a/tests/interproc_p3_tests.rs b/tests/interproc_p3_tests.rs
+index 7b12332..e2514c4 100644
+--- a/tests/interproc_p3_tests.rs
++++ b/tests/interproc_p3_tests.rs
+@@ -23,7 +23,7 @@ fn ck(name: &str, got: EscapeState, want: EscapeState) {
+ }
+ fn dcall(dst: Option<u32>, f: u32, args: Vec<u32>) -> Inst {
+     Inst::Call { dst: dst.map(LocalId), callee: CalleeRef::Direct{func: FunctionId(f)}, recv: None,
+-        args: args.into_iter().map(LocalId).collect(), resolved_sig: None }
++        args: args.into_iter().map(LocalId).collect(), receiver: None }
+ }
+ 
+ fn main() {
+@@ -105,7 +105,7 @@ fn main() {
+     // unknown call still conservative.
+     let g = func(0, vec![], 1, false, vec![
+         AllocObject {dst:LocalId(0), type_id:TypeId(0), site:SiteId(100), class_id: None, proto: None },
+-        Call{dst:None, callee:CalleeRef::Unknown, recv:None, args:vec![LocalId(0)], resolved_sig:None},
++        Call{dst:None, callee:CalleeRef::Unknown, recv:None, args:vec![LocalId(0)], receiver:None},
+     ]);
+     let r = analyze_program(&prog(vec![g]));
+     ck("unknown-arg", st(&r,100), GlobalEscape);
+@@ -139,7 +139,7 @@ fn main() {
+             body:vec![
+                 AllocObject {dst:LocalId(1), type_id:TypeId(0), site:SiteId(200), class_id:None, proto:None},
+                 Call {dst:None, callee:CalleeRef::Direct{func:FunctionId(0)},
+-                    recv:Some(LocalId(1)), args:vec![LocalId(0)], resolved_sig:None},
++                    recv:Some(LocalId(1)), args:vec![LocalId(0)], receiver:None},
+                 Copy {dst:LocalId(0), src:LocalId(1)},
+             ],
+         },
