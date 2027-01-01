@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
-index 56993de..ddb0435 100644
+index 56993de..77efbbb 100644
 --- a/analyzer/src/emit_c.rs
 +++ b/analyzer/src/emit_c.rs
 @@ -2626,7 +2626,7 @@ struct Ctx<'a> {
@@ -37,7 +37,287 @@ index 56993de..ddb0435 100644
                  &checked
              }
              _ => e,
-@@ -27548,6 +27551,7 @@ fn emit_i64_function(
+@@ -3104,6 +3107,8 @@ impl<'a> Ctx<'a> {
+             format!("ts_truthy_str({})", self.vname(id))
+         } else if typed_truthy_enabled() && self.typed_locals.decl_bool.contains(&id) {
+             format!("ts_truthy_bool({})", self.vname(id))
++        } else if typed_truthy_enabled() && self.typed_locals.sure_bool.contains(&id) {
++            format!("(int)({} & 1u)", self.vname(id))
+         } else {
+             format!("ts_truthy_fast({})", self.vname(id))
+         }
+@@ -3323,10 +3328,138 @@ struct TypedKeyLocals {
+     decl_ref: BTreeSet<u32>,
+     decl_str: BTreeSet<u32>,
+     decl_bool: BTreeSet<u32>,
++    /// Of the locals typed boolean those that are one (`sure_booleans`).
++    sure_bool: BTreeSet<u32>,
+ }
+ 
++/// Where a local's value comes from, for `sure_booleans`.
++enum BoolDef {
++    Made,
++    Copied(u32),
++    Returned(Vec<u32>),
++    Global(u32),
++    Other,
++}
++fn bool_def(inst: &Inst) -> BoolDef {
++    match inst {
++        Inst::BinOp { op, .. } if matches!(op.as_str(), "<" | "<=" | ">" | ">=" | "==" | "!=" | "===" | "!==" | "in" | "instanceof") => BoolDef::Made,
++        Inst::UnOp { op, .. } if matches!(op.as_str(), "!" | "isundef") => BoolDef::Made,
++        Inst::Const { value: ConstVal::Bool { .. } | ConstVal::Undef | ConstVal::Null, .. } => BoolDef::Made,
++        Inst::CallBuiltin { builtin, .. } if is_raw_bool_builtin(builtin) => BoolDef::Made,
++        Inst::CallBuiltinStatic { builtin, .. } if is_raw_bool_static_builtin(builtin) => BoolDef::Made,
++        Inst::Copy { src, .. } => BoolDef::Copied(src.0),
++        Inst::Call { callee: CalleeRef::Direct { func }, .. } => BoolDef::Returned(vec![func.0]),
++        Inst::Call { callee: CalleeRef::Set { funcs }, .. } => BoolDef::Returned(funcs.iter().map(|f| f.0).collect()),
++        Inst::LoadGlobal { gref, .. } => BoolDef::Global(gref.0),
++        _ => BoolDef::Other,
++    }
++}
++/// The locals that hold true, false, undefined or null whatever the types say: each definition is a comparison, a constant, a copy of
++/// such a local, a global that only such values are stored in, or the result of functions that return only such values. The greatest
++/// fixed point: all are assumed, and what a definition refutes is taken out until nothing is. Their truth is one bit.
++fn sure_booleans(program: &Program) -> BTreeMap<u32, BTreeSet<u32>> {
++    struct Body {
++        func: u32,
++        defs: BTreeMap<u32, Vec<BoolDef>>,
++        returned: Vec<u32>,
++        returns: bool,
++        stored: Vec<(u32, u32)>,
++    }
++    let bodies: Vec<Body> = program
++        .functions
++        .iter()
++        .map(|f| {
++            let mut flat: Vec<&Inst> = Vec::new();
++            flatten_inst(&f.body, &mut flat);
++            let mut body = Body { func: f.id.0, defs: BTreeMap::new(), returned: Vec::new(), returns: !f.is_async && !f.is_generator, stored: Vec::new() };
++            for id in f.params.iter().map(|p| p.0).chain(collect_catch_vars(&f.body)) {
++                body.defs.entry(id).or_default().push(BoolDef::Other);
++            }
++            for inst in flat {
++                match inst {
++                    Inst::Return { src: Some(v) } => body.returned.push(v.0),
++                    Inst::StoreGlobal { gref, src } => body.stored.push((gref.0, src.0)),
++                    _ => {}
++                }
++                if let Some(d) = inst_def(inst) {
++                    body.defs.entry(d).or_default().push(bool_def(inst));
++                }
++            }
++            body
++        })
++        .collect();
++    let mut returns: BTreeSet<u32> = bodies.iter().filter(|b| b.returns).map(|b| b.func).collect();
++    let mut globals: BTreeSet<u32> = bodies.iter().flat_map(|b| b.stored.iter().map(|s| s.0)).collect();
++    loop {
++        let mut sure: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
++        for b in &bodies {
++            let mut kept: BTreeSet<u32> = b.defs.keys().copied().collect();
++            loop {
++                let holds = |d: &BoolDef, kept: &BTreeSet<u32>| match d {
++                    BoolDef::Made => true,
++                    BoolDef::Copied(src) => kept.contains(src),
++                    BoolDef::Returned(of) => of.iter().all(|f| returns.contains(f)),
++                    BoolDef::Global(g) => globals.contains(g),
++                    BoolDef::Other => false,
++                };
++                let next: BTreeSet<u32> = kept.iter().copied().filter(|d| b.defs[d].iter().all(|def| holds(def, &kept))).collect();
++                if next.len() == kept.len() {
++                    break;
++                }
++                kept = next;
++            }
++            sure.insert(b.func, kept);
++        }
++        let refuted: Vec<u32> = bodies.iter().filter(|b| returns.contains(&b.func) && !b.returned.iter().all(|r| sure[&b.func].contains(r))).map(|b| b.func).collect();
++        let other: Vec<u32> = bodies.iter().flat_map(|b| b.stored.iter().filter(|(g, src)| globals.contains(g) && !sure[&b.func].contains(src)).map(|s| s.0)).collect();
++        if refuted.is_empty() && other.is_empty() {
++            return sure;
++        }
++        refuted.iter().for_each(|f| { returns.remove(f); });
++        other.iter().for_each(|g| { globals.remove(g); });
++    }
++}
++/// TSAOT_SURE_BOOLEANS_LOG=1: where the booleans come from that a condition has to test.
++fn log_unsure_booleans(program: &Program, out: &BTreeMap<u32, TypedKeyLocals>) {
++    let names: BTreeMap<u32, &str> = program.fields.iter().filter_map(|f| Some((f.id.0, f.name.as_deref()?))).collect();
++    let functions: BTreeMap<u32, &str> = program.functions.iter().filter_map(|f| Some((f.id.0, f.debug_name.as_deref().or(f.name.as_deref())?))).collect();
++    for f in &program.functions {
++        let Some(sets) = out.get(&f.id.0) else { continue };
++        let mut flat: Vec<&Inst> = Vec::new();
++        flatten_inst(&f.body, &mut flat);
++        let asked: Vec<u32> = flat
++            .iter()
++            .filter_map(|inst| match inst {
++                Inst::If { cond, .. } | Inst::Loop { cond, .. } => Some(cond.0),
++                Inst::UnOp { op, operand, .. } if op == "!" => Some(operand.0),
++                _ => None,
++            })
++            .filter(|id| sets.decl_bool.contains(id))
++            .collect();
++        for id in asked {
++            let mut of: Vec<String> = flat
++                .iter()
++                .filter(|inst| inst_def(inst) == Some(id))
++                .map(|inst| match inst {
++                    Inst::LoadField { field, cls, .. } => format!("field {} {}", names.get(&field.0).unwrap_or(&"?"), if *cls == 0 { "?" } else { "class" }),
++                    Inst::Call { callee: CalleeRef::Direct { func }, .. } => format!("call {}", functions.get(&func.0).unwrap_or(&"?")),
++                    Inst::Call { callee, .. } => format!("call {}", format!("{callee:?}").split([' ', '{']).next().unwrap_or("")),
++                    Inst::CallBuiltin { builtin, .. } | Inst::CallBuiltinStatic { builtin, .. } => format!("builtin {builtin}"),
++                    _ => format!("{inst:?}").split([' ', '{']).next().unwrap_or("").to_string(),
++                })
++                .collect();
++            if f.params.iter().any(|p| p.0 == id) {
++                of.push("parameter".to_string());
++            }
++            of.sort();
++            of.dedup();
++            eprintln!("[bool-test] {}", of.join(", "));
++        }
++    }
++}
+ fn typed_key_locals(program: &Program) -> BTreeMap<u32, TypedKeyLocals> {
+     let mut out = BTreeMap::new();
++    let sure = if program.version >= 2 && program.strict_type_optimizations.enabled { sure_booleans(program) } else { BTreeMap::new() };
+     for f in &program.functions {
+         let mut sets = TypedKeyLocals::default();
+         for l in &f.locals {
+@@ -3339,15 +3472,19 @@ fn typed_key_locals(program: &Program) -> BTreeMap<u32, TypedKeyLocals> {
+                 match l.ty_kind.as_deref() {
+                     Some("reference") => { sets.decl_ref.insert(l.id.0); }
+                     Some("string") => { sets.decl_str.insert(l.id.0); }
++                    Some("boolean") if sure.get(&f.id.0).is_some_and(|s| s.contains(&l.id.0)) => { sets.sure_bool.insert(l.id.0); }
+                     Some("boolean") => { sets.decl_bool.insert(l.id.0); }
+                     _ => {}
+                 }
+             }
+         }
+-        if !sets.str_keys.is_empty() || !sets.ref_keys.is_empty() || !sets.decl_bool.is_empty() {
++        if !sets.str_keys.is_empty() || !sets.ref_keys.is_empty() || !sets.decl_bool.is_empty() || !sets.sure_bool.is_empty() {
+             out.insert(f.id.0, sets);
+         }
+     }
++    if std::env::var("TSAOT_SURE_BOOLEANS_LOG").is_ok() {
++        log_unsure_booleans(program, &out);
++    }
+     out
+ }
+ 
+@@ -4839,7 +4976,7 @@ fn inst_never_freezes(inst: &Inst, env: &NfEnv<'_>) -> bool {
+                     && env.all_coercions_nf
+                     && env.all_getters_nf;
+             }
+-            if b == "forof.arraySource" {
++            if is_array_source(b) {
+                 return closed_receivers()
+                     && env.no_numeric_accessors
+                     && (args.first().is_some_and(|a| env.known_arrays.contains(&a.0)) || env.all_sync_iterators_nf);
+@@ -6085,7 +6222,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
+                 _ => false,
+             },
+             Inst::CallBuiltinStatic { builtin, .. } => {
+-                builtin == "forof.arraySource"
++                is_array_source(builtin)
+                     || ta_ctor_elem(builtin).is_some()
+                     || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
+                     || builtin.starts_with("error.new:")
+@@ -6657,7 +6794,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
+                     }
+                 }
+                 Inst::CallBuiltinStatic { dst: Some(d), builtin, args } => {
+-                    let is_obj = builtin == "forof.arraySource"
++                    let is_obj = is_array_source(builtin)
+                         || ta_ctor_elem(builtin).is_some()
+                         || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
+                         || builtin.starts_with("error.new:")
+@@ -12004,7 +12141,7 @@ fn array_locals(
+         let Some(d) = inst_def_local(inst) else { continue };
+         let def = match inst {
+             Inst::AllocArray { .. } | Inst::ArraySlice { .. } => Def::Level(ARR_ALWAYS),
+-            Inst::CallBuiltinStatic { builtin, .. } if builtin == "forof.arraySource" => Def::Level(ARR_ALWAYS),
++            Inst::CallBuiltinStatic { builtin, .. } if is_array_source(builtin) => Def::Level(ARR_ALWAYS),
+             Inst::Const { value: ConstVal::Undef | ConstVal::Null, .. } => Def::Level(ARR_MAYBE),
+             Inst::Copy { src, .. } => Def::Copy(src.0),
+             Inst::LoadField { obj, field, cls, .. } => Def::Level(
+@@ -13004,6 +13141,11 @@ fn infer_typed_array_facts(
+     }
+     facts
+ }
++/// The array that a typed `for..of` walks (`forof.arraySource`), or that an array pattern of so many elements reads by index
++/// (`forof.arraySource:N`, -1 with a rest element): its operand, or what the operand's iteration protocol yields.
++pub(crate) fn is_array_source(builtin: &str) -> bool {
++    builtin.starts_with("forof.arraySource")
++}
+ /// TSAOT_KNOWN_ARRAYS=0 keeps the receiver test of every array read, store and push.
+ fn known_arrays_enabled() -> bool {
+     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+@@ -13061,7 +13203,7 @@ fn known_array_locals(f: &Function) -> BTreeSet<u32> {
+     }
+     for inst in &flat {
+         match inst {
+-            Inst::CallBuiltinStatic { dst: Some(d), builtin, .. } if builtin == "forof.arraySource" && once(d.0) => {
++            Inst::CallBuiltinStatic { dst: Some(d), builtin, .. } if is_array_source(builtin) && once(d.0) => {
+                 known.insert(d.0);
+             }
+             Inst::AllocArray { dst, .. } if known_array_literals_enabled() && once(dst.0) => {
+@@ -14717,7 +14859,7 @@ fn compute_const_string_sets(
+                 str_top.insert(dst.0);
+             }
+             Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
+-                if (builtin == "forof.arraySource" || builtin == "object.keys") && args.len() == 1 =>
++                if (is_array_source(builtin) || builtin == "object.keys") && args.len() == 1 =>
+             {
+                 arr_defs.insert(dst.0);
+                 obj_bad.insert(dst.0);
+@@ -14756,7 +14898,7 @@ fn compute_const_string_sets(
+             Inst::ArrayLen { dst, arr } => [Some(dst.0), Some(arr.0), None],
+             Inst::Copy { dst, src } => [Some(dst.0), Some(src.0), None],
+             Inst::CallBuiltinStatic { dst, builtin, args }
+-                if builtin == "forof.arraySource" && args.len() == 1 =>
++                if is_array_source(builtin) && args.len() == 1 =>
+             {
+                 [dst.map(|d| d.0), Some(args[0].0), None]
+             }
+@@ -14817,7 +14959,7 @@ fn compute_const_string_sets(
+                     if obj_bad.contains(&src.0) { obj_bad.insert(dst.0); }
+                 }
+                 Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
+-                    if builtin == "forof.arraySource" && args.len() == 1 =>
++                    if is_array_source(builtin) && args.len() == 1 =>
+                 {
+                     if arr_bad.contains(&dst.0) { arr_bad.insert(args[0].0); }
+                     if arr_bad.contains(&args[0].0) { arr_bad.insert(dst.0); }
+@@ -15014,7 +15156,7 @@ fn compute_const_string_sets(
+                     }
+                 }
+                 Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
+-                    if builtin == "forof.arraySource" && args.len() == 1 =>
++                    if is_array_source(builtin) && args.len() == 1 =>
+                 {
+                     let src = args[0].0;
+                     if !arr_bad.contains(&dst.0) && !arr_bad.contains(&src) {
+@@ -15150,7 +15292,7 @@ fn compute_const_string_sets(
+                     }
+                 }
+                 Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
+-                    if builtin == "forof.arraySource" && args.len() == 1 =>
++                    if is_array_source(builtin) && args.len() == 1 =>
+                 {
+                     if arr_bad.contains(&args[0].0) && arr_bad.insert(dst.0) {
+                         bad_changed = true;
+@@ -20027,7 +20169,7 @@ fn infer_param_objects_and_frozen(
+                                 }
+                             }
+                             Inst::CallBuiltinStatic { dst: Some(d), builtin, .. } => {
+-                                let is_obj = builtin == "forof.arraySource"
++                                let is_obj = is_array_source(builtin)
+                                     || ta_ctor_elem(builtin).is_some()
+                                     || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
+                                     || builtin.starts_with("error.new:")
+@@ -27548,6 +27690,7 @@ fn emit_i64_function(
          i64_mode: true,
          ret_kind: RetKind::Boxed,
          stack_cells: true,
@@ -45,7 +325,7 @@ index 56993de..ddb0435 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -27834,6 +27838,7 @@ fn emit_f64_function(
+@@ -27834,6 +27977,7 @@ fn emit_f64_function(
          i64_mode: false,
          ret_kind: RetKind::Boxed,
          stack_cells: true,
@@ -53,7 +333,7 @@ index 56993de..ddb0435 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28061,6 +28066,7 @@ fn emit_function(
+@@ -28061,6 +28205,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -61,7 +341,7 @@ index 56993de..ddb0435 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28175,6 +28181,7 @@ fn emit_function(
+@@ -28175,6 +28320,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -69,7 +349,7 @@ index 56993de..ddb0435 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28289,6 +28296,7 @@ fn emit_function(
+@@ -28289,6 +28435,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -77,7 +357,7 @@ index 56993de..ddb0435 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28700,6 +28708,7 @@ fn emit_function(
+@@ -28700,6 +28847,7 @@ fn emit_function(
          i64_mode: false,
          ret_kind: ret_kind,
          stack_cells: true,
@@ -85,7 +365,7 @@ index 56993de..ddb0435 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -42337,15 +42346,15 @@ fn emit_load_field_cached(s: &mut String, ctx: &Ctx, dst: &LocalId, obj: &LocalI
+@@ -42337,15 +42485,15 @@ fn emit_load_field_cached(s: &mut String, ctx: &Ctx, dst: &LocalId, obj: &LocalI
          {
              let fast_body = |val_expr: &str, slow_val: &str| -> String {
                  if ctx.int_local.contains(&dst.0) {
@@ -105,7 +385,7 @@ index 56993de..ddb0435 100644
                  }
              };
              if let Some(top) = hoisted_len {
-@@ -42534,18 +42543,27 @@ const OUTSIDE_NUMBER: u32 = 64;
+@@ -42534,18 +42682,27 @@ const OUTSIDE_NUMBER: u32 = 64;
  const OUTSIDE_INTEGER: u32 = 65;
  
  /// The local typed number that an instruction gives what an object or an array holds, and the property's name (`u32::MAX`: an
@@ -138,7 +418,7 @@ index 56993de..ddb0435 100644
          _ => None,
      }
  }
-@@ -42559,7 +42577,7 @@ fn emit_inst_with_field_guard(s: &mut String, inst: &Inst, ctx: &Ctx, field_guar
+@@ -42559,7 +42716,7 @@ fn emit_inst_with_field_guard(s: &mut String, inst: &Inst, ctx: &Ctx, field_guar
          emit_with_loop_pics(ctx, || emit_inst_dispatch(s, inst, ctx, field_guard_proven));
      } else if let Some(load) = stray_number(inst, ctx) {
          if let Inst::Copy { src, .. } = inst {
@@ -147,7 +427,25 @@ index 56993de..ddb0435 100644
          }
          ctx.stray_load.set(Some(load));
          emit_inst_dispatch(s, inst, ctx, field_guard_proven);
-@@ -44169,6 +44187,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -43479,9 +43636,15 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+                 return;
+             }
+             // the array a typed for..of walks: itself, or what a foreign receiver's protocol yields
+-            if builtin == "forof.arraySource" {
++            if is_array_source(builtin) {
+                 if let Some(d) = dst {
+-                    s.push_str(&ctx.set_val(d.0, &format!("ts_forof_array_source({})", ctx.val(args[0].0))));
++                    let of = ctx.val(args[0].0);
++                    let source = match builtin.split_once(':') {
++                        Some(_) if ctx.known_arrays.contains(&args[0].0) => of,
++                        Some((_, count)) => format!("ts_pattern_array({of}, {count})"),
++                        None => format!("ts_forof_array_source({of})"),
++                    };
++                    s.push_str(&ctx.set_val(d.0, &source));
+                 }
+                 return;
+             }
+@@ -44169,6 +44332,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                  "cast.number" => (format!("ts_cast_number({})", v(0)), false),
                  _ if builtin.starts_with("cast.anyNumber:") => (format!("ts_any_number({}, {})", v(0), c_string_lit(&builtin["cast.anyNumber:".len()..])), false),
                  "arguments.object" => (format!("ts_arguments_object({})", v(0)), false),
@@ -156,7 +454,7 @@ index 56993de..ddb0435 100644
                  _ if builtin.starts_with("cast.foreignNumber:") => (format!("ts_cast_foreign_number({}, {})", v(0), c_string_lit(&builtin["cast.foreignNumber:".len()..])), false),
                  _ if builtin.starts_with("method.receiver:") => (format!("ts_method_receiver({}, {})", v(0), c_string_lit(&builtin["method.receiver:".len()..])), false),
 diff --git a/exporter/exporter.ts b/exporter/exporter.ts
-index efc4d9c..04ed44f 100644
+index efc4d9c..649e170 100644
 --- a/exporter/exporter.ts
 +++ b/exporter/exporter.ts
 @@ -7244,6 +7244,14 @@ class Exporter {
@@ -226,11 +524,62 @@ index efc4d9c..04ed44f 100644
                const args = this.lowerSequenced(ctx, node.arguments);
                const dst = this.newLocal(ctx, "reference");
                ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: "date.toLocaleTimeString", args: [ms, ...args] });
+@@ -9791,7 +9788,7 @@ class Exporter {
+           return drv.srcLocal;
+         }
+         const array = this.lowerExpr(ctx, node.right);
+-        this.lowerAssignArrayByIndex(ctx, lhs, array);
++        this.lowerAssignArrayByIndex(ctx, lhs, this.patternArray(ctx, array, lhs.elements.some(ts.isSpreadElement) ? undefined : lhs.elements.length, node.right));
+         return array;
+       }
+       const rhs = this.lowerExpr(ctx, node.right);
+@@ -15330,7 +15327,15 @@ class Exporter {
+     }
+   }
+ 
+-  lowerBindingPattern(ctx: FnCtx, pat: ts.BindingName, src: number): void {
++  /** An array pattern reads a value typed an array or a tuple by index: the value itself where it is an array, else the first
++   *  `count` elements that its iteration protocol yields (a Set behind a cast), or the TypeError. `from`: the expression. */
++  private patternArray(ctx: FnCtx, src: number, count: number | undefined, from?: ts.Expression): number {
++    if (from !== undefined && ts.isArrayLiteralExpression(this.unwrapAssignTarget(from))) return src;
++    const dst = this.newLocal(ctx, "reference", "forofArr");
++    ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: `forof.arraySource:${count ?? -1}`, args: [src] });
++    return dst;
++  }
++  lowerBindingPattern(ctx: FnCtx, pat: ts.BindingName, src: number, from?: ts.Expression): void {
+     if (ts.isIdentifier(pat)) {
+       const sym = this.symbolOf(pat);
+       if (this.isScriptGlobalVarSymbol(sym, pat.text)) {
+@@ -15347,6 +15352,7 @@ class Exporter {
+     if (ts.isArrayBindingPattern(pat)) {
+       const drv = this.dynamicPatternDriver(ctx, pat, src);
+       if (drv !== undefined) { this.lowerArrayPatternByProtocol(ctx, drv, this.bindingPatternElements(ctx, pat)); return; }
++      src = this.patternArray(ctx, src, this.bindingPatternCount(pat), from);
+       pat.elements.forEach((el, i) => {
+         if (ts.isOmittedExpression(el)) return; // hole: const [, b] = ...
+         if (el.dotDotDotToken) {
+@@ -18467,7 +18473,7 @@ class Exporter {
+             }
+           }
+           const src = this.lowerExpr(ctx, d.initializer);
+-          this.lowerBindingPattern(ctx, d.name, src);
++          this.lowerBindingPattern(ctx, d.name, src, d.initializer);
+         } else {
+           this.unsupported(d, `variable binding form ${ts.SyntaxKind[(d.name as ts.Node).kind]}`);
+         }
 diff --git a/runtime/ts_rt.c b/runtime/ts_rt.c
-index 7d49a21..3b191b8 100644
+index 7d49a21..2df0f1c 100644
 --- a/runtime/ts_rt.c
 +++ b/runtime/ts_rt.c
-@@ -3686,6 +3686,7 @@ static tsv ts_key_to_value(ts_key k);
+@@ -3680,12 +3680,15 @@ static struct ts_class_reg* class_reg_for_proto(tsv proto);
+    (entries only name old prototypes, whose handles a minor cannot recycle). */
+ static void prop_add_epoch_bump(void);
+ static tsv ts_key_to_value(ts_key k);
++static const char* message_key(ts_key key, char out[88]);
++TS_RT_NORETURN static tsv ts_throw_cannot_read_key(tsv obj, ts_key key);
+ /* User-symbol property keys store a compact sym_id. The side table is defined
+    with the Symbol runtime below; property creation and GC scanning use it to
+    recover the heap Symbol that the numeric key strongly denotes. */
  static tsv sym_value_by_id(uint32_t sym_id);
  static tsv ts_proxy_get_v(tsv pv, tsv keyv, tsv receiver);
  static int ts_proxy_set_v(tsv pv, tsv keyv, tsv val, tsv receiver);
@@ -238,7 +587,105 @@ index 7d49a21..3b191b8 100644
  static int key_is_private(ts_key key);
  static tsv proxy_priv_bag(tsv obj, int create);
  static tsv proxy_priv_get(tsv obj, ts_key key);
-@@ -6836,7 +6837,7 @@ static __attribute__((noinline)) int array_store_inherited(tsv arr, uint32_t i,
+@@ -6555,10 +6558,10 @@ tsv ts_get_method_value(tsv recv, uint32_t field_key, uint32_t method_key){
+   return ts_get(recv, method_key);
+ }
+ TS_RT_NORETURN static void ts_throw_getter_only_write(tsv obj, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[256];
+   snprintf(buf, sizeof(buf), ts_is_indexed_array_fast(obj) ? "Cannot set property %s of [object Array] which has only a getter" : "Cannot set property %s of #<Object> which has only a getter",
+-           nm ? nm : "?");
++           nm);
+   ts_throw_type_error_msg(buf);
+ }
+ static void invoke_setter(ts_accessor* ac, tsv obj, ts_key key, tsv val){
+@@ -6575,11 +6578,11 @@ static void invoke_setter(ts_accessor* ac, tsv obj, ts_key key, tsv val){
+    messages match V8 so a try/catch sees identical e.message. */
+ static const char* ts_obj_ctor_name_for_message(tsv obj);
+ TS_RT_NORETURN static void ts_throw_readonly_write(tsv obj, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[320];
+-  if (ts_is_indexed_array_fast(obj)) snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '[object Array]'", nm ? nm : "?");
+-  else if (TS_RT_UNLIKELY(g_has_wrappers) && ts_is_str(wrapper_value(obj))) snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '[object String]'", nm ? nm : "?");
+-  else snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '#<%s>'", nm ? nm : "?",
++  if (ts_is_indexed_array_fast(obj)) snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '[object Array]'", nm);
++  else if (TS_RT_UNLIKELY(g_has_wrappers) && ts_is_str(wrapper_value(obj))) snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '[object String]'", nm);
++  else snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '#<%s>'", nm,
+            TS_TOP16(obj) == TS_SEL_OBJECT ? ts_obj_ctor_name_for_message(obj) : "Object");
+   ts_throw_type_error_msg(buf);
+ }
+@@ -6600,15 +6603,15 @@ static const char* ts_obj_ctor_name_for_message(tsv obj){
+   return nm && *nm ? nm : "Object";
+ }
+ void ts_throw_frozen_field(tsv obj, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[320];
+-  snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '#<%s>'", nm ? nm : "?", ts_obj_ctor_name_for_message(obj));
++  snprintf(buf, sizeof(buf), "Cannot assign to read only property '%s' of object '#<%s>'", nm, ts_obj_ctor_name_for_message(obj));
+   ts_throw_type_error_msg(buf);
+ }
+ TS_RT_NORETURN static void ts_throw_not_extensible(ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[256];
+-  snprintf(buf, sizeof(buf), "Cannot add property %s, object is not extensible", nm ? nm : "?");
++  snprintf(buf, sizeof(buf), "Cannot add property %s, object is not extensible", nm);
+   ts_throw_type_error_msg(buf);
+ }
+ /* Strict-mode receiver guard (TS/ESM is always strict): a property write on
+@@ -6650,22 +6653,22 @@ static int primitive_set_through_chain(tsv prim, ts_key key, tsv val){
+   return 0;
+ }
+ static void ts_throw_bad_write_receiver(tsv obj, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[256];
+   if (ts_is_undef(obj) || ts_is_null(obj)){
+     snprintf(buf, sizeof buf, "Cannot set properties of %s (setting '%s')",
+-             ts_is_null(obj) ? "null" : "undefined", nm ? nm : "?");
++             ts_is_null(obj) ? "null" : "undefined", nm);
+     ts_throw_type_error_msg(buf);
+   }
+   if (ts_is_bigint(obj)){
+     uint32_t sl; char* sc = ts_string_cstr_copy(ts_bigint_to_string(obj, 10), &sl);
+-    snprintf(buf, sizeof buf, "Cannot create property '%s' on bigint '%s'", nm ? nm : "?", sc ? sc : "?");
++    snprintf(buf, sizeof buf, "Cannot create property '%s' on bigint '%s'", nm, sc ? sc : "?");
+     free(sc);
+     ts_throw_type_error_msg(buf);
+   }
+   if (ts_is_num(obj)){
+     uint32_t sl; char* sc = ts_string_cstr_copy(ts_number_to_string_radix(obj, 10), &sl);
+-    snprintf(buf, sizeof buf, "Cannot create property '%s' on number '%s'", nm ? nm : "?", sc ? sc : "?");
++    snprintf(buf, sizeof buf, "Cannot create property '%s' on number '%s'", nm, sc ? sc : "?");
+     free(sc);
+     ts_throw_type_error_msg(buf);
+   }
+@@ -6674,18 +6677,18 @@ static void ts_throw_bad_write_receiver(tsv obj, ts_key key){
+     /* the string's own `length` and indices are read-only data properties */
+     int own = key == ts_intern_field("length", 6) || (prop_key_is_array_index(key, &idx) && idx < ts_str_len_typed(obj));
+     snprintf(buf, sizeof buf, own ? "Cannot assign to read only property '%s' of string '%s'" : "Cannot create property '%s' on string '%s'",
+-             nm ? nm : "?", sc ? sc : "?");
++             nm, sc ? sc : "?");
+     free(sc);
+     ts_throw_type_error_msg(buf);
+   }
+   if (ts_is_bool(obj)){
+     snprintf(buf, sizeof buf, "Cannot create property '%s' on boolean '%s'",
+-             nm ? nm : "?", ts_truthy(obj) ? "true" : "false");
++             nm, ts_truthy(obj) ? "true" : "false");
+     ts_throw_type_error_msg(buf);
+   }
+   if (ts_is_symbol(obj)){
+     uint32_t sl; char* sc = ts_string_cstr_copy(ts_to_string_v(obj), &sl);   /* String(sym): Symbol(description) */
+-    snprintf(buf, sizeof buf, "Cannot create property '%s' on symbol '%s'", nm ? nm : "?", sc ? sc : "?");
++    snprintf(buf, sizeof buf, "Cannot create property '%s' on symbol '%s'", nm, sc ? sc : "?");
+     free(sc);
+     ts_throw_type_error_msg(buf);
+   }
+@@ -6836,7 +6839,7 @@ static __attribute__((noinline)) int array_store_inherited(tsv arr, uint32_t i,
  void ts_set(tsv obj, ts_key key, tsv val){
    if (g_has_proxies && ts_is_proxy(obj)){
      if (key_is_private(key)) proxy_priv_set(obj, key, val);
@@ -247,7 +694,19 @@ index 7d49a21..3b191b8 100644
      return;
    }
    /* Keep the dominant ordinary-object case out of the tag ladder and class
-@@ -11866,15 +11867,20 @@ double ts_str_lastindexof(tsv s, tsv needle, double from, int has_from){
+@@ -6887,9 +6890,9 @@ void ts_set(tsv obj, ts_key key, tsv val){
+     if (o->h.kind == TS_KIND_SYMBOL || o->h.kind == TS_KIND_BIGINT){ primitive_or_bad_write(obj, key, val); return; }
+     /* a promise (a generator object, an accessor) carries no property map: a write was a silent no-op,
+        a miscompile (hono's css helper keeps a class name's data on a Promise); a TypeError names it */
+-    const char* nm = ts_field_name(key);
++    char nb[88]; const char* nm = message_key(key, nb);
+     char buf[192];
+-    snprintf(buf, sizeof buf, "Cannot set property '%s' of %s (its properties are not modelled)", nm ? nm : "?",
++    snprintf(buf, sizeof buf, "Cannot set property '%s' of %s (its properties are not modelled)", nm,
+              o->h.kind == TS_KIND_PROMISE ? "a Promise" : o->h.kind == TS_KIND_CORO ? "a generator object" : "this object");
+     ts_throw_type_error_msg(buf);
+     return;
+@@ -11866,15 +11869,20 @@ double ts_str_lastindexof(tsv s, tsv needle, double from, int has_from){
     zero (printf %.*f uses round-half-to-even), so round explicitly to match V8. */
  static tsv number_to_fixed(double x, int d);
  static double num_to_integer_or_inf(double d);
@@ -270,7 +729,7 @@ index 7d49a21..3b191b8 100644
    if (ts_is_undef(digits)) return ts_number_to_fixed_d(numv, 0);
    ts_gc_root(&numv);
    double f = ts_number_coerce(digits);
-@@ -11983,21 +11989,19 @@ static double num_to_integer_or_inf(double d){
+@@ -11983,21 +11991,19 @@ static double num_to_integer_or_inf(double d){
    if (isinf(d)) return d;
    return trunc(d);
  }
@@ -295,7 +754,7 @@ index 7d49a21..3b191b8 100644
    if (ts_is_undef(radix)) return ts_number_to_string_radix_d(numv, 10);
    ts_gc_root(&numv);
    double r = ts_number_coerce(radix);
-@@ -12097,16 +12101,18 @@ static tsv number_to_exponential(double x, int f){
+@@ -12097,16 +12103,18 @@ static tsv number_to_exponential(double x, int f){
  /* Number.prototype.toExponential(f) with a number f: ToIntegerOrInfinity; a
     non-finite x prints as itself; RangeError outside 0..100. */
  tsv ts_number_to_exponential_d(tsv numv, double digits){
@@ -316,7 +775,7 @@ index 7d49a21..3b191b8 100644
      if (x != x || isinf(x)) return ts_to_string_v(ts_num(x));
      return number_to_exponential(x, -1);
    }
-@@ -12118,15 +12124,17 @@ tsv ts_number_to_exponential_v(tsv numv, tsv digits){
+@@ -12118,15 +12126,17 @@ tsv ts_number_to_exponential_v(tsv numv, tsv digits){
  /* Number.prototype.toPrecision(p) with a number p: ToIntegerOrInfinity; a
     non-finite x prints as itself; RangeError outside 1..100. */
  tsv ts_number_to_precision_d(tsv numv, double prec){
@@ -336,7 +795,96 @@ index 7d49a21..3b191b8 100644
    ts_gc_root(&numv);
    double p = ts_number_coerce(prec);
    ts_gc_unroot(1);
-@@ -14263,11 +14271,16 @@ void ts_map_clear(tsv mv){
+@@ -12556,17 +12566,19 @@ static ts_key arrlike_length_key(void){
+   return k;
+ #endif
+ }
++static double arrlike_relative_index(double rel, double len);
+ static double arrlike_len(tsv recv){
+   double d = ts_number_coerce(ts_get(recv, arrlike_length_key()));
+   return !(d > 0) ? 0 : d > 9007199254740991.0 ? 9007199254740991.0 : floor(d);
+ }
++static void arrlike_species(tsv recv);
+ static void arrlike_set_len(tsv recv, double len){ ts_set(recv, arrlike_length_key(), ts_num(len)); }
+ static tsv arrlike_get(tsv recv, double i){ return ts_get_dyn(recv, ts_num(i)); }
+ static void arrlike_put(tsv recv, double i, tsv v){ ts_set_dyn(recv, ts_num(i), v); }
+ static int arrlike_has(tsv recv, double i){ return ts_has_prop_dyn(recv, ts_num(i)); }
+ static void arrlike_del(tsv recv, double i){
+   char nb[32]; int nl = snprintf(nb, sizeof nb, "%.0f", i);
+-  ts_delete_prop(recv, ts_intern_field(nb, (uint32_t)nl));
++  ts_delete_prop_strict(recv, ts_intern_field(nb, (uint32_t)nl));
+ }
+ static tsv arrlike_push(tsv recv, const tsv* items, int n){
+   ts_gc_root(&recv);
+@@ -12631,6 +12643,7 @@ static tsv arrlike_splice(tsv recv, const tsv* args, int nargs){
+   else if (nargs == 1) dc = len - start;
+   else { double d = ts_number_coerce(args[1]); if (d != d) d = 0; dc = d < 0 ? 0 : d; if (dc > len - start) dc = len - start; }
+   int item_count = nargs > 2 ? nargs - 2 : 0;
++  arrlike_species(recv);
+   tsv removed = ts_new_array(0); ts_gc_root(&removed);
+   for (double k = 0; k < dc; k += 1){
+     double from = start + k;
+@@ -12700,6 +12713,22 @@ int ts_array_is_array_slow(tsv v){
+    loop through their [Symbol.iterator] trap; any other iterable held in an array-typed binding), so the
+    index loop keeps its shape; a non-iterable is the TypeError V8 throws. A snapshot: elements added to
+    a Proxy's target during the loop are not visited (an array's are). */
++TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) tsv ts_pattern_array_slow(tsv v, int n){
++  if (n < 0) return ts_forof_array_source_slow(v);
++  ts_gc_root(&v);
++  tsv out = ts_new_array(0); ts_gc_root(&out);
++  tsv it = ts_forof_open(v); ts_gc_root(&it);
++  tsv nm = ts_forof_method(it, ts_intern_field("next", 4)); ts_gc_root(&nm);
++  int i = 0;
++  for (; i < n; i++){
++    tsv e = ts_forof_next(it, i, nm);
++    if (e == TS_ITER_DONE) break;
++    ts_array_push(out, e);
++  }
++  if (i == n) ts_forof_close(it, ts_intern_field("return", 6));
++  ts_gc_unroot(4);
++  return out;
++}
+ tsv ts_forof_array_source_slow(tsv v){
+   if (TS_RT_LIKELY(ts_is_indexed_array_fast(v))) return v;
+   ts_gc_root(&v);
+@@ -13054,7 +13083,7 @@ int ts_array_includes(tsv arr, tsv v, double from, int has_from){
+   }
+   return 0;
+ }
+-static tsv arrproto_elements(tsv recv, const char* name);
++static tsv arrproto_elements(tsv recv, const char* name, int holes);
+ /* A fresh array of xn elements of x from xs and then the yn of y: one allocation and a copy, holes staying holes. */
+ static tsv array_copy_ranges(tsv x, long xs, long xn, tsv y, long yn){
+   ts_gc_root(&x); ts_gc_root(&y);
+@@ -13079,7 +13108,7 @@ tsv ts_array_slice(tsv arr, double start, double end, int has_end){
+   if(!a && TS_ARRAY_PROXY(arr)){ tsv av[2] = { ts_num(start), ts_num(end) }; return ts_method_dynamic(arr, "slice", av, has_end ? 2 : 1); }
+   /* a typed array (the rest of `const [x, ...r] = view`) or another array-like */
+   if(!a) return ts_is_typed_array(arr) || ts_object_like(arr) || ts_is_str(arr)
+-    ? ts_array_slice(arrproto_elements(arr, "slice"), start, end, has_end) : ts_new_array(0);
++    ? ts_array_slice(arrproto_elements(arr, "slice", 1), start, end, has_end) : ts_new_array(0);
+   long n=(long)a->len, s=ts_slice_index(start,(long)a->len), e=has_end ? ts_slice_index(end,(long)a->len) : n;
+   if(e<s)e=s;
+   return array_copy_ranges(arr, s, e - s, TS_UNDEFINED, 0);
+@@ -13108,8 +13137,17 @@ tsv ts_array_construct1(tsv v){
+ static int array_concat_custom(tsv v){
+   return (ts_is_obj(v) || ts_is_func(v)) && !ts_is_prim_cell(v) && ts_get(v, TS_KEY_WKSYM(TS_WKSYM_IS_CONCAT_SPREADABLE)) != TS_UNDEFINED;
+ }
++/* An operand that is a Proxy: the elements of one that is spread (around an array, or its @@isConcatSpreadable says so) */
++static tsv concat_proxy(tsv v){
++  ts_gc_root(&v);
++  tsv spread = ts_get(v, TS_KEY_WKSYM(TS_WKSYM_IS_CONCAT_SPREADABLE));
++  if (ts_is_undef(spread) ? ts_array_is_array_slow(v) : ts_truthy(spread)) v = arrproto_elements(v, "concat", 1);
++  ts_gc_unroot(1);
++  return v;
++}
+ tsv ts_array_concat(tsv x, tsv y){
+-  if (ts_is_indexed_array_fast(y) && !ts_is_plain_array(y)) y = arrproto_elements(y, "concat");
++  if (TS_RT_UNLIKELY(g_has_proxies) && ts_is_proxy(y)){ ts_gc_root(&x); y = concat_proxy(y); ts_gc_unroot(1); }
++  if (ts_is_indexed_array_fast(y) && !ts_is_plain_array(y)) y = arrproto_elements(y, "concat", 1);
+   if (TS_RT_UNLIKELY(g_species) && species_lib() != TS_UNDEFINED &&
+       (array_species_custom(x) || array_concat_custom(x) || array_concat_custom(y))) return array_species_call(x, "concat", &y, 1);
+   if (TS_ARRAY_PROXY(x)) return ts_method_dynamic(x, "concat", &y, 1);
+@@ -14263,11 +14301,16 @@ void ts_map_clear(tsv mv){
      m->len=0; m->tombs=0; m->bloom=0; m->no_direct=0;
    }
  }
@@ -357,7 +905,7 @@ index 7d49a21..3b191b8 100644
    ts_map* m = ts_obj_ptr(mv);
    return (double)(m->len - m->tombs);
  }
-@@ -14998,10 +15011,7 @@ void ts_set_clear(tsv sv){
+@@ -14998,10 +15041,7 @@ void ts_set_clear(tsv sv){
    }
  }
  double ts_set_size(tsv sv){
@@ -369,7 +917,88 @@ index 7d49a21..3b191b8 100644
    ts_set_t* s = ts_obj_ptr(sv);
    return (double)(s->len - s->tombs);
  }
-@@ -20379,6 +20389,11 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_loaded_number(tsv v, uint32_t key
+@@ -16297,9 +16337,15 @@ static void flat_into(tsv out, tsv arr, int depth){
+   ts_array* a=as_arr(arr); if(!a) return;
+   for(uint32_t i=0;i<a->len;i++){
+     a=as_arr(arr);
++    if (TS_RT_UNLIKELY(!a || i >= a->len)) return;
+     tsv e=a->data[i];
+     if (array_is_hole(e)) continue;
+-    if(depth>0 && ts_is_array(e)) flat_into(out, e, depth-1);
++    if(depth>0 && ts_is_plain_array(e)) flat_into(out, e, depth-1);
++    else if (depth > 0 && TS_RT_UNLIKELY(g_has_proxies) && ts_array_is_array_slow(e)){   /* (a Proxy around an array, or one with an accessor) */
++      e = arrproto_elements(e, "flat", 1); ts_gc_root(&e);
++      flat_into(out, e, depth-1);
++      ts_gc_unroot(1);
++    }
+     else ts_array_push(out, e);
+   }
+ }
+@@ -17910,6 +17956,17 @@ const char* ts_field_name(uint32_t id){
+ #endif
+   return g_field_names[id];
+ }
++/* A property's name as a message has it: a symbol's is `Symbol(description)`. */
++static const char* message_key(ts_key key, char out[88]){
++  const char* name = ts_field_name(key);
++  if (name) return name;
++  tsv sym = ts_key_to_value(key);
++  if (!ts_is_symbol(sym)) return "?";
++  uint32_t n; char* text = ts_string_cstr_copy(ts_symbol_tostring(sym), &n);
++  snprintf(out, 88, "%s", text ? text : "?");
++  free(text);
++  return out;
++}
+ /* The canonical string cell of an ASCII field name (see g_field_strings); 0 when the name is not
+    ASCII or the key is not a field (the caller makes a fresh string). */
+ static tsv field_string_canonical(uint32_t id){
+@@ -20305,26 +20362,26 @@ static void fact_store_check(int level, tsv v, ts_key key){
+     int elem = level - (nullable ? TS_FIELD_FACT_TA_NULLISH_BASE : TS_FIELD_FACT_TA_BASE);
+     if (ts_ta_as(v, elem)) return;
+     if (nullable && (ts_is_undef(v) || ts_is_null(v))) return;
+-    const char* nm = ts_field_name(key);
++    char nb[88]; const char* nm = message_key(key, nb);
+     char msg[256];
+-    snprintf(msg, sizeof msg, "the typed-array field '%s' receives a value of another kind (garnet: every store the program shows stores one; TSAOT_TA_FIELDS=0 compiles without the proof)", nm ? nm : "?");
++    snprintf(msg, sizeof msg, "the typed-array field '%s' receives a value of another kind (garnet: every store the program shows stores one; TSAOT_TA_FIELDS=0 compiles without the proof)", nm);
+     ts_throw_type_error_msg(msg);
+   }
+   if (level == TS_FIELD_FACT_OBJECT || level == TS_FIELD_FACT_OBJECT_OR_UNDEFINED){
+     if (ts_is_obj(v)) return;
+     if (level == TS_FIELD_FACT_OBJECT_OR_UNDEFINED && ts_is_undef(v)) return;
+-    const char* nm = ts_field_name(key);
++    char nb[88]; const char* nm = message_key(key, nb);
+     char msg[288];
+     snprintf(msg, sizeof msg, "the field '%s' receives %s where every store the program shows stores an object%s (garnet reads it without a test: TSAOT_OBJECT_FIELDS=1 asked for the proof)",
+-             nm ? nm : "?", ts_is_undef(v) ? "undefined" : ts_is_null(v) ? "null" : ts_is_func(v) ? "a function" : "a primitive",
++             nm, ts_is_undef(v) ? "undefined" : ts_is_null(v) ? "null" : ts_is_func(v) ? "a function" : "a primitive",
+              level == TS_FIELD_FACT_OBJECT_OR_UNDEFINED ? " or undefined" : "");
+     ts_throw_type_error_msg(msg);
+   }
+   if (ts_is_indexed_array_fast(v)) return;
+   if (level == TS_FIELD_FACT_ARRAY_OR_NULLISH && (ts_is_undef(v) || ts_is_null(v))) return;
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char msg[256];
+-  snprintf(msg, sizeof msg, "the array field '%s' receives a value that is not an array (garnet: every store the program shows stores one; TSAOT_ARRAY_FIELDS=0 compiles without the proof)", nm ? nm : "?");
++  snprintf(msg, sizeof msg, "the array field '%s' receives a value that is not an array (garnet: every store the program shows stores one; TSAOT_ARRAY_FIELDS=0 compiles without the proof)", nm);
+   ts_throw_type_error_msg(msg);
+ }
+ void ts_throw_int32_field(double d){
+@@ -20333,10 +20390,10 @@ void ts_throw_int32_field(double d){
+   ts_throw_type_error_msg(msg);
+ }
+ void ts_throw_cref_field(tsv v, uint32_t key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char msg[288];
+   /* (undefined reaches this only from a field whose type leaves it out) */
+-  snprintf(msg, sizeof msg, "the field '%s' holds %s, and receives %s (garnet: its declared type holds no other value; the program was compiled with TSAOT_COMPACT_REFS)", nm ? nm : "?",
++  snprintf(msg, sizeof msg, "the field '%s' holds %s, and receives %s (garnet: its declared type holds no other value; the program was compiled with TSAOT_COMPACT_REFS)", nm,
+            ts_is_undef(v) ? "an object at every read" : "objects of the heap or undefined",
+            ts_is_undef(v) ? "undefined" : ts_is_null(v) ? "null" : ts_is_func(v) ? "a function" : ts_is_str(v) ? "a string" : ts_is_obj(v) ? "an object outside the heap" : "a primitive");
+   ts_throw_type_error_msg(msg);
+@@ -20379,6 +20436,11 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_loaded_number(tsv v, uint32_t key
    char msg[160]; snprintf(msg, sizeof msg, "an element typed number is %s", kind_in_words(v));
    ts_throw_type_error_msg(msg);
  }
@@ -381,7 +1010,428 @@ index 7d49a21..3b191b8 100644
  TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* place){
    if (ts_is_undef(v)) return;
    char msg[256]; snprintf(msg, sizeof msg, "%s is typed number, and an 'any' gives it %s", place, kind_in_words(v));
-@@ -28359,7 +28374,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
+@@ -20386,9 +20448,9 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* pla
+ }
+ /* A field typed number holds a double: undefined is its NaN, and no other value has a place in it. */
+ static TS_RT_NORETURN void throw_number_field(tsv v, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char msg[256];
+-  snprintf(msg, sizeof msg, "the field '%s' is typed number, and a store the compiler does not see gives it %s", nm ? nm : "?", kind_in_words(v));
++  snprintf(msg, sizeof msg, "the field '%s' is typed number, and a store the compiler does not see gives it %s", nm, kind_in_words(v));
+   ts_throw_type_error_msg(msg);
+ }
+ TS_RT_ALWAYS_INLINE tsv struct_field_get(ts_object* o, size_t off, int numeric){
+@@ -20443,7 +20505,7 @@ static ts_pref sized_field_attr_find(ts_object* o, ts_key key){
+    hash, and no reflection sees it (Object.keys, for..in, JSON.stringify, spread, the own names
+    and descriptors), as V8's private names are not properties. */
+ static inline int class_field_is_private(ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   return nm != NULL && nm[0] == '#' && strchr(nm, 1) != NULL;   /* the mark of exporter/private_names.ts */
+ }
+ static int sized_field_enumerable(ts_object* o, ts_key key){
+@@ -22146,9 +22208,9 @@ int ts_delete_prop_strict(tsv obj, ts_key key){
+     if (pref_ok(p) && !pref_is_configurable(p)) nonconf = 1;
+   }
+   if (nonconf){
+-    const char* nm = ts_field_name(key);
++    char nb[88]; const char* nm = message_key(key, nb);
+     char buf[256];
+-    snprintf(buf, sizeof(buf), ts_is_indexed_array_fast(obj) ? "Cannot delete property '%s' of [object Array]" : "Cannot delete property '%s' of #<Object>", nm ? nm : "?");
++    snprintf(buf, sizeof(buf), ts_is_indexed_array_fast(obj) ? "Cannot delete property '%s' of [object Array]" : "Cannot delete property '%s' of #<Object>", nm);
+     ts_throw_type_error_msg(buf);
+     return 0;
+   }
+@@ -22298,9 +22360,9 @@ static int props_delete_own(ts_object* o, ts_key key){
+   return 1;
+ }
+ static void fn_delete_refused(ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[256];
+-  snprintf(buf, sizeof(buf), "Cannot delete property '%s' of function", nm ? nm : "?");
++  snprintf(buf, sizeof(buf), "Cannot delete property '%s' of function", nm);
+   ts_throw_type_error_msg(buf);
+ }
+ /* `delete fn.key` (docs/function_own_properties_design.md): the prototype is
+@@ -22619,9 +22681,9 @@ tsv ts_get_own_property_descriptors(tsv obj){
+    attributes). */
+ /* `fmt` takes the property name once (V8's texts). */
+ static void define_property_error(const char* fmt, ts_key key){
+-  const char* nm = ts_field_name(key);
++  char nb[88]; const char* nm = message_key(key, nb);
+   char buf[256];
+-  snprintf(buf, sizeof(buf), fmt, nm ? nm : "?");
++  snprintf(buf, sizeof(buf), fmt, nm);
+   ts_throw_type_error(buf);
+ }
+ static tsv define_descriptor_object(unsigned present, tsv value, tsv getter, tsv setter, int e, int w, int c){
+@@ -22649,8 +22711,8 @@ static int ta_define_index(tsv obj, ts_key key, uint32_t idx, unsigned present,
+   if ((present & (DEF_GET | DEF_SET)) || ((present & DEF_WRITABLE) && !w) ||
+       ((present & DEF_ENUMERABLE) && !e) || ((present & DEF_CONFIGURABLE) && !c)){
+     if (throws){
+-      char buf[96]; const char* nm = ts_field_name(key);
+-      snprintf(buf, sizeof buf, "Cannot redefine property: %s", nm ? nm : "?");
++      char buf[96]; char nb[88]; const char* nm = message_key(key, nb);
++      snprintf(buf, sizeof buf, "Cannot redefine property: %s", nm);
+       ts_throw_type_error_msg(buf);
+     }
+     return 0;
+@@ -22978,8 +23040,8 @@ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, ts
+     ts_gc_unroot(2);
+   }
+   if (!ok && throws){
+-    const char* nm = ts_field_name(key);
+-    char buf[200]; snprintf(buf, sizeof buf, "Cannot redefine property: %.150s", nm ? nm : "?");
++    char nb[88]; const char* nm = message_key(key, nb);
++    char buf[200]; snprintf(buf, sizeof buf, "Cannot redefine property: %.150s", nm);
+     ts_throw_type_error(buf);
+   }
+   return ok;
+@@ -23333,7 +23395,9 @@ static void arrproto_null_receiver(const char* name){
+   }
+   ts_throw_type_error_msg("Cannot convert undefined or null to object");
+ }
+-static tsv arrproto_elements(tsv recv, const char* name){
++/* `holes`: a method that leaves out what is not there (HasProperty before each Get); the others read undefined. 3: and the
++   species is asked for between the length and the elements. */
++static tsv arrproto_elements(tsv recv, const char* name, int holes){
+   if (ts_is_null(recv) || ts_is_undef(recv)) arrproto_null_receiver(name);
+   ts_gc_root(&recv);
+   tsv out = ts_new_array(0); ts_gc_root(&out);
+@@ -23343,16 +23407,112 @@ static tsv arrproto_elements(tsv recv, const char* name){
+     double d = ts_number_coerce(ts_get(recv, ts_intern_field("length", 6)));
+     uint32_t len = !(d > 0) ? 0 : d > 4294967295.0 ? 4294967295u : (uint32_t)d;
+     int str = ts_is_str(recv);
++    if (holes == 3) arrlike_species(recv);
+     for (uint32_t i = 0; i < len; i++){
+       tsv k = ts_num((double)i);
+-      if (str || ts_has_prop_dyn(recv, k)) ts_array_push(out, ts_get_dyn(recv, k));
++      if (str || !holes || ts_has_prop_dyn(recv, k)) ts_array_push(out, ts_get_dyn(recv, k));
+       else ts_array_push_hole(out);
+     }
+   }
+   ts_gc_unroot(2);
+   return out;
+ }
+-#define ARR_THIS(a, name) (TS_RT_LIKELY(ts_is_plain_array((a)[0])) ? (a)[0] : arrproto_elements((a)[0], name))
++#define ARR_THIS(a, name) (TS_RT_LIKELY(ts_is_plain_array((a)[0])) ? (a)[0] : arrproto_elements((a)[0], name, 0))
++#define ARR_THIS_HOLES(a, name) (TS_RT_LIKELY(ts_is_plain_array((a)[0])) ? (a)[0] : arrproto_elements((a)[0], name, 1))
++#define TS_ITER_CB(a, n) ((n) > 1 ? ((n) > 2 ? ts_callback_with_this((a)[1], (a)[2]) : (a)[1]) : TS_UNDEFINED)
++/* The methods that read one element after another, over an array-like (a Proxy around an array, an array with an accessor, an
++   object with a length): a search stops at what it finds, a callback sees what it changed and has the receiver for its third
++   argument. */
++enum { WALK_EACH, WALK_MAP, WALK_FILTER, WALK_FLATMAP, WALK_SOME, WALK_EVERY, WALK_FIND, WALK_FIND_INDEX, WALK_FIND_LAST,
++       WALK_FIND_LAST_INDEX, WALK_REDUCE, WALK_REDUCE_RIGHT, WALK_INDEX_OF, WALK_LAST_INDEX_OF, WALK_INCLUDES };
++/* ArraySpeciesCreate's read of `constructor`, which a Proxy around an array sees (the constructor itself is not modelled) */
++static void arrlike_species(tsv recv){
++  if (g_has_proxies && ts_is_proxy(recv) && ts_array_is_array_slow(recv)) (void)ts_get(recv, ts_intern_field("constructor", 11));
++}
++static tsv arrlike_walk(tsv* a, int n, int what){
++  tsv recv = a[0], with = n > 1 ? a[1] : TS_UNDEFINED, result = TS_UNDEFINED, e = TS_UNDEFINED;
++  ts_gc_root(&recv); ts_gc_root(&with); ts_gc_root(&result); ts_gc_root(&e);
++  double len = arrlike_len(recv);
++  int search = what >= WALK_INDEX_OF, fold = what == WALK_REDUCE || what == WALK_REDUCE_RIGHT, finds = what >= WALK_FIND && what <= WALK_FIND_LAST_INDEX;
++  int back = what == WALK_FIND_LAST || what == WALK_FIND_LAST_INDEX || what == WALK_REDUCE_RIGHT || what == WALK_LAST_INDEX_OF;
++  int present = !fold, all = finds || what == WALK_INCLUDES;   /* (`all`: what is not there is undefined) */
++  ts_cb cbf;
++  double k = back ? len - 1 : 0;
++  if (search){
++    double from = n > 2 && len > 0 ? trunc(ts_number_coerce(a[2])) : back ? len - 1 : 0;
++    if (from != from) from = 0;
++    k = back ? (from >= 0 ? (from < k ? from : k) : len + from) : from >= 0 ? from : len + from > 0 ? len + from : 0;
++  } else {
++    ARRAY_CALLBACK(with);
++    if (fold){ if (n > 2){ result = a[2]; present = 1; } }
++    else {
++      with = TS_ITER_CB(a, n);
++      if (what == WALK_MAP || what == WALK_FILTER || what == WALK_FLATMAP){ arrlike_species(recv); result = ts_new_array(0); }
++    }
++    cb_resolve(&cbf, with);
++  }
++  for (; back ? k >= 0 : k < len; k += back ? -1 : 1){
++    if (!all && !arrlike_has(recv, k)){ if (what == WALK_MAP) ts_array_push_hole(result); continue; }
++    e = arrlike_get(recv, k);
++    if (search){
++      if (what == WALK_INCLUDES ? same_value_zero(e, with) : ts_strict_eq(e, with)){ ts_gc_unroot(4); return what == WALK_INCLUDES ? ts_bool(1) : ts_num(k); }
++      continue;
++    }
++    if (fold){
++      if (!present){ result = e; present = 1; continue; }
++      tsv args[4] = { result, e, ts_num(k), recv };
++      result = cb_call(&cbf, with, args, 4);
++      continue;
++    }
++    tsv args[3] = { e, ts_num(k), recv };
++    tsv got = cb_call(&cbf, with, args, 3);
++    if (what == WALK_MAP) ts_array_push(result, got);
++    else if (what == WALK_FLATMAP){
++      if (ts_array_is_array_slow(got)){ tsv of = got; got = arrproto_elements(of, "flatMap", 1); ts_gc_root(&got); uint32_t m = ts_array_len_fast(got); for (uint32_t j = 0; j < m; j++) if (ts_array_has_index(got, j)) ts_array_push(result, ts_array_get(got, j)); ts_gc_unroot(1); }
++      else ts_array_push(result, got);
++    }
++    else if (what != WALK_EACH){
++      int yes = ts_truthy(got);
++      if (what == WALK_FILTER){ if (yes) ts_array_push(result, e); }
++      else if (yes != (what == WALK_EVERY)){ ts_gc_unroot(4); return finds ? (what == WALK_FIND || what == WALK_FIND_LAST ? e : ts_num(k)) : ts_bool(what == WALK_SOME); }
++    }
++  }
++  ts_gc_unroot(4);
++  if (!present) ts_throw_type_error_msg("Reduce of empty array with no initial value");
++  return search ? (what == WALK_INCLUDES ? ts_bool(0) : ts_num(-1)) : what == WALK_FIND_INDEX || what == WALK_FIND_LAST_INDEX ? ts_num(-1)
++    : what == WALK_SOME || what == WALK_EVERY ? ts_bool(what == WALK_EVERY) : result;
++}
++#define ARR_WALK(a, n, what) do { if (TS_RT_UNLIKELY(!ts_is_plain_array((a)[0])) && ts_object_like((a)[0]) && !ts_is_typed_array((a)[0])) return arrlike_walk(a, n, what); } while (0)
++/* A copy of an array-like's elements `from`.. up to `to` (`holes`: what is not there stays a hole), read in this order */
++static void arrlike_copy_range(tsv out, tsv recv, double from, double to, int holes){
++  ts_gc_root(&out); ts_gc_root(&recv);
++  for (; from < to; from += 1){
++    if (holes && !arrlike_has(recv, from)) ts_array_push_hole(out); else ts_array_push(out, arrlike_get(recv, from));
++  }
++  ts_gc_unroot(2);
++}
++static tsv arrlike_slice(tsv recv, tsv* a, int n){
++  ts_gc_root(&recv);
++  double len = arrlike_len(recv);
++  double k = n > 1 ? arrlike_relative_index(trunc(ts_number_coerce(a[1])), len) : 0, end = n > 2 && !ts_is_undef(a[2]) ? arrlike_relative_index(trunc(ts_number_coerce(a[2])), len) : len;
++  arrlike_species(recv);
++  tsv out = ts_new_array(0);
++  ts_gc_root(&out);
++  arrlike_copy_range(out, recv, k, end, 1);
++  ts_gc_unroot(2);
++  return out;
++}
++/* toSpliced(start, delete, ...items) and with(index, value), which is one element spliced */
++static tsv arrlike_spliced(tsv recv, double at, double skip, double len, const tsv* items, int count){
++  ts_gc_root(&recv);
++  tsv out = ts_new_array(0); ts_gc_root(&out);
++  arrlike_copy_range(out, recv, 0, at, 0);
++  for (int i = 0; i < count; i++) ts_array_push(out, items[i]);
++  arrlike_copy_range(out, recv, at + skip, len, 0);
++  ts_gc_unroot(2);
++  return out;
++}
++#define ARR_LIKE(a) (TS_RT_UNLIKELY(!ts_is_plain_array((a)[0])) && ts_object_like((a)[0]) && !ts_is_typed_array((a)[0]))
+ /* sort / reverse / fill / copyWithin over an array-like receiver: the elements read through the
+    receiver into an array, the array algorithm, the result written back index by index (a Proxy's
+    set trap sees every store, as ECMA-262's algorithms store them). */
+@@ -23417,10 +23577,14 @@ static tsv arrlike_fill(tsv recv, tsv v, double start, double end, int has_start
+ }
+ static tsv arrlike_copy_within(tsv recv, double target, double start, double end, int has_end){
+   ts_gc_root(&recv);
+-  tsv copy = arrlike_snapshot(recv, arrlike_len(recv)); ts_gc_root(&copy);
+-  ts_array_copy_within(copy, target, start, end, has_end);
+-  arrlike_write_back(recv, copy);
+-  ts_gc_unroot(2);
++  double len = arrlike_len(recv), to = arrlike_relative_index(target, len), from = arrlike_relative_index(start, len);
++  double count = (has_end ? arrlike_relative_index(end, len) : len) - from, step = 1;
++  if (count > len - to) count = len - to;
++  if (from < to && to < from + count){ step = -1; from += count - 1; to += count - 1; }
++  for (; count > 0; count -= 1, from += step, to += step){
++    if (arrlike_has(recv, from)) arrlike_put(recv, to, arrlike_get(recv, from)); else arrlike_del(recv, to);
++  }
++  ts_gc_unroot(1);
+   return recv;
+ }
+ /* A mutator's receiver that is an object but not an array (a Proxy around one, an array-like): the
+@@ -23451,7 +23615,7 @@ tsv ts_arrproto_toString(tsv* a, int n){
+       tsv recv = a[0]; ts_gc_root(&recv);
+       tsv join = ts_get(recv, ts_intern_field("join", 4));
+       ts_gc_unroot(1);
+-      if (ts_is_callable(join)) return ts_method_dynamic(recv, "join", NULL, 0);
++      if (ts_is_callable(join)) return invoke_with_this(join, recv, NULL, 0);
+     }
+     return ts_objproto_toString(a, n);
+   }
+@@ -23459,17 +23623,20 @@ tsv ts_arrproto_toString(tsv* a, int n){
+ }
+ /* the specification answers an empty array before it converts fromIndex */
+ static int arrproto_empty(tsv recv){ ts_array* x = as_arr(recv); return x && x->len == 0; }
+-tsv ts_arrproto_indexOf(tsv* a, int n){ tsv r = ARR_THIS(a, "indexOf"); if (n > 2 && arrproto_empty(r)) return ts_num(-1); return ts_num(ts_array_indexof(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
+-tsv ts_arrproto_includes(tsv* a, int n){ tsv r = ARR_THIS(a, "includes"); if (n > 2 && arrproto_empty(r)) return ts_bool(0); return ts_bool(ts_array_includes(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
+-tsv ts_arrproto_lastIndexOf(tsv* a, int n){ tsv r = ARR_THIS(a, "lastIndexOf"); if (n > 2 && arrproto_empty(r)) return ts_num(-1); return ts_num(ts_array_lastindexof(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
+-tsv ts_arrproto_slice(tsv* a, int n){ return ts_array_slice_method(ARR_THIS(a, "slice"), n>1?ts_number_coerce(a[1]):0, n>2?ts_number_coerce(a[2]):0, n>2 && !ts_is_undef(a[2])); }
++tsv ts_arrproto_indexOf(tsv* a, int n){ ARR_WALK(a, n, WALK_INDEX_OF); tsv r = ARR_THIS(a, "indexOf"); if (n > 2 && arrproto_empty(r)) return ts_num(-1); return ts_num(ts_array_indexof(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
++tsv ts_arrproto_includes(tsv* a, int n){ ARR_WALK(a, n, WALK_INCLUDES); tsv r = ARR_THIS(a, "includes"); if (n > 2 && arrproto_empty(r)) return ts_bool(0); return ts_bool(ts_array_includes(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
++tsv ts_arrproto_lastIndexOf(tsv* a, int n){ ARR_WALK(a, n, WALK_LAST_INDEX_OF); tsv r = ARR_THIS(a, "lastIndexOf"); if (n > 2 && arrproto_empty(r)) return ts_num(-1); return ts_num(ts_array_lastindexof(r, n>1?a[1]:TS_UNDEFINED, n>2?ts_number_coerce(a[2]):0, n>2)); }
++tsv ts_arrproto_slice(tsv* a, int n){ if (ARR_LIKE(a)) return arrlike_slice(a[0], a, n); return ts_array_slice_method(ARR_THIS(a, "slice"), n>1?ts_number_coerce(a[1]):0, n>2?ts_number_coerce(a[2]):0, n>2 && !ts_is_undef(a[2])); }
+ tsv ts_arrproto_concat(tsv* a, int n){
+   /* variadic: fold each arg through the 2-arg concat; no args -> shallow copy. */
+-  if (TS_RT_UNLIKELY(g_species) && species_lib() != TS_UNDEFINED && n <= 8) return array_species_call(ARR_THIS(a, "concat"), "concat", a + 1, n - 1);
+-  if(n<=1) return ts_array_slice(ARR_THIS(a, "concat"), 0, 0, 0);
++  if (TS_RT_UNLIKELY(g_species) && species_lib() != TS_UNDEFINED && n <= 8) return array_species_call(ARR_THIS_HOLES(a, "concat"), "concat", a + 1, n - 1);
++  if(n<=1 && !(g_has_proxies && ts_is_proxy(a[0]))) return ts_array_slice(ARR_THIS_HOLES(a, "concat"), 0, 0, 0);
+   /* a receiver that is not an array (a Proxy): its elements, read through the traps (a typed
+      ts_array_concat on the Proxy itself would come back here through the trap's method) */
+-  tsv out=ARR_THIS(a, "concat"); ts_gc_root(&out);
++  tsv out; int proxy = g_has_proxies && ts_is_proxy(a[0]);
++  if (proxy){ arrlike_species(a[0]); out = ts_new_array(0); } else out = ARR_THIS_HOLES(a, "concat");
++  ts_gc_root(&out);
++  if (proxy) out = ts_array_concat(out, a[0]);
+   for(int k=1;k<n;k++) out=ts_array_concat(out, a[k]);
+   ts_gc_unroot(1);
+   return out;
+@@ -23491,7 +23658,14 @@ tsv ts_arrproto_reverse(tsv* a, int n){
+   if (arrproto_generic(a[0], "reverse")) return arrlike_reverse(a[0]);
+   arrproto_mutating(a[0], "reverse"); return ts_array_reverse(a[0]);
+ }
+-tsv ts_arrproto_at(tsv* a, int n){ return ts_array_at(ARR_THIS(a, "at"), n>1?ts_number_coerce(a[1]):0); }
++tsv ts_arrproto_at(tsv* a, int n){
++  if (ARR_LIKE(a)){
++    double len = arrlike_len(a[0]), k = n > 1 ? trunc(ts_number_coerce(a[1])) : 0;
++    if (k != k) k = 0;
++    if (k < 0) k += len;
++    return k >= 0 && k < len ? arrlike_get(a[0], k) : TS_UNDEFINED;
++  }
++  return ts_array_at(ARR_THIS(a, "at"), n>1?ts_number_coerce(a[1]):0); }
+ tsv ts_arrproto_fill(tsv* a, int n){
+   if (ts_is_typed_array(a[0])) return ta_m_fill(a, n);
+   double start = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
+@@ -23500,7 +23674,10 @@ tsv ts_arrproto_fill(tsv* a, int n){
+   arrproto_mutating(a[0], "fill");
+   return ts_array_fill(a[0], n>1?a[1]:TS_UNDEFINED, start, end, n>2, has_end);
+ }
+-tsv ts_arrproto_flat(tsv* a, int n){ return ts_array_flat(ARR_THIS(a, "flat"), n>1?ts_array_flat_depth(a[1]):1); }
++tsv ts_arrproto_flat(tsv* a, int n){
++  double depth = n > 1 ? ts_array_flat_depth(a[1]) : 1;
++  return ts_array_flat(TS_RT_LIKELY(ts_is_plain_array(a[0])) ? a[0] : arrproto_elements(a[0], "flat", 3), depth);
++}
+ tsv ts_arrproto_sort(tsv* a, int n){ if (arrproto_generic(a[0], "sort")) return arrlike_sort(a[0], n>1?a[1]:TS_UNDEFINED); arrproto_mutating(a[0], "sort"); return ts_array_sort(a[0], n>1?a[1]:TS_UNDEFINED); }
+ /* callback-taking methods: the callback is args[1] (a ts_func/closure). */
+ /* The callback of an iteration method bound to the call's thisArg
+@@ -23511,11 +23688,10 @@ tsv ts_callback_with_this(tsv cb, tsv thisArg){
+   tsv a[2] = { cb, thisArg };
+   return ts_funcproto_bind(a, 2);
+ }
+-#define TS_ITER_CB(a, n) ((n) > 1 ? ((n) > 2 ? ts_callback_with_this((a)[1], (a)[2]) : (a)[1]) : TS_UNDEFINED)
+-tsv ts_arrproto_map(tsv* a, int n){ return ts_array_map(ARR_THIS(a, "map"), TS_ITER_CB(a, n)); }
+-tsv ts_arrproto_filter(tsv* a, int n){ return ts_array_filter(ARR_THIS(a, "filter"), TS_ITER_CB(a, n)); }
+-tsv ts_arrproto_forEach(tsv* a, int n){ return ts_array_foreach(ARR_THIS(a, "forEach"), TS_ITER_CB(a, n)); }
+-tsv ts_arrproto_reduce(tsv* a, int n){ return ts_array_reduce(ARR_THIS(a, "reduce"), n>1?a[1]:TS_UNDEFINED, n>2?a[2]:TS_UNDEFINED, n>2); }
++tsv ts_arrproto_map(tsv* a, int n){ ARR_WALK(a, n, WALK_MAP); return ts_array_map(ARR_THIS(a, "map"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_filter(tsv* a, int n){ ARR_WALK(a, n, WALK_FILTER); return ts_array_filter(ARR_THIS(a, "filter"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_forEach(tsv* a, int n){ ARR_WALK(a, n, WALK_EACH); return ts_array_foreach(ARR_THIS(a, "forEach"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_reduce(tsv* a, int n){ ARR_WALK(a, n, WALK_REDUCE); return ts_array_reduce(ARR_THIS(a, "reduce"), n>1?a[1]:TS_UNDEFINED, n>2?a[2]:TS_UNDEFINED, n>2); }
+ tsv ts_arrproto_splice(tsv* a, int n){
+   if (arrproto_generic(a[0], "splice")) return arrlike_splice(a[0], a + 1, n - 1);
+   arrproto_mutating(a[0], "splice");
+@@ -23529,7 +23705,7 @@ tsv ts_arrproto_splice(tsv* a, int n){
+   ts_gc_unroot(1);
+   return r;
+ }
+-tsv ts_arrproto_reduceRight(tsv* a, int n){ return ts_array_reduce_right(ARR_THIS(a, "reduceRight"), n>1?a[1]:TS_UNDEFINED, n>2?a[2]:TS_UNDEFINED, n>2); }
++tsv ts_arrproto_reduceRight(tsv* a, int n){ ARR_WALK(a, n, WALK_REDUCE_RIGHT); return ts_array_reduce_right(ARR_THIS(a, "reduceRight"), n>1?a[1]:TS_UNDEFINED, n>2?a[2]:TS_UNDEFINED, n>2); }
+ tsv ts_arrproto_copyWithin(tsv* a, int n){
+   if (ts_is_typed_array(a[0])) return ta_m_copy_within(a, n);
+   double to = n>1 ? ts_number_coerce(a[1]) : 0, from = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
+@@ -23538,14 +23714,34 @@ tsv ts_arrproto_copyWithin(tsv* a, int n){
+   arrproto_mutating(a[0], "copyWithin");
+   return ts_array_copy_within(a[0], to, from, end, has_end);
+ }
+-tsv ts_arrproto_find(tsv* a, int n){ return ts_array_find(ARR_THIS(a, "find"), TS_ITER_CB(a, n)); }
+-tsv ts_arrproto_findIndex(tsv* a, int n){ return ts_num(ts_array_findindex(ARR_THIS(a, "findIndex"), TS_ITER_CB(a, n))); }
+-tsv ts_arrproto_findLast(tsv* a, int n){ return ts_array_findlast(ARR_THIS(a, "findLast"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_find(tsv* a, int n){ ARR_WALK(a, n, WALK_FIND); return ts_array_find(ARR_THIS(a, "find"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_findIndex(tsv* a, int n){ ARR_WALK(a, n, WALK_FIND_INDEX); return ts_num(ts_array_findindex(ARR_THIS(a, "findIndex"), TS_ITER_CB(a, n))); }
++tsv ts_arrproto_findLast(tsv* a, int n){ ARR_WALK(a, n, WALK_FIND_LAST); return ts_array_findlast(ARR_THIS(a, "findLast"), TS_ITER_CB(a, n)); }
+ /* the change-by-copy methods as values (a typed call through a Proxy reaches them through the trap) */
+ tsv ts_arrproto_toSorted(tsv* a, int n){ return ts_array_tosorted(ARR_THIS(a, "toSorted"), n>1?a[1]:TS_UNDEFINED); }
+-tsv ts_arrproto_toReversed(tsv* a, int n){ (void)n; return ts_array_toreversed(ARR_THIS(a, "toReversed")); }
+-tsv ts_arrproto_with(tsv* a, int n){ return ts_array_with(ARR_THIS(a, "with"), n>1?ts_number_coerce(a[1]):0, n>2?a[2]:TS_UNDEFINED); }
++tsv ts_arrproto_toReversed(tsv* a, int n){
++  (void)n;
++  if (ARR_LIKE(a)){
++    tsv out = ts_new_array(0); ts_gc_root(&out);
++    for (double k = arrlike_len(a[0]); k > 0; k -= 1) ts_array_push(out, arrlike_get(a[0], k - 1));
++    ts_gc_unroot(1);
++    return out;
++  }
++  return ts_array_toreversed(ARR_THIS(a, "toReversed")); }
++tsv ts_arrproto_with(tsv* a, int n){
++  if (ARR_LIKE(a)){
++    double len = arrlike_len(a[0]), k = n > 1 ? trunc(ts_number_coerce(a[1])) : 0;
++    if (k != k) k = 0;
++    tsv with = n > 2 ? a[2] : TS_UNDEFINED;
++    if (k >= -len && k < len) return arrlike_spliced(a[0], k < 0 ? k + len : k, 1, len, &with, 1);
++    return ts_array_with(ts_new_array(0), k, with);   /* (the RangeError) */
++  }
++  return ts_array_with(ARR_THIS(a, "with"), n>1?ts_number_coerce(a[1]):0, n>2?a[2]:TS_UNDEFINED); }
+ tsv ts_arrproto_toSpliced(tsv* a, int n){
++  if (ARR_LIKE(a)){
++    double len = arrlike_len(a[0]), at = n > 1 ? arrlike_relative_index(trunc(ts_number_coerce(a[1])), len) : 0, skip = n > 2 ? trunc(ts_number_coerce(a[2])) : n > 1 ? len : 0;
++    return arrlike_spliced(a[0], at, !(skip > 0) ? 0 : skip > len - at ? len - at : skip, len, a + 3, n > 3 ? n - 3 : 0);
++  }
+   tsv items=ts_new_array(0); ts_gc_root(&items);
+   for(int k=3;k<n;k++) ts_array_push(items, a[k]);
+   int has_dc = (n>=3) || (n<=1);   /* toSpliced() copies; toSpliced(start) deletes to the end */
+@@ -23553,10 +23749,10 @@ tsv ts_arrproto_toSpliced(tsv* a, int n){
+   ts_gc_unroot(1);
+   return r;
+ }
+-tsv ts_arrproto_findLastIndex(tsv* a, int n){ return ts_num(ts_array_findlastindex(ARR_THIS(a, "findLastIndex"), TS_ITER_CB(a, n))); }
+-tsv ts_arrproto_some(tsv* a, int n){ return ts_bool(ts_array_some(ARR_THIS(a, "some"), TS_ITER_CB(a, n))); }
+-tsv ts_arrproto_every(tsv* a, int n){ return ts_bool(ts_array_every(ARR_THIS(a, "every"), TS_ITER_CB(a, n))); }
+-tsv ts_arrproto_flatMap(tsv* a, int n){ return ts_array_flatmap(ARR_THIS(a, "flatMap"), TS_ITER_CB(a, n)); }
++tsv ts_arrproto_findLastIndex(tsv* a, int n){ ARR_WALK(a, n, WALK_FIND_LAST_INDEX); return ts_num(ts_array_findlastindex(ARR_THIS(a, "findLastIndex"), TS_ITER_CB(a, n))); }
++tsv ts_arrproto_some(tsv* a, int n){ ARR_WALK(a, n, WALK_SOME); return ts_bool(ts_array_some(ARR_THIS(a, "some"), TS_ITER_CB(a, n))); }
++tsv ts_arrproto_every(tsv* a, int n){ ARR_WALK(a, n, WALK_EVERY); return ts_bool(ts_array_every(ARR_THIS(a, "every"), TS_ITER_CB(a, n))); }
++tsv ts_arrproto_flatMap(tsv* a, int n){ ARR_WALK(a, n, WALK_FLATMAP); return ts_array_flatmap(ARR_THIS(a, "flatMap"), TS_ITER_CB(a, n)); }
+ 
+ /* The runtime-owned Array.prototype. Created and populated by the emitted setup
+    (ts_setup_array_proto, which knows the per-program method-name ids) via
+@@ -25777,9 +25973,9 @@ static void ta_set_key(tsv obj, ts_key key, tsv val){
+   }
+   if (key == g_ta_k_length || key == g_ta_k_byte_length || key == g_ta_k_byte_offset || key == g_ta_k_buffer){
+     if (!find_slot((ts_object*)ta_ptr(obj), key, 0)){
+-      const char* nm = ts_field_name(key);
++      char nb[88]; const char* nm = message_key(key, nb);
+       char buf[160];
+-      snprintf(buf, sizeof buf, "Cannot set property %s of [object Object] which has only a getter", nm ? nm : "?");
++      snprintf(buf, sizeof buf, "Cannot set property %s of [object Object] which has only a getter", nm);
+       ts_throw_type_error_msg(buf);
+     }
+   }
+@@ -27165,7 +27361,11 @@ void ts_throw_receiver(tsv s){
+   ts_throw_type_error_msg("a value typed as a string is not one");
+   abort();
+ }
+-TS_RT_NORETURN static tsv ts_throw_cannot_read(tsv obj, const char* prop);
++static tsv ts_throw_cannot_read_key(tsv obj, ts_key key){
++  char nb[88];
++  if (key == TS_KEY_WKSYM(TS_WKSYM_ITERATOR)) ts_throw_type_error_msg(ts_is_null(obj) ? "object null is not iterable (cannot read property Symbol(Symbol.iterator))" : "undefined is not iterable (cannot read property Symbol(Symbol.iterator))");
++  ts_throw_cannot_read(obj, message_key(key, nb));
++}
+ void ts_throw_method_receiver(tsv v, const char* name){ ts_throw_cannot_read(v, name); }
+ static tsv ts_throw_cannot_read(tsv obj, const char* prop){
+   const char* what = ts_is_null(obj) ? "null" : "undefined";
+@@ -27376,7 +27576,7 @@ double ts_str_charcodeat_dynamic(tsv recv, double idx){
+   return ts_number_coerce(r);
+ }
+ tsv ts_get_checked(tsv obj, ts_key key){
+-  if (ts_is_null(obj) || ts_is_undef(obj)) return ts_throw_cannot_read(obj, ts_field_name(key));
++  if (ts_is_null(obj) || ts_is_undef(obj)) return ts_throw_cannot_read_key(obj, key);
+   return ts_get(obj, key);
+ }
+ tsv ts_get_checked_cold(tsv obj, ts_key key){ return ts_get_checked(obj, key); }
+@@ -27393,7 +27593,7 @@ void ts_set_cold(tsv obj, ts_key key, tsv val){ ts_set(obj, key, val); }
+ /* (ts_rt.h) The read and the store of a property of a receiver that is no object, where only an instance,
+    undefined or null can stand: both throw. */
+ tsv ts_get_no_object(tsv obj, ts_key key){
+-  if (ts_is_null(obj) || ts_is_undef(obj)) ts_throw_cannot_read(obj, ts_field_name(key));
++  if (ts_is_null(obj) || ts_is_undef(obj)) ts_throw_cannot_read_key(obj, key);
+   ts_throw_type_error("a value typed as an instance of a class is not an object");
+ }
+ void ts_method_of_no_object(tsv recv, const char* name, int setter){
+@@ -27847,7 +28047,7 @@ __attribute__((noinline)) static tsv ts_get_pic_checked_slow(tsv obj, ts_key key
+   TS_RT_STAT_PIC_OOL();
+   RT_STAT_KEY(g_key_ool_get, key);
+   if (ts_is_null(obj) || ts_is_undef(obj))
+-    return ts_throw_cannot_read(obj, ts_field_name(key));
++    return ts_throw_cannot_read_key(obj, key);
+   TS_RT_STAT_PIC_GET_CALL();
+   if (TS_RT_UNLIKELY(g_has_wrappers) && TS_TOP16(obj) == TS_SEL_OBJECT){
+     /* a String object's character: two of one shape can differ in length, so no site remembers it */
+@@ -28359,7 +28559,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
    /* a Proxy receiver: its [[Set]] at once (as ts_set performs it) */
    if (g_has_proxies && TS_TOP16(obj) == TS_SEL_OBJECT && ((ts_gc_header*)ts_obj_ptr(obj))->kind == TS_KIND_PROXY){
      if (key_is_private(key)) proxy_priv_set(obj, key, val);
@@ -390,7 +1440,15 @@ index 7d49a21..3b191b8 100644
      return;
    }
    /* a megamorphic site: a sized receiver's slot through the registry's cache
-@@ -28557,7 +28572,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
+@@ -28486,6 +28686,7 @@ tsv ts_get_dyn_checked(tsv obj, tsv keyv){
+     char tmp[128]; const char* prop = NULL;
+     if (ts_is_str(keyv)){ ts_strview kv = ts_str_view_typed(keyv); uint32_t n = kv.len < sizeof(tmp)-1 ? kv.len : (uint32_t)sizeof(tmp)-1; for(uint32_t i=0;i<n;i++) tmp[i]=(char)ts_str_cu_at_view(kv,i); tmp[n]=0; prop=tmp; }
+     else if (ts_is_num(keyv)){ ts_fmt_num(ts_to_num(keyv), tmp, sizeof tmp); prop=tmp; }
++    else if (!ts_object_like(keyv) || ts_is_prim_cell(keyv)){ ts_key key; if (ts_key_from_value(keyv, &key)) return ts_throw_cannot_read_key(obj, key); }
+     return ts_throw_cannot_read(obj, prop);
+   }
+   return ts_get_dyn(obj, keyv);
+@@ -28557,7 +28758,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
  void ts_set_dyn(tsv obj, tsv keyv, tsv v){
    if (g_has_proxies && ts_is_proxy(obj)){
      if (ts_is_str(keyv)){ ts_key key; if (ts_key_from_value(keyv, &key) && key_is_private(key)){ proxy_priv_set(obj, key, v); return; } }
@@ -399,7 +1457,30 @@ index 7d49a21..3b191b8 100644
    }
    if (ts_is_str(keyv)){
      ts_gc_root(&obj); ts_gc_root(&v);
-@@ -29209,6 +29224,26 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
+@@ -28576,9 +28777,10 @@ void ts_set_dyn(tsv obj, tsv keyv, tsv v){
+     /* any other number is a property key (ToString), below */
+   }
+   if (ts_is_num(keyv) && ts_is_typed_array(obj)){ ta_set_by_number(obj, keyv, v); return; }
+-  /* non-string key on an object: ToPropertyKey. Number keys become string/index
+-     keys; symbol keys stay symbols. */
+-  if (ts_is_obj(obj) || ts_is_func(obj)){
++  /* any other key: ToPropertyKey. Number keys become string/index keys; symbol keys stay symbols. What is no
++     object refuses the write in ts_set (of undefined and null before the key's own toString runs). */
++  if (ts_object_like(keyv) && !ts_is_prim_cell(keyv) && (ts_is_undef(obj) || ts_is_null(obj))) ts_throw_type_error_msg(ts_is_null(obj) ? "Cannot set properties of null" : "Cannot set properties of undefined");
++  {
+     ts_gc_root(&obj); ts_gc_root(&v);
+     ts_key key;
+     int ok = ts_key_from_value(keyv, &key);
+@@ -28598,7 +28800,7 @@ void ts_set_dyn_pic(tsv obj, tsv keyv, tsv v, ts_prop_ic* ic){
+     int ok = ts_key_from_value(keyv, &key);
+     if (ok) ts_set_pic(obj, key, v, ic);
+     ts_gc_unroot(2);
+-  }
++  } else ts_set_dyn(obj, keyv, v);
+ }
+ 
+ /* ---------------- Reflect (static reflection namespace) ----------------------
+@@ -29209,6 +29411,28 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
    ts_frame_pop(&F.h);
    return ok;
  }
@@ -418,6 +1499,8 @@ index 7d49a21..3b191b8 100644
 +      }
 +      pv = ((ts_proxy*)ts_ptr(pv))->target;
 +    }
++    ts_key key;
++    if (!ts_truthy(ts_object_is_extensible(pv)) && ts_is_undef(ts_get_own_property_descriptor(pv, keyv)) && ts_key_from_value(keyv, &key)) define_property_error("Cannot define property %s, object is not extensible", key);
 +    ts_set_dyn(pv, keyv, val);   /* (throws as the write without the proxies) */
 +    ts_throw_type_error("Cannot assign to a property through a proxy: the target refused it");
 +  }
@@ -426,22 +1509,45 @@ index 7d49a21..3b191b8 100644
  /* === HAS === */
  static void proxy_inv_has(tsv target, tsv keyv, int trapResult){
    if (trapResult) return;
+@@ -29346,9 +29570,9 @@ static int chain_exotic_set(ts_object* p, ts_key key, tsv receiver, tsv val, ts_
+   tsv argv[4] = { target, keyv, val, receiver };
+   int ok = ts_truthy(invoke_with_this(trap, handler, argv, 4));
+   if (!ok){
+-    const char* nm = ts_field_name(key);
++    char nb[88]; const char* nm = message_key(key, nb);
+     char buf[256];
+-    snprintf(buf, sizeof(buf), "'set' on proxy: trap returned falsish for property '%s'", nm ? nm : "?");
++    snprintf(buf, sizeof(buf), "'set' on proxy: trap returned falsish for property '%s'", nm);
+     ts_throw_type_error_msg(buf);
+   }
+   proxy_inv_set(target, keyv, val);
 diff --git a/runtime/ts_rt.h b/runtime/ts_rt.h
-index b9b9f97..dd72046 100644
+index b9b9f97..196356b 100644
 --- a/runtime/ts_rt.h
 +++ b/runtime/ts_rt.h
-@@ -2270,18 +2270,31 @@ static inline int ts_is_nullish_fast(tsv v){ return ts_is_null(v) || ts_is_undef
-    with a 1 in it): what is none of the type's values is asked what it is, out of line. (0n is a cell, and true behind an object's
-    type: to ask for it is a read of every object.) */
+@@ -2267,21 +2267,39 @@ TS_RT_ALWAYS_INLINE int ts_truthy_fast(tsv v){
+ }
+ static inline int ts_is_nullish_fast(tsv v){ return ts_is_null(v) || ts_is_undef(v); }
+ /* The truthiness of a value whose type is an object's, string or boolean. The type may not be true (`const b: boolean = row.flag`
+-   with a 1 in it): what is none of the type's values is asked what it is, out of line. (0n is a cell, and true behind an object's
+-   type: to ask for it is a read of every object.) */
++   with a 1 in it): what is none of the type's values is asked what it is, out of line. (0n is a cell: only a program that has
++   BigInts reads the kind of an object here.) */
  TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) int ts_truthy_other(tsv v);
 +#if defined TSAOT_X_TRUTHY || defined TSAOT_X_NO_REF
 +static inline int ts_truthy_ref(tsv v){ return !ts_is_nullish_fast(v); }
 +#else
  static inline int ts_truthy_ref(tsv v){
-   if (ts_object_like(v)) return 1;   /* (one shift with the next test: the selectors stand in pairs) */
+-  if (ts_object_like(v)) return 1;   /* (one shift with the next test: the selectors stand in pairs) */
++  if (ts_object_like(v)){   /* (one shift with the next test: the selectors stand in pairs) */
++#ifdef TS_PROGRAM_BIGINT
++    if (TS_RT_UNLIKELY(g_has_bigint_any) && ts_is_obj(v) && ts_is_prim_cell(v)) return ts_truthy_other(v);
++#endif
++    return 1;
++  }
++#endif
    return TS_RT_LIKELY(ts_is_nullish_fast(v)) ? 0 : ts_truthy_other(v);
  }
-+#endif
 +#if defined TSAOT_X_TRUTHY || defined TSAOT_X_NO_STR
 +static inline int ts_truthy_str(tsv v){ if (ts_is_short_str(v)) return ts_short_str_len(v) != 0; if (ts_is_heap_str(v)) return ts_str_ptr_typed(v)->len != 0; return 0; }
 +#else
@@ -463,7 +1569,19 @@ index b9b9f97..dd72046 100644
  /* `typeof x === "lit"` as a tag test (the emitter fuses the compare); each
     predicate mirrors ts_typeof's classification order exactly. */
  #if TSAOT_COLD_PATHS
-@@ -3337,6 +3350,14 @@ static inline double ts_loaded_double(tsv v, uint32_t key){
+@@ -2739,6 +2757,11 @@ static inline tsv ts_forof_array_source(tsv v){
+   if (TS_RT_LIKELY(ts_is_indexed_array_fast(v))) return v;
+   return ts_forof_array_source_slow(v);
+ }
++/* The array that an array pattern of n elements reads by index (-1: it has a rest element). */
++TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) tsv ts_pattern_array_slow(tsv v, int n);
++static inline tsv ts_pattern_array(tsv v, int n){
++  return TS_RT_LIKELY(ts_is_indexed_array_fast(v)) ? v : ts_pattern_array_slow(v, n);
++}
+ tsv ts_mapset_cursor_source(tsv coll, int is_map);
+ 
+ tsv  ts_make_fn(ts_code code, tsv* env, uint32_t envlen); /* boxed callable; env may be NULL */
+@@ -3337,6 +3360,14 @@ static inline double ts_loaded_double(tsv v, uint32_t key){
    if (TS_RT_UNLIKELY(d != d)) ts_check_loaded_number(v, key);
    return d;
  }
@@ -478,7 +1596,7 @@ index b9b9f97..dd72046 100644
  /* a value of type any in a place typed number, in a program too large to follow it there (docs/absent_numbers_design.md) */
  TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* place);
  static inline tsv ts_any_number(tsv v, const char* place){
-@@ -3788,6 +3809,11 @@ __attribute__((cold)) tsv ts_outside_get(tsv recv, const char* name);
+@@ -3788,6 +3819,11 @@ __attribute__((cold)) tsv ts_outside_get(tsv recv, const char* name);
  __attribute__((cold)) tsv ts_outside_set(tsv recv, const char* name, tsv v);
  __attribute__((cold)) tsv ts_outside_result(tsv v, int level, const char* name);
  TS_RT_NORETURN void ts_throw_not_a_function(const char* name); /* throws TypeError: <name>/value is not a function */
@@ -490,6 +1608,18 @@ index b9b9f97..dd72046 100644
  /* diagnostic per-site allocation counters (TSAOT_SITE_STATS=1 builds only) */
  void ts_site_note(uint32_t site, uint32_t func);
  void ts_site_stats_init(const char** fn_names, uint32_t nfn);
+diff --git a/tests/conformance/exhaustive/numbers/lie_truth.ts b/tests/conformance/exhaustive/numbers/lie_truth.ts
+index 4bf5d34..27e763b 100644
+--- a/tests/conformance/exhaustive/numbers/lie_truth.ts
++++ b/tests/conformance/exhaustive/numbers/lie_truth.ts
+@@ -8,5 +8,6 @@ for (const k of ["n", "s", "e", "z", "o", "a", "t", "y", "zero", "f", "u"]) {
+ class C { on: boolean = false; } const c = new C(); for (const k of ["n", "s", "e", "z", "u", "y"]) { (c as any).on = w[k]; t(k + " field", () => c.on ? 1 : 2); t(k + " field val", () => c.on); while (c.on) { t(k, () => "loop"); break; } }
+ const bs: boolean[] = [true]; (bs as any[]).push("x", 0, null, 5); for (const b of bs) t("elem", () => b ? 1 : 2); t("filter", () => bs.filter((b) => b).length); t("every", () => bs.every((b) => b)); t("some", () => bs.some((b) => !b));
+ for (const k of ["n", "zero", "t", "e", "y"]) { const s: string = w[k]; t(k + " string", () => s ? 1 : 2); const o: { a: number } = w[k]; t(k + " object", () => o ? 1 : 2); t(k + " !object", () => !o); t(k + " !!", () => !!s && !!o); }
+-for (const big of [0n, 1n] as any[]) { const b: boolean = big, s: string = big; t("bigint", () => [b ? 1 : 2, s ? 1 : 2].join()); }
++interface HasX { x: number }
++for (const big of [0n, 1n] as any[]) { const b: boolean = big, s: string = big, o: HasX = big, u: HasX | undefined = big; t("bigint", () => [b ? 1 : 2, s ? 1 : 2, o ? 1 : 2, !o, u ? 1 : 2, u && 3, o || 4].join()); }
+ export {};
 diff --git a/tests/conformance/exhaustive/strings/lie_methods.ts b/tests/conformance/exhaustive/strings/lie_string_methods.ts
 similarity index 100%
 rename from tests/conformance/exhaustive/strings/lie_methods.ts
