@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tsc.sh GARNET VARIANT: the KPIs of tsc-ts under one variant, and what the marks say
-cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_SURE_BOOLEANS_LOG=1 TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_LOOSE_LOG=1
+cd "$1"; mkdir -p "$2"; O="$PWD/$2"; export TSAOT_STRUCTURAL_LOG=1 TSAOT_SURE_BOOLEANS_LOG=1 TSAOT_UNSURE_NUMBERS_LOG=2 TSAOT_LOOSE_LOG=1
 case "$2" in
   all|main) ;;
   hints) export TSAOT_PARAM_CLASS_HINTS=0;;
@@ -11,6 +11,8 @@ case "$2" in
   nostr) sed -i '1i #define TSAOT_X_NO_STR 1' runtime/ts_rt.h;;
   nobool) sed -i '1i #define TSAOT_X_NO_BOOL 1' runtime/ts_rt.h;;
   b_*) export TSAOT_X_BOOL=${2#b_},copy;;
+  noshadow) export TSAOT_X_NO_SHADOW=1;;
+  staticunstable) export TSAOT_X_STATIC_UNSTABLE=1;;
   siblings) export TSAOT_SIBLING_FIELDS=0;;
   keyscomp) export TSAOT_X=keys,computed;;
   none) export TSAOT_X=keys,computed,any,arg TSAOT_LOOSE_CONTENTS=0 TSAOT_PARAM_CLASS_HINTS=0;;
@@ -29,3 +31,5 @@ grep "\[who\]" build/kpi/tsc-build.log | sort | uniq -c | sort -rn | head -40
 echo "bool tests: $(grep -c "\[bool-test\]" build/kpi/tsc-build.log)"
 grep "\[bool-test\]" build/kpi/tsc-build.log | sort | uniq -c | sort -rn | head -90
 grep "\[bool-test\]" build/kpi/tsc-build.log | sed "s/.*\] //; s/ .*//" | sort | uniq -c | sort -rn | head
+
+echo "shadowed: $(grep -c "\[shadowed\]" build/kpi/tsc-build.log)"; grep "\[shadowed\]" build/kpi/tsc-build.log | head -60

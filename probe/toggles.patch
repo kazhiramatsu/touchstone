@@ -579,22 +579,280 @@ index 5df80dc..5797a89 100644
                                  if let Some(&o) = arr_origin.get(&args[0].0) {
                                      let dst_ok = crate::soundness::world::inst_def_local(inst)
                                          .and_then(|d| arr_origin.get(&d))
+diff --git a/exporter/class_extract.ts b/exporter/class_extract.ts
+index 294fa4a..4fa9928 100644
+--- a/exporter/class_extract.ts
++++ b/exporter/class_extract.ts
+@@ -344,6 +344,99 @@ export class ClassExtractor {
+       return cur;
+     }
+   }
++  /** By the root class of a hierarchy: the members that an instance can have a property of its own for, in the class's place
++   *  (`this.h = this.h.bind(this)`, a mock `(svc as any).fetch = f`). A call of one goes by name: it finds the instance's first. */
++  private shadowed = new Map<number, Set<string>>();
++  private rootOf(id: number): number {
++    let root = id;
++    for (let p = this.classes[id].parentId; p !== undefined; p = this.classes[p].parentId) root = p;
++    return root;
++  }
++  private shadow(id: number, name: string, how: string): void {
++    const root = this.rootOf(id), names = this.shadowed.get(root) ?? new Set<string>();
++    if (names.has(name)) return;
++    this.shadowed.set(root, names.add(name));
++    if (process.env.TSAOT_STRUCTURAL_LOG === "1") console.error(`[shadowed] ${this.classes[id].name}.${name}: ${how}`);
++  }
++  /** Is the member that this names (`o.m`, `C.s`) one that something else can stand in the place of? */
++  accessShadowed(e: ts.PropertyAccessExpression): boolean {
++    if (this.shadowed.size === 0) return false;
++    const t = this.checker.getTypeAtLocation(e.expression), made = this.classValue(t), id = this.idOfClassSymbol(t.getSymbol());
++    return made !== undefined ? this.staticShadowed(made, e.name.text) : id !== undefined && this.memberShadowed(id, e.name.text);
++  }
++  get anyShadowed(): boolean { return this.shadowed.size > 0; }
++  memberShadowed(id: number, name: string): boolean {
++    return process.env.TSAOT_X_NO_SHADOW !== "1" && this.shadowed.size > 0 && (this.shadowed.get(this.rootOf(id))?.has(name) ?? false);
++  }
++  /** The same of the class itself: its static method `name` is replaced (`(C as any).now = f`). */
++  private shadowStatic(id: number, name: string, how: string): void {
++    for (let c: number | undefined = id; c !== undefined; c = this.classes[c].parentId) if (this.staticMethods(c).has(name)) { this.shadow(id, `static ${name}`, how); return; }
++  }
++  staticShadowed(id: number, name: string): boolean { return this.memberShadowed(id, `static ${name}`); }
++  private staticNames = new Map<number, Set<string>>();
++  private staticMethods(id: number): Set<string> {
++    let names = this.staticNames.get(id);
++    if (names === undefined) {
++      const of = this.declOfId[id].members.filter((m) => !ts.isPropertyDeclaration(m) && m.name !== undefined && ts.canHaveModifiers(m) && (ts.getModifiers(m) ?? []).some((k) => k.kind === ts.SyntaxKind.StaticKeyword));
++      this.staticNames.set(id, names = new Set(of.map((m) => memberKeyName(m.name!)).filter((n): n is string => n !== undefined)));
++    }
++    return names;
++  }
++  /** The class that a value of this type is, not an instance of it. */
++  private classValue(t: ts.Type): number | undefined {
++    return t.symbol !== undefined && (t.symbol.flags & ts.SymbolFlags.Class) !== 0 && t.getConstructSignatures().length > 0 ? this.idOfClassSymbol(t.symbol) : undefined;
++  }
++  private memberOwners: Map<string, number[]> | undefined;
++  /** A property `name` is stored in an object whose type names no class: each class with such a member whose instance can be the object. */
++  private shadowBehind(t: ts.Type, name: string, how: string): void {
++    if (this.memberOwners === undefined) {
++      this.memberOwners = new Map();
++      for (const c of this.classes) for (const m of c.ownMethods) this.memberOwners.set(m.name, [...(this.memberOwners.get(m.name) ?? []), c.id]);
++    }
++    for (const c of this.classes) if ((t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0 && this.staticMethods(c.id).has(name)) this.shadowStatic(c.id, name, how);
++    for (const id of this.memberOwners.get(name) ?? []) {
++      if ((t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0 || this.checker.isTypeAssignableTo(this.checker.getTypeAtLocation(this.declOfId[id]), this.checker.getBaseConstraintOfType(t) ?? t)) this.shadow(id, name, how);
++    }
++  }
++  /** Something that can be called, or nobody says what it is. */
++  private maybeFunction(e: ts.Expression): boolean {
++    const t = this.checker.getTypeAtLocation(e);
++    return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Instantiable)) !== 0 || (t.isUnion() ? t.types : [t]).some((m) => m.getCallSignatures().length > 0);
++  }
++  /** The functions that store a function into a parameter's object by a key (`o[k] = f`: a spy), with the places of the object and
++   *  of the key. Their calls say whose members are replaced. */
++  private keyedStores = new Map<ts.Node, { object: number; key: number }>();
++  private noteKeyedStore(lhs: ts.ElementAccessExpression): void {
++    const object = this.unwrap(lhs.expression), key = this.unwrap(lhs.argumentExpression);
++    const declared = ts.isIdentifier(object) ? this.sym(object)?.valueDeclaration : undefined;
++    if (declared === undefined || !ts.isParameter(declared)) return;
++    const of = ts.isIdentifier(key) ? this.sym(key)?.valueDeclaration : undefined;
++    this.keyedStores.set(declared.parent, { object: declared.parent.parameters.indexOf(declared), key: of !== undefined && ts.isParameter(of) && of.parent === declared.parent ? of.parent.parameters.indexOf(of) : -1 });
++  }
++  private shadowByCalls(sf: ts.SourceFile): void {
++    const visit = (n: ts.Node): void => {
++      if (ts.isCallExpression(n)) {
++        let to: ts.Node | undefined = this.checker.getResolvedSignature(n)?.declaration;
++        if (to === undefined || !this.keyedStores.has(to)) {
++          const called = ts.isIdentifier(n.expression) ? this.sym(n.expression)?.valueDeclaration : undefined;
++          to = called !== undefined && ts.isVariableDeclaration(called) && called.initializer !== undefined ? this.unwrap(called.initializer) : to;
++        }
++        const store = to === undefined ? undefined : this.keyedStores.get(to);
++        const given = store === undefined ? undefined : n.arguments[store.object];
++        if (given !== undefined) {
++          const key = store!.key < 0 ? undefined : n.arguments[store!.key];
++          const t = this.checker.getTypeAtLocation(this.writeReceiver(given)), id = this.idOfClassSymbol(t.getSymbol()), made = this.classValue(t);
++          if (made !== undefined) for (const m of key !== undefined && ts.isStringLiteralLike(key) ? [key.text] : this.staticMethods(made)) this.shadowStatic(made, m, "a store by key in a function that is given it");
++          if (key !== undefined && ts.isStringLiteralLike(key)) {
++            if (id === undefined) this.shadowBehind(t, key.text, "a store by key in a function that is given it");
++            else if (this.classMemberKindNames(id, "method").has(key.text)) this.shadow(id, key.text, "a store by key in a function that is given it");
++          } else if (id !== undefined) for (const m of this.classMemberKindNames(id, "method")) this.shadow(id, m, "a store by a key that is not known");
++        }
++      }
++      n.forEachChild(visit);
++    };
++    if (this.keyedStores.size > 0) visit(sf);
++  }
+   private markUnstable(id: number, reason: string) {
+     const c = this.classes[id];
+     if (c.stable) c.stable = false;
+@@ -485,13 +578,15 @@ export class ClassExtractor {
+   }
+ 
+   /** `this.w = v` in a constructor with an accessor `w` on the class or an ancestor runs the setter: no
+-   *  field, no own key. Runs once every class is declared, the parents resolved. */
++   *  field, no own key. Where a method is so named the class has no field of it either: the object reads the method until the
++   *  store (`this.h = this.h.bind(this)`), and has a property of its own from there. Runs once every class is declared, the parents resolved. */
+   private dropAccessorStores(): void {
+     for (const info of this.classes) {
+       if (!info.ctorAssigned) continue;
+       const accessor = (f: string): boolean => {
+         for (let c: ClassInfo | undefined = info; c; c = c.parentId !== undefined ? this.classes[c.parentId] : undefined) {
+-          if (c.ownMethods.some((m) => m.name === f && (m.kind === "getter" || m.kind === "setter"))) return true;
++          if (c.ownMethods.some((m) => m.name === f)) return true;
++          if (c !== info && c.ownFields.includes(f)) return false;
+         }
+         return false;
+       };
+@@ -564,10 +659,17 @@ export class ClassExtractor {
+           // receiver is read as the cast says (`(node as Identifier).flowNode
+           // = f` writes Identifier's field), except through `any` / `unknown`
+           // (`(o as any).extra = v` adds a property to o's class instance).
+-          if (base.kind !== ts.SyntaxKind.ThisKeyword) {
++          if (base.kind === ts.SyntaxKind.ThisKeyword) {
++            const id = classOfType(this.checker.getTypeAtLocation(base));
++            if (id !== undefined && this.classMemberKindNames(id, "method").has(lhs.name.text)) this.shadow(id, lhs.name.text, "this");
++          } else {
+             const t = this.checker.getTypeAtLocation(this.writeReceiver(lhs.expression));
+-            const id = classOfType(t);
+-            if (id !== undefined) {
++            const id = classOfType(t), made = this.classValue(t);
++            if (made !== undefined && process.env.TSAOT_X_STATIC_UNSTABLE === "1") this.markUnstable(made, "static");
++            if (made !== undefined) this.shadowStatic(made, lhs.name.text, "a store");   // (a static field says nothing of the instances)
++            else if (id === undefined) {
++              if (this.maybeFunction(n.right)) this.shadowBehind(t, lhs.name.text, "a store through another type");
++            } else {
+               const prop = lhs.name.text;
+               const isPlainMethod = this.classMemberKindNames(id, "method").has(prop);
+               const isAccessor = this.classMemberKindNames(id, "getter").has(prop) ||
+@@ -578,7 +680,7 @@ export class ClassExtractor {
+               } else if (isAccessor) {
+                 /* assigning through a setter / reading a getter is legitimate */
+               } else if (isPlainMethod) {
+-                this.markUnstable(id, `method-reassign:${prop}`);
++                this.shadow(id, prop, "a store");
+               } else if (!declared.has(prop)) {
+                 this.markUnstable(id, `dynamic-prop-write:${prop}`);
+               }
+@@ -590,6 +692,7 @@ export class ClassExtractor {
+             const t = this.checker.getTypeAtLocation(base);
+             const id = classOfType(t);
+             if (id !== undefined) this.markUnstable(id, "dynamic-elem-write");
++            else if (this.maybeFunction(n.right)) this.noteKeyedStore(lhs);
+           }
+         }
+       }
+@@ -602,8 +705,11 @@ export class ClassExtractor {
+           const tgt = n.arguments[0] ? this.unwrap(n.arguments[0]) : undefined;
+           if (tgt) {
+             const t = this.checker.getTypeAtLocation(tgt);
+-            const id = classOfType(t);
++            const id = classOfType(t), key = n.arguments[1], made = this.classValue(t);
++            const defined = key === undefined || meth === "setPrototypeOf" ? [] : meth === "defineProperties" ? this.checker.getPropertiesOfType(this.checker.getTypeAtLocation(key)).map((p) => p.name) : ts.isStringLiteralLike(key) ? [key.text] : [];
++            if (made !== undefined) for (const name of defined) this.shadowStatic(made, name, `Object.${meth}`);
+             if (id !== undefined) this.markUnstable(id, `Object.${meth}`);
++            else for (const name of defined) this.shadowBehind(t, name, `Object.${meth}`);
+             if (ts.isPropertyAccessExpression(tgt) && tgt.name.text === "prototype" && ts.isIdentifier(this.unwrap(tgt.expression))) {
+               const cid = this.idOfClassSymbol(this.sym(this.unwrap(tgt.expression)));
+               if (cid !== undefined) this.markUnstable(cid, `Object.${meth}-on-prototype`);
+@@ -612,6 +718,15 @@ export class ClassExtractor {
+         }
+       }
+ 
++      // Object.assign(o, { m: f })
++      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) &&
++          n.expression.expression.text === "Object" && n.expression.name.text === "assign" && n.arguments.length > 1 && !ts.isSpreadElement(n.arguments[0])) {
++        const t = this.checker.getTypeAtLocation(this.writeReceiver(n.arguments[0])), id = classOfType(t), made = this.classValue(t);
++        for (const from of n.arguments.slice(1)) for (const p of ts.isSpreadElement(from) ? [] : this.checker.getPropertiesOfType(this.checker.getTypeAtLocation(from))) {
++          if (made !== undefined) this.shadowStatic(made, p.name, "Object.assign"); else if (id === undefined) this.shadowBehind(t, p.name, "Object.assign"); else if (this.classMemberKindNames(id, "method").has(p.name)) this.shadow(id, p.name, "Object.assign");
++        }
++      }
++
+       // delete o.x  /  delete (o as any).x
+       if (ts.isDeleteExpression(n)) {
+         const inner = this.unwrap(n.expression);
+@@ -1757,6 +1872,7 @@ export class ClassExtractor {
+     this.dropAbstractAccessors();
+     this.dropAccessorStores();
+     for (const sf of sfs) this.scanStability(sf);
++    for (const sf of sfs) this.shadowByCalls(sf);
+     for (const sf of sfs) this.scanStructuralFlows(sf);
+     this.closeStructuralFlows();
+     for (const sf of sfs) if (!this.protocolLibrary(sf)) this.scanClosedReceivers(sf);
 diff --git a/exporter/exporter.ts b/exporter/exporter.ts
-index efc4d9c..e4c8fac 100644
+index efc4d9c..5994221 100644
 --- a/exporter/exporter.ts
 +++ b/exporter/exporter.ts
-@@ -7163,6 +7163,10 @@ class Exporter {
+@@ -1340,6 +1340,29 @@ class Exporter {
+   moduleTopBindingByName = new Map<string, ts.Symbol>();
+   mutatedGlobalNames = new Set<string>();
+   mutatedGlobalMembers = new Set<string>();
++  /** `Array.map` for `Array.prototype.map = f`: the library methods that the program replaces. A call of one goes by name. */
++  private mutatedPrototypeMembers = new Set<string>();
++  private prototypePatched(callee: ts.PropertyAccessExpression): boolean {
++    const t = this.rawChecker.getTypeAtLocation(callee.expression), name = callee.name.text;
++    if (callee.expression.kind === ts.SyntaxKind.SuperKeyword || this.isGarnetFile(callee.getSourceFile())) return false;
++    return (t.isUnion() ? t.types : [t]).some((m) => {
++      const of = this.rawChecker.isTupleType(m) || this.rawChecker.isArrayType(m) ? "Array" : m.getCallSignatures().length > 0 ? "Function" : this.rawChecker.getApparentType(m).symbol?.name;
++      return of !== undefined && this.mutatedPrototypeMembers.has(`${of}.${name}`);
++    });
++  }
++  /** `if (!Array.prototype.at) Array.prototype.at = f`, `Array.prototype.at ??= f`, `Array.prototype.at = Array.prototype.at || f`: where the library has the
++   *  method, it stays. */
++  private polyfill(at: ts.Node, name: string): boolean {
++    const asks = (n: ts.Node): boolean => (ts.isPropertyAccessExpression(n) && n.name.text === name) || (ts.isStringLiteralLike(n) && n.text === name) || (ts.forEachChild(n, (c) => asks(c) || undefined) ?? false);
++    for (let n = at; n.parent !== undefined; n = n.parent) {
++      const p = n.parent;
++      if (ts.isBinaryExpression(p) && p.left === n && (p.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken || p.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken)) return true;
++      if (ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isBinaryExpression(p.right) && asks(p.right.left)) return true;
++      if (ts.isIfStatement(p) && p.thenStatement === n && asks(p.expression)) return true;
++      if (ts.isBinaryExpression(p) && p.right === n && asks(p.left) && p.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return true;
++    }
++    return false;
++  }
+   globalObjectAliasPaths = new Map<string, string[]>();
+   stringConstValues = new Map<string, string>();
+   // Step C: the synthesized `__module_init` FunctionDeclaration (holds top-level
+@@ -2662,8 +2685,9 @@ class Exporter {
+     }
+     return undefined;
+   }
+-  recordGlobalMutationPath(path: string[] | undefined): void {
++  recordGlobalMutationPath(path: string[] | undefined, at?: ts.Node): void {
+     if (!path || path.length === 0) return;
++    if (path.length === 3 && path[1] === "prototype" && (at === undefined || !this.polyfill(at, path[2]))) this.mutatedPrototypeMembers.add(`${path[0]}.${path[2]}`);
+     const root = path[0];
+     if (this.globalObjectValueName(root) === undefined) return;
+     if (path.length === 1) {
+@@ -2684,7 +2708,7 @@ class Exporter {
+         return;
+       }
+     }
+-    this.recordGlobalMutationPath(this.globalObjectMutationPath(e));
++    this.recordGlobalMutationPath(this.globalObjectMutationPath(e), target);
+   }
+   recordIdentifierGlobalMutation(id: ts.Identifier): void {
+     const gname = this.globalObjectValueName(id.text);
+@@ -2775,7 +2799,7 @@ class Exporter {
+           ts.isIdentifier(n.expression.expression) && this.isBuiltinNamespaceRef(n.expression.expression, "Object")) {
+         const base = this.globalObjectMutationPath(n.arguments[0]);
+         const prop = stringArg(n.arguments[1]);
+-        if (base !== undefined && prop !== undefined) this.recordGlobalMutationPath([...base, prop]);
++        if (base !== undefined && prop !== undefined) this.recordGlobalMutationPath([...base, prop], n);
+       }
+       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) &&
+           n.arguments.length >= 2 && n.expression.name.text === "defineProperties" &&
+@@ -7163,6 +7187,12 @@ class Exporter {
      }
      if (!ctx.locals[id].builtin && this.isBuiltinReceiver(node) && !this.isMutableStorageLocal(ctx, id)) ctx.locals[id].builtin = true;
      if (!this.untyped && ctx.locals[id].loose !== 2 && ctx.locals[id].refKind !== "primitive") this.markLoose(ctx, id, node);
-+    if (this.siblingMembers.size > 0 && ts.isCallExpression(node) && this.mayHoldNumber(this.rawChecker.getTypeAtLocation(node))) {
-+      const of = this.rawChecker.getSymbolAtLocation(ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression);
-+      if (of !== undefined && this.siblingMembers.has(of)) ctx.locals[id].loose = 2;
++    if (!this.untyped && ts.isCallExpression(node) && (this.siblingMembers.size > 0 || this.classExtractor?.anyShadowed || this.mutatedPrototypeMembers.size > 0) && this.mayHoldNumber(this.rawChecker.getTypeAtLocation(node))) {
++      const member = ts.isPropertyAccessExpression(node.expression) ? node.expression : undefined;
++      const of = this.rawChecker.getSymbolAtLocation(member?.name ?? node.expression);
++      // (what stands in a method's place is given through another type, and can answer anything)
++      if ((of !== undefined && this.siblingMembers.has(of)) || (member !== undefined && (this.classExtractor.accessShadowed(member) || (this.mutatedPrototypeMembers.size > 0 && this.prototypePatched(member))))) ctx.locals[id].loose = 2;
 +    }
      return id;
    }
    /** What the value of `node` can be where its type does not say: `Local.loose`. A string that is stored by way of an `any` is as
-@@ -7244,6 +7248,14 @@ class Exporter {
+@@ -7244,6 +7274,14 @@ class Exporter {
      }
      return false;
    }
@@ -609,7 +867,7 @@ index efc4d9c..e4c8fac 100644
    /** A file of garnet's own library: what it does by way of an `any` is checked where it is written, and is no reason to doubt the program. */
    private isGarnetFile(f: ts.SourceFile): boolean {
      let own = this.garnetFiles.get(f);
-@@ -7261,6 +7273,80 @@ class Exporter {
+@@ -7261,6 +7299,80 @@ class Exporter {
    /** `looseContents`, and the parameters that say number of functions that are handed on as functions of an `any` (`data.map(twice)`). */
    private contents = 0;
    private givenParameters = new Set<ts.Node>();
@@ -690,7 +948,7 @@ index efc4d9c..e4c8fac 100644
    /** Where the program says of the numbers inside an object what nothing backs (docs/absent_numbers_design.md, "What is inside"):
     *  1, an array, a Map or a dictionary of numbers can hold anything; 2, an object's number property can. */
    looseContents(): number {
-@@ -7406,6 +7492,7 @@ class Exporter {
+@@ -7406,6 +7518,7 @@ class Exporter {
        ts.forEachChild(n, visit);
      };
      for (const m of this.modules) if (!this.isGarnetFile(m)) visit(m);
@@ -698,7 +956,33 @@ index efc4d9c..e4c8fac 100644
      return found | ((wideView && wideStore) || (lentView && lentStore) ? 1 : 0);
    }
    private mayHoldNumber(t: ts.Type): boolean {
-@@ -9059,10 +9146,7 @@ class Exporter {
+@@ -8236,7 +8349,7 @@ class Exporter {
+       // name has no getter (a setter alone, a method), which an instance behind the type may have: a read by name
+       const gClass = this.classOfExpr(node.expression);
+       if (gClass !== undefined && this.hasGetter(gClass, node.name.text) && !this.getterShadowedBelow(gClass, node.name.text) &&
+-          !this.ownPropertyDefinedBelow(gClass) && this.accessorProven(node)) {
++          !this.ownPropertyDefinedBelow(gClass) && !this.classExtractor.memberShadowed(gClass, node.name.text) && this.accessorProven(node)) {
+         const recv = this.lowerExpr(ctx, node.expression);
+         const dst = this.newLocal(ctx, this.refKindOf(node));
+         ctx.body.push({
+@@ -8252,7 +8365,7 @@ class Exporter {
+       // .apply` work; a bare detached call has this=undefined. (`c.m()` CALLs go
+       // through the call path and never reach here.) A same-named field (e.g. an
+       // arrow-function field) shadows the prototype method -> keep the field read.
+-      if (gClass !== undefined && this.classHasMethod(gClass, node.name.text) && !this.classHasField(gClass, node.name.text)) {
++      if (gClass !== undefined && this.classHasMethod(gClass, node.name.text) && !this.classHasField(gClass, node.name.text) && !this.classExtractor.memberShadowed(gClass, node.name.text)) {
+         const recv = this.lowerExpr(ctx, node.expression);
+         const dst = this.newLocal(ctx, "reference");
+         ctx.body.push({ kind: "LoadMethodValue", dst, recv, method: this.internName(node.name.text) });
+@@ -8456,6 +8569,7 @@ class Exporter {
+       // are method calls with `obj` as the receiver (a parenthesized expression is the same
+       // Reference), not calls of a detached function value.
+       const fnx = this.unwrapExpr(node.expression);
++      if (this.mutatedPrototypeMembers.size > 0 && ts.isPropertyAccessExpression(fnx) && !this.dynamicReceivers.has(node) && this.prototypePatched(fnx)) return this.lowerStringMethodDynamically(ctx, node, fnx.expression);
+       if (node.arguments.some(a => ts.isSpreadElement(a)) && ts.isPropertyAccessExpression(fnx)) {
+         const receiverKind = this.builtinReceiverKind(fnx.expression);
+         if (receiverKind && this.builtinMethodName2(receiverKind, fnx.name.text)) {
+@@ -9059,10 +9173,7 @@ class Exporter {
            const rt = this.typeNameOf(fn.expression);
            if (rt === "Date") {
              if (fn.name.text === "getTime" || fn.name.text === "valueOf") {
@@ -710,7 +994,7 @@ index efc4d9c..e4c8fac 100644
              }
              // Numeric component getters: read stored epoch-ms, then decompose via
              // ts_date_component(ms, selector). Local-time getters use the system TZ
-@@ -9075,9 +9159,7 @@ class Exporter {
+@@ -9075,9 +9186,7 @@ class Exporter {
                getUTCHours: 20, getUTCMinutes: 21, getUTCSeconds: 22, getUTCMilliseconds: 23,
              };
              if (Object.prototype.hasOwnProperty.call(dateComp, fn.name.text)) {
@@ -721,7 +1005,7 @@ index efc4d9c..e4c8fac 100644
                const selL = this.newLocal(ctx, "primitive");
                ctx.body.push({ kind: "Const", dst: selL, value: { kind: "Num", value: dateComp[fn.name.text] } });
                const dst = this.newLocal(ctx, "primitive");
-@@ -9086,25 +9168,19 @@ class Exporter {
+@@ -9086,25 +9195,19 @@ class Exporter {
              }
              if (fn.name.text === "toJSON") {
                // Date.prototype.toJSON: the ISO string, null for an invalid date (its key argument is ignored)
@@ -750,7 +1034,7 @@ index efc4d9c..e4c8fac 100644
                const args = this.lowerSequenced(ctx, node.arguments);
                const dst = this.newLocal(ctx, "reference");
                ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: "date.toLocaleTimeString", args: [ms, ...args] });
-@@ -9194,7 +9270,7 @@ class Exporter {
+@@ -9194,7 +9297,7 @@ class Exporter {
            const recv = this.lowerExpr(ctx, fn.expression);
            const key = this.lowerExpr(ctx, node.arguments[0]);
            const dst = this.newLocal(ctx, "reference");
@@ -759,7 +1043,17 @@ index efc4d9c..e4c8fac 100644
            return dst;
          }
          // sym.toString() -> "Symbol(desc)" for a symbol-typed receiver.
-@@ -9791,7 +9867,7 @@ class Exporter {
+@@ -9449,7 +9552,8 @@ class Exporter {
+           // prototype method, so we fall to the dynamic path (recvClass sentinel),
+           // whose own(field-key)->prototype(method-key) lookup honors the shadow.
+           const recvClass = this.classOfExpr(fn.expression);
+-          const fieldShadows = recvClass !== undefined && this.classHasField(recvClass, fn.name.text);
++          // So does a property that an instance can be given later (`this.h = this.h.bind(this)`, a mock).
++          const fieldShadows = recvClass !== undefined && (this.classHasField(recvClass, fn.name.text) || this.classExtractor.memberShadowed(recvClass, fn.name.text));
+           if (recvClass !== undefined && this.classHasMethod(recvClass, fn.name.text) && !fieldShadows) {
+             callee = {
+               kind: "Method",
+@@ -9791,7 +9895,7 @@ class Exporter {
            return drv.srcLocal;
          }
          const array = this.lowerExpr(ctx, node.right);
@@ -768,7 +1062,7 @@ index efc4d9c..e4c8fac 100644
          return array;
        }
        const rhs = this.lowerExpr(ctx, node.right);
-@@ -15330,7 +15406,15 @@ class Exporter {
+@@ -15330,7 +15434,15 @@ class Exporter {
      }
    }
  
@@ -785,7 +1079,7 @@ index efc4d9c..e4c8fac 100644
      if (ts.isIdentifier(pat)) {
        const sym = this.symbolOf(pat);
        if (this.isScriptGlobalVarSymbol(sym, pat.text)) {
-@@ -15347,6 +15431,7 @@ class Exporter {
+@@ -15347,6 +15459,7 @@ class Exporter {
      if (ts.isArrayBindingPattern(pat)) {
        const drv = this.dynamicPatternDriver(ctx, pat, src);
        if (drv !== undefined) { this.lowerArrayPatternByProtocol(ctx, drv, this.bindingPatternElements(ctx, pat)); return; }
@@ -793,7 +1087,25 @@ index efc4d9c..e4c8fac 100644
        pat.elements.forEach((el, i) => {
          if (ts.isOmittedExpression(el)) return; // hole: const [, b] = ...
          if (el.dotDotDotToken) {
-@@ -18467,7 +18552,7 @@ class Exporter {
+@@ -16934,7 +17047,7 @@ class Exporter {
+     const dst = this.newLocal(ctx, this.refKindOf(lhs));
+     if (ts.isPropertyAccessExpression(lhs)) {
+       const getter = this.classOfExpr(lhs.expression);
+-      if (getter !== undefined && this.hasGetter(getter, lhs.name.text) && this.accessorProven(lhs)) {
++      if (getter !== undefined && this.hasGetter(getter, lhs.name.text) && !this.classExtractor.memberShadowed(getter, lhs.name.text) && this.accessorProven(lhs)) {
+         ctx.body.push({ kind: "Call", dst, recv: pre.obj!, args: [],
+           callee: { kind: "Method", recvClass: getter, method: this.internName(`get ${lhs.name.text}`),
+                     recvStable: this.recvStable(lhs.expression, `.${lhs.name.text}`) } });
+@@ -17154,7 +17267,7 @@ class Exporter {
+       }
+       // setter: obj.x = v where x is an accessor -> a method call passing v
+       const sClass = this.classOfExpr(lhs.expression);
+-      if (sClass !== undefined && this.hasSetter(sClass, lhs.name.text) && this.accessorProven(lhs, " =")) {
++      if (sClass !== undefined && this.hasSetter(sClass, lhs.name.text) && !this.classExtractor.memberShadowed(sClass, lhs.name.text) && this.accessorProven(lhs, " =")) {
+         const recv = pre?.obj ?? this.lowerExpr(ctx, lhs.expression);
+         ctx.body.push({
+           kind: "Call", recv, args: [rhs],
+@@ -18467,7 +18580,7 @@ class Exporter {
              }
            }
            const src = this.lowerExpr(ctx, d.initializer);
@@ -802,8 +1114,104 @@ index efc4d9c..e4c8fac 100644
          } else {
            this.unsupported(d, `variable binding form ${ts.SyntaxKind[(d.name as ts.Node).kind]}`);
          }
+@@ -20201,7 +20314,7 @@ class Exporter {
+     while (cur !== undefined) {
+       // a static field of the name replaces the method when it is defined (`static g() {}; static g = this.g()`): the
+       // container's property, the method before that and the field's value after
+-      if (this.classStaticFieldNames.get(cur)?.has(name)) return undefined;
++      if (this.classStaticFieldNames.get(cur)?.has(name) || this.classExtractor.staticShadowed(cur, name)) return undefined;
+       const fn = this.staticMethodFunc.get(`${cur}:static:${name}`);
+       if (fn !== undefined) return { fnId: fn, declClass: cur };
+       cur = this.parentIdOf(cur);
+@@ -20213,6 +20326,7 @@ class Exporter {
+   staticGetterFnOf(classId: number, name: string): number | undefined {
+     let cur: number | undefined = classId;
+     while (cur !== undefined) {
++      if (this.classExtractor.staticShadowed(cur, name)) return undefined;
+       const fn = this.staticGetterFunc.get(`${cur}:static:${name}`);
+       if (fn !== undefined) return fn;
+       cur = this.parentIdOf(cur);
+@@ -20655,7 +20769,7 @@ class Exporter {
+     let cur: number | undefined = classId;
+     while (cur !== undefined) {
+       // a field of the class replaces its own accessor of the name when it is defined: the container's property
+-      if (this.classStaticFieldNames.get(cur)?.has(name)) return undefined;
++      if (this.classStaticFieldNames.get(cur)?.has(name) || this.classExtractor.staticShadowed(cur, name)) return undefined;
+       const fn = table.get(`${cur}:static:${name}`);
+       if (fn !== undefined) return fn;
+       if (this.staticGetterFunc.has(`${cur}:static:${name}`) || this.staticSetterFunc.has(`${cur}:static:${name}`)) return undefined;   // the other half only
+@@ -20739,11 +20853,30 @@ class Exporter {
+     // (before field/block init, so static blocks can call them). Methods are boxed
+     // ts_funcs (takes_this=1); accessors are real getter/setter descriptors, so
+     // `C.v`/`this.v` (plain ts_get/ts_set on the container) auto-invoke them.
+-    const accessors = new Map<string, { getter?: number; setter?: number }>();
+-    const accFor = (nm: string) => {
+-      let a = accessors.get(nm);
+-      if (a === undefined) { a = {}; accessors.set(nm, a); }
+-      return a;
++    // (where the first half of an accessor stands: the order of the class's own keys)
++    const accessors = new Set<string>();
++    const defineStaticAccessor = (nm: string): void => {
++      if (accessors.has(nm)) return;
++      accessors.add(nm);
++      const getter = this.staticGetterFunc.get(`${classId}:static:${nm}`), setter = this.staticSetterFunc.get(`${classId}:static:${nm}`);
++      if (getter === undefined && setter === undefined) return;
++      const c2 = this.newLocal(ctx, "reference");
++      ctx.body.push({ kind: "LoadGlobal", dst: c2, gref: gid });
++      const keyL = this.newLocal(ctx, "reference");
++      ctx.body.push({ kind: "Const", dst: keyL, value: { kind: "Str", value: nm } });
++      const boxFn = (f: number | undefined): number => {
++        const v = this.newLocal(ctx, "reference");
++        if (f === undefined) { ctx.body.push({ kind: "Const", dst: v, value: { kind: "Undef" } }); return v; }
++        const s2 = this.site++; this.recordSite(s2, "closure", "once", true, classNode);
++        ctx.body.push({ kind: "AllocClosure", dst: v, func: f, captures: [], site: s2 });
++        return v;
++      };
++      const getterV = boxFn(getter);
++      const setterV = boxFn(setter);
++      // g_this=1/s_this=1: accessor bodies take `this` (the container) as arg0;
++      // non-enumerable, configurable (class accessor semantics).
++      ctx.body.push({ kind: "CallBuiltinStatic", dst: this.newLocal(ctx, "reference"),
++        builtin: "object.defineAccessor:1:1:0:1", args: [c2, keyL, getterV, setterV] });
+     };
+     for (const m of classNode.members) {
+       if (!this.isStaticMember(m)) continue;
+@@ -20797,32 +20930,7 @@ class Exporter {
+         const c2 = this.newLocal(ctx, "reference");
+         ctx.body.push({ kind: "LoadGlobal", dst: c2, gref: gid });
+         defineStaticData(c2, nm, fnval, 0, 1, 1);
+-      } else if (ts.isGetAccessorDeclaration(m) && m.body) {
+-        const f = this.staticGetterFunc.get(`${classId}:static:${nm}`);
+-        if (f !== undefined) accFor(nm).getter = f;
+-      } else if (ts.isSetAccessorDeclaration(m) && m.body) {
+-        const f = this.staticSetterFunc.get(`${classId}:static:${nm}`);
+-        if (f !== undefined) accFor(nm).setter = f;
+-      }
+-    }
+-    for (const [nm, gs] of accessors) {
+-      const c2 = this.newLocal(ctx, "reference");
+-      ctx.body.push({ kind: "LoadGlobal", dst: c2, gref: gid });
+-      const keyL = this.newLocal(ctx, "reference");
+-      ctx.body.push({ kind: "Const", dst: keyL, value: { kind: "Str", value: nm } });
+-      const boxFn = (f: number | undefined): number => {
+-        const v = this.newLocal(ctx, "reference");
+-        if (f === undefined) { ctx.body.push({ kind: "Const", dst: v, value: { kind: "Undef" } }); return v; }
+-        const s2 = this.site++; this.recordSite(s2, "closure", "once", true, classNode);
+-        ctx.body.push({ kind: "AllocClosure", dst: v, func: f, captures: [], site: s2 });
+-        return v;
+-      };
+-      const getterV = boxFn(gs.getter);
+-      const setterV = boxFn(gs.setter);
+-      // g_this=1/s_this=1: accessor bodies take `this` (the container) as arg0;
+-      // non-enumerable, configurable (class accessor semantics).
+-      ctx.body.push({ kind: "CallBuiltinStatic", dst: this.newLocal(ctx, "reference"),
+-        builtin: "object.defineAccessor:1:1:0:1", args: [c2, keyL, getterV, setterV] });
++      } else if ((ts.isGetAccessorDeclaration(m) || ts.isSetAccessorDeclaration(m)) && m.body) defineStaticAccessor(nm);
+     }
+     for (const m of classNode.members) {
+       const isStatic = this.isStaticMember(m);
 diff --git a/runtime/ts_rt.c b/runtime/ts_rt.c
-index 7d49a21..5575b23 100644
+index 7d49a21..311a0e1 100644
 --- a/runtime/ts_rt.c
 +++ b/runtime/ts_rt.c
 @@ -3680,12 +3680,15 @@ static struct ts_class_reg* class_reg_for_proto(tsv proto);
@@ -1358,7 +1766,24 @@ index 7d49a21..5575b23 100644
        ts_throw_type_error_msg(buf);
      }
      return 0;
-@@ -22978,8 +23050,8 @@ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, ts
+@@ -22754,7 +22826,16 @@ static int array_define_length(tsv obj, ts_key key, unsigned present, tsv value,
+ static int define_own_property_ordinary(tsv obj, ts_key key, unsigned present, tsv value, tsv getter, tsv setter, int e, int w, int c, int throws);
+ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, tsv getter, tsv setter, int e, int w, int c, int throws);
+ /* [[DefineOwnProperty]]: a module namespace object's own (module_ns_define), else the ordinary one */
++/* A class value's own properties are its static container's (ts_class_own_statics), but for what a function has of itself. */
++static tsv own_property_holder(tsv obj, ts_key key){
++  if (!ts_is_func(obj) || !((ts_func*)ts_ptr(obj))->own_statics) return obj;
++  tsv statics = ts_obj_proto((ts_object*)ts_ptr(obj));
++  if (!ts_is_obj(statics)) return obj;
++  if (pref_ok(prop_find((ts_object*)ts_ptr(statics), key))) return statics;
++  return field_name_is(key, "length") || field_name_is(key, "name") || field_name_is(key, "prototype") ? obj : statics;
++}
+ static int define_own_property(tsv obj, ts_key key, unsigned present, tsv value, tsv getter, tsv setter, int e, int w, int c, int throws){
++  obj = own_property_holder(obj, key);
+   if (TS_RT_UNLIKELY(ts_is_propbag(obj) && (((ts_object*)ts_ptr(obj))->h.flags & TS_HDR_MODULE_NS)))
+     return module_ns_define(obj, key, present, value, getter, setter, e, w, c, throws);
+   return define_own_property_ordinary(obj, key, present, value, getter, setter, e, w, c, throws);
+@@ -22978,8 +23059,8 @@ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, ts
      ts_gc_unroot(2);
    }
    if (!ok && throws){
@@ -1369,7 +1794,7 @@ index 7d49a21..5575b23 100644
      ts_throw_type_error(buf);
    }
    return ok;
-@@ -23131,6 +23203,23 @@ int ts_has_own_dyn(tsv obj, tsv keyv){
+@@ -23131,6 +23212,23 @@ int ts_has_own_dyn(tsv obj, tsv keyv){
    return r;
  }
  
@@ -1393,7 +1818,7 @@ index 7d49a21..5575b23 100644
  /* ---- Object.prototype methods (this = args[0]) ---- */
  tsv ts_objproto_tostring_call(tsv v);
  tsv ts_objproto_toString(tsv* args, int n){ return ts_objproto_tostring_call(n > 0 ? args[0] : TS_UNDEFINED); }
-@@ -23333,7 +23422,9 @@ static void arrproto_null_receiver(const char* name){
+@@ -23333,7 +23431,9 @@ static void arrproto_null_receiver(const char* name){
    }
    ts_throw_type_error_msg("Cannot convert undefined or null to object");
  }
@@ -1404,7 +1829,7 @@ index 7d49a21..5575b23 100644
    if (ts_is_null(recv) || ts_is_undef(recv)) arrproto_null_receiver(name);
    ts_gc_root(&recv);
    tsv out = ts_new_array(0); ts_gc_root(&out);
-@@ -23343,16 +23434,112 @@ static tsv arrproto_elements(tsv recv, const char* name){
+@@ -23343,16 +23443,112 @@ static tsv arrproto_elements(tsv recv, const char* name){
      double d = ts_number_coerce(ts_get(recv, ts_intern_field("length", 6)));
      uint32_t len = !(d > 0) ? 0 : d > 4294967295.0 ? 4294967295u : (uint32_t)d;
      int str = ts_is_str(recv);
@@ -1519,7 +1944,7 @@ index 7d49a21..5575b23 100644
  /* sort / reverse / fill / copyWithin over an array-like receiver: the elements read through the
     receiver into an array, the array algorithm, the result written back index by index (a Proxy's
     set trap sees every store, as ECMA-262's algorithms store them). */
-@@ -23417,10 +23604,14 @@ static tsv arrlike_fill(tsv recv, tsv v, double start, double end, int has_start
+@@ -23417,10 +23613,14 @@ static tsv arrlike_fill(tsv recv, tsv v, double start, double end, int has_start
  }
  static tsv arrlike_copy_within(tsv recv, double target, double start, double end, int has_end){
    ts_gc_root(&recv);
@@ -1538,7 +1963,7 @@ index 7d49a21..5575b23 100644
    return recv;
  }
  /* A mutator's receiver that is an object but not an array (a Proxy around one, an array-like): the
-@@ -23451,7 +23642,7 @@ tsv ts_arrproto_toString(tsv* a, int n){
+@@ -23451,7 +23651,7 @@ tsv ts_arrproto_toString(tsv* a, int n){
        tsv recv = a[0]; ts_gc_root(&recv);
        tsv join = ts_get(recv, ts_intern_field("join", 4));
        ts_gc_unroot(1);
@@ -1547,7 +1972,7 @@ index 7d49a21..5575b23 100644
      }
      return ts_objproto_toString(a, n);
    }
-@@ -23459,17 +23650,20 @@ tsv ts_arrproto_toString(tsv* a, int n){
+@@ -23459,17 +23659,20 @@ tsv ts_arrproto_toString(tsv* a, int n){
  }
  /* the specification answers an empty array before it converts fromIndex */
  static int arrproto_empty(tsv recv){ ts_array* x = as_arr(recv); return x && x->len == 0; }
@@ -1575,7 +2000,7 @@ index 7d49a21..5575b23 100644
    for(int k=1;k<n;k++) out=ts_array_concat(out, a[k]);
    ts_gc_unroot(1);
    return out;
-@@ -23491,7 +23685,14 @@ tsv ts_arrproto_reverse(tsv* a, int n){
+@@ -23491,7 +23694,14 @@ tsv ts_arrproto_reverse(tsv* a, int n){
    if (arrproto_generic(a[0], "reverse")) return arrlike_reverse(a[0]);
    arrproto_mutating(a[0], "reverse"); return ts_array_reverse(a[0]);
  }
@@ -1591,7 +2016,7 @@ index 7d49a21..5575b23 100644
  tsv ts_arrproto_fill(tsv* a, int n){
    if (ts_is_typed_array(a[0])) return ta_m_fill(a, n);
    double start = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
-@@ -23500,7 +23701,10 @@ tsv ts_arrproto_fill(tsv* a, int n){
+@@ -23500,7 +23710,10 @@ tsv ts_arrproto_fill(tsv* a, int n){
    arrproto_mutating(a[0], "fill");
    return ts_array_fill(a[0], n>1?a[1]:TS_UNDEFINED, start, end, n>2, has_end);
  }
@@ -1603,7 +2028,7 @@ index 7d49a21..5575b23 100644
  tsv ts_arrproto_sort(tsv* a, int n){ if (arrproto_generic(a[0], "sort")) return arrlike_sort(a[0], n>1?a[1]:TS_UNDEFINED); arrproto_mutating(a[0], "sort"); return ts_array_sort(a[0], n>1?a[1]:TS_UNDEFINED); }
  /* callback-taking methods: the callback is args[1] (a ts_func/closure). */
  /* The callback of an iteration method bound to the call's thisArg
-@@ -23511,11 +23715,10 @@ tsv ts_callback_with_this(tsv cb, tsv thisArg){
+@@ -23511,11 +23724,10 @@ tsv ts_callback_with_this(tsv cb, tsv thisArg){
    tsv a[2] = { cb, thisArg };
    return ts_funcproto_bind(a, 2);
  }
@@ -1619,7 +2044,7 @@ index 7d49a21..5575b23 100644
  tsv ts_arrproto_splice(tsv* a, int n){
    if (arrproto_generic(a[0], "splice")) return arrlike_splice(a[0], a + 1, n - 1);
    arrproto_mutating(a[0], "splice");
-@@ -23529,7 +23732,7 @@ tsv ts_arrproto_splice(tsv* a, int n){
+@@ -23529,7 +23741,7 @@ tsv ts_arrproto_splice(tsv* a, int n){
    ts_gc_unroot(1);
    return r;
  }
@@ -1628,7 +2053,7 @@ index 7d49a21..5575b23 100644
  tsv ts_arrproto_copyWithin(tsv* a, int n){
    if (ts_is_typed_array(a[0])) return ta_m_copy_within(a, n);
    double to = n>1 ? ts_number_coerce(a[1]) : 0, from = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
-@@ -23538,14 +23741,34 @@ tsv ts_arrproto_copyWithin(tsv* a, int n){
+@@ -23538,14 +23750,34 @@ tsv ts_arrproto_copyWithin(tsv* a, int n){
    arrproto_mutating(a[0], "copyWithin");
    return ts_array_copy_within(a[0], to, from, end, has_end);
  }
@@ -1668,7 +2093,7 @@ index 7d49a21..5575b23 100644
    tsv items=ts_new_array(0); ts_gc_root(&items);
    for(int k=3;k<n;k++) ts_array_push(items, a[k]);
    int has_dc = (n>=3) || (n<=1);   /* toSpliced() copies; toSpliced(start) deletes to the end */
-@@ -23553,10 +23776,10 @@ tsv ts_arrproto_toSpliced(tsv* a, int n){
+@@ -23553,10 +23785,10 @@ tsv ts_arrproto_toSpliced(tsv* a, int n){
    ts_gc_unroot(1);
    return r;
  }
@@ -1683,7 +2108,7 @@ index 7d49a21..5575b23 100644
  
  /* The runtime-owned Array.prototype. Created and populated by the emitted setup
     (ts_setup_array_proto, which knows the per-program method-name ids) via
-@@ -25777,9 +26000,9 @@ static void ta_set_key(tsv obj, ts_key key, tsv val){
+@@ -25777,9 +26009,9 @@ static void ta_set_key(tsv obj, ts_key key, tsv val){
    }
    if (key == g_ta_k_length || key == g_ta_k_byte_length || key == g_ta_k_byte_offset || key == g_ta_k_buffer){
      if (!find_slot((ts_object*)ta_ptr(obj), key, 0)){
@@ -1695,7 +2120,7 @@ index 7d49a21..5575b23 100644
        ts_throw_type_error_msg(buf);
      }
    }
-@@ -27165,7 +27388,11 @@ void ts_throw_receiver(tsv s){
+@@ -27165,7 +27397,11 @@ void ts_throw_receiver(tsv s){
    ts_throw_type_error_msg("a value typed as a string is not one");
    abort();
  }
@@ -1708,7 +2133,7 @@ index 7d49a21..5575b23 100644
  void ts_throw_method_receiver(tsv v, const char* name){ ts_throw_cannot_read(v, name); }
  static tsv ts_throw_cannot_read(tsv obj, const char* prop){
    const char* what = ts_is_null(obj) ? "null" : "undefined";
-@@ -27376,7 +27603,7 @@ double ts_str_charcodeat_dynamic(tsv recv, double idx){
+@@ -27376,7 +27612,7 @@ double ts_str_charcodeat_dynamic(tsv recv, double idx){
    return ts_number_coerce(r);
  }
  tsv ts_get_checked(tsv obj, ts_key key){
@@ -1717,7 +2142,7 @@ index 7d49a21..5575b23 100644
    return ts_get(obj, key);
  }
  tsv ts_get_checked_cold(tsv obj, ts_key key){ return ts_get_checked(obj, key); }
-@@ -27393,7 +27620,7 @@ void ts_set_cold(tsv obj, ts_key key, tsv val){ ts_set(obj, key, val); }
+@@ -27393,7 +27629,7 @@ void ts_set_cold(tsv obj, ts_key key, tsv val){ ts_set(obj, key, val); }
  /* (ts_rt.h) The read and the store of a property of a receiver that is no object, where only an instance,
     undefined or null can stand: both throw. */
  tsv ts_get_no_object(tsv obj, ts_key key){
@@ -1726,7 +2151,7 @@ index 7d49a21..5575b23 100644
    ts_throw_type_error("a value typed as an instance of a class is not an object");
  }
  void ts_method_of_no_object(tsv recv, const char* name, int setter){
-@@ -27847,7 +28074,7 @@ __attribute__((noinline)) static tsv ts_get_pic_checked_slow(tsv obj, ts_key key
+@@ -27847,7 +28083,7 @@ __attribute__((noinline)) static tsv ts_get_pic_checked_slow(tsv obj, ts_key key
    TS_RT_STAT_PIC_OOL();
    RT_STAT_KEY(g_key_ool_get, key);
    if (ts_is_null(obj) || ts_is_undef(obj))
@@ -1735,7 +2160,7 @@ index 7d49a21..5575b23 100644
    TS_RT_STAT_PIC_GET_CALL();
    if (TS_RT_UNLIKELY(g_has_wrappers) && TS_TOP16(obj) == TS_SEL_OBJECT){
      /* a String object's character: two of one shape can differ in length, so no site remembers it */
-@@ -28359,7 +28586,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
+@@ -28359,7 +28595,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
    /* a Proxy receiver: its [[Set]] at once (as ts_set performs it) */
    if (g_has_proxies && TS_TOP16(obj) == TS_SEL_OBJECT && ((ts_gc_header*)ts_obj_ptr(obj))->kind == TS_KIND_PROXY){
      if (key_is_private(key)) proxy_priv_set(obj, key, val);
@@ -1744,7 +2169,7 @@ index 7d49a21..5575b23 100644
      return;
    }
    /* a megamorphic site: a sized receiver's slot through the registry's cache
-@@ -28486,6 +28713,7 @@ tsv ts_get_dyn_checked(tsv obj, tsv keyv){
+@@ -28486,6 +28722,7 @@ tsv ts_get_dyn_checked(tsv obj, tsv keyv){
      char tmp[128]; const char* prop = NULL;
      if (ts_is_str(keyv)){ ts_strview kv = ts_str_view_typed(keyv); uint32_t n = kv.len < sizeof(tmp)-1 ? kv.len : (uint32_t)sizeof(tmp)-1; for(uint32_t i=0;i<n;i++) tmp[i]=(char)ts_str_cu_at_view(kv,i); tmp[n]=0; prop=tmp; }
      else if (ts_is_num(keyv)){ ts_fmt_num(ts_to_num(keyv), tmp, sizeof tmp); prop=tmp; }
@@ -1752,7 +2177,7 @@ index 7d49a21..5575b23 100644
      return ts_throw_cannot_read(obj, prop);
    }
    return ts_get_dyn(obj, keyv);
-@@ -28557,7 +28785,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
+@@ -28557,7 +28794,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
  void ts_set_dyn(tsv obj, tsv keyv, tsv v){
    if (g_has_proxies && ts_is_proxy(obj)){
      if (ts_is_str(keyv)){ ts_key key; if (ts_key_from_value(keyv, &key) && key_is_private(key)){ proxy_priv_set(obj, key, v); return; } }
@@ -1761,7 +2186,7 @@ index 7d49a21..5575b23 100644
    }
    if (ts_is_str(keyv)){
      ts_gc_root(&obj); ts_gc_root(&v);
-@@ -28576,9 +28804,10 @@ void ts_set_dyn(tsv obj, tsv keyv, tsv v){
+@@ -28576,9 +28813,10 @@ void ts_set_dyn(tsv obj, tsv keyv, tsv v){
      /* any other number is a property key (ToString), below */
    }
    if (ts_is_num(keyv) && ts_is_typed_array(obj)){ ta_set_by_number(obj, keyv, v); return; }
@@ -1775,7 +2200,7 @@ index 7d49a21..5575b23 100644
      ts_gc_root(&obj); ts_gc_root(&v);
      ts_key key;
      int ok = ts_key_from_value(keyv, &key);
-@@ -28598,7 +28827,7 @@ void ts_set_dyn_pic(tsv obj, tsv keyv, tsv v, ts_prop_ic* ic){
+@@ -28598,7 +28836,7 @@ void ts_set_dyn_pic(tsv obj, tsv keyv, tsv v, ts_prop_ic* ic){
      int ok = ts_key_from_value(keyv, &key);
      if (ok) ts_set_pic(obj, key, v, ic);
      ts_gc_unroot(2);
@@ -1784,7 +2209,7 @@ index 7d49a21..5575b23 100644
  }
  
  /* ---------------- Reflect (static reflection namespace) ----------------------
-@@ -29209,6 +29438,28 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
+@@ -29209,6 +29447,28 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
    ts_frame_pop(&F.h);
    return ok;
  }
@@ -1813,7 +2238,7 @@ index 7d49a21..5575b23 100644
  /* === HAS === */
  static void proxy_inv_has(tsv target, tsv keyv, int trapResult){
    if (trapResult) return;
-@@ -29346,9 +29597,9 @@ static int chain_exotic_set(ts_object* p, ts_key key, tsv receiver, tsv val, ts_
+@@ -29346,9 +29606,9 @@ static int chain_exotic_set(ts_object* p, ts_key key, tsv receiver, tsv val, ts_
    tsv argv[4] = { target, keyv, val, receiver };
    int ok = ts_truthy(invoke_with_this(trap, handler, argv, 4));
    if (!ok){
@@ -1932,10 +2357,63 @@ index 4bf5d34..27e763b 100644
 +interface HasX { x: number }
 +for (const big of [0n, 1n] as any[]) { const b: boolean = big, s: string = big, o: HasX = big, u: HasX | undefined = big; t("bigint", () => [b ? 1 : 2, s ? 1 : 2, o ? 1 : 2, !o, u ? 1 : 2, u && 3, o || 4].join()); }
  export {};
+diff --git a/tests/conformance/exhaustive/objects/own_property_named_has_own.ts b/tests/conformance/exhaustive/objects/own_property_named_has_own.ts
+new file mode 100644
+index 0000000..1b0f5d1
+--- /dev/null
++++ b/tests/conformance/exhaustive/objects/own_property_named_has_own.ts
+@@ -0,0 +1,22 @@
++// `hasOwnProperty` and the other methods of Object.prototype where the data names a property so, and where no Object.prototype is behind
++// the object: V8 calls what is there, or throws.
++const t = (n: string, f: () => unknown): void => { try { console.log(n, f()); } catch (e) { console.log(n, (e as Error).name); } };
++const names = ["zz", "hasOwn" + "Property", "isPrototype" + "Of", "toStr" + "ing", "propertyIs" + "Enumerable", "toLocale" + "String", "valueOf".slice(0) + ""];
++for (const name of names) for (const v of [1, null, "s", true, {}]) {
++  const o: any = JSON.parse(JSON.stringify({ [name]: v, a: 1 })); const r: Record<string, unknown> = o; const b: { a: number } = o;
++  t(name + " own any", () => o.hasOwnProperty("a")); t(name + " own rec", () => r.hasOwnProperty("a")); t(name + " own typed", () => b.hasOwnProperty("a")); t(name + " isProto", () => o.isPrototypeOf(o)); t(name + " isProto typed", () => b.isPrototypeOf(o)); t(name + " enum", () => o.propertyIsEnumerable("a")); t(name + " enum typed", () => b.propertyIsEnumerable("a"));
++  t(name + " str", () => o.toString()); t(name + " str typed", () => b.toString()); t(name + " str rec", () => r.toString()); t(name + " loc", () => o.toLocaleString()); t(name + " loc typed", () => b.toLocaleString()); t(name + " valueOf", () => o.valueOf() === o); t(name + " valueOf typed", () => (b.valueOf() as any) === o); t(name + " String", () => String(o)); t(name + " tpl", () => `${b}`); t(name + " plus", () => "" + (b as any)); t(name + " num", () => +o);
++}
++const n: any = Object.create(null); n.a = 1; const nr: Record<string, number> = n; const nt: { a: number } = n;
++t("null own", () => n.hasOwnProperty("a")); t("null own rec", () => nr.hasOwnProperty("a")); t("null own typed", () => nt.hasOwnProperty("a")); t("null str", () => n.toString()); t("null str typed", () => nt.toString()); t("null String", () => String(n)); t("null isProto", () => n.isPrototypeOf(n)); t("null isProto typed", () => nt.isPrototypeOf(n)); t("null enum typed", () => nt.propertyIsEnumerable("a")); t("null loc typed", () => nt.toLocaleString()); t("null valueOf typed", () => nt.valueOf()); t("null tpl", () => `${nt}`);
++t("call", () => Object.prototype.hasOwnProperty.call(n, "a"));
++const log: string[] = [];
++const px: any = new Proxy({ a: 1 }, { get(t, k, r) { log.push("get " + String(k)); return Reflect.get(t, k, r); }, getOwnPropertyDescriptor(t, k) { log.push("own " + String(k)); return Reflect.getOwnPropertyDescriptor(t, k); } });
++t("proxy", () => px.hasOwnProperty("a")); t("proxy no", () => px.hasOwnProperty("b")); console.log(log.join("; "));
++t("proxy of null", () => (new Proxy(Object.create(null), {}) as any).hasOwnProperty("a"));
++const u: any = undefined, z: any = null;
++for (const v of [u, z]) try { v.hasOwnProperty("a"); } catch (e) { console.log((e as Error).message); }
++class K { x = 1; static s = 2; } const k: any = new K();
++t("class", () => [k.hasOwnProperty("x"), k.hasOwnProperty("y"), (K as any).hasOwnProperty("s"), (K as any).hasOwnProperty("q")]); t("array", () => [[1].hasOwnProperty(0), [1].hasOwnProperty("length"), ([1] as any).hasOwnProperty(1)]); t("string", () => ["ab".hasOwnProperty(1), "ab".hasOwnProperty(2), (5 as any).hasOwnProperty("a")]); t("map", () => new Map().hasOwnProperty("size")); t("fn", () => (() => 1).hasOwnProperty("length"));
++const kid = Object.create(Object.create(null)); t("grandchild of null", () => kid.hasOwnProperty("a")); const plain = Object.create({ a: 1 }); t("child", () => plain.hasOwnProperty("a")); Object.setPrototypeOf(k, null); t("relinked", () => k.hasOwnProperty("x"));
++export {};
 diff --git a/tests/conformance/exhaustive/strings/lie_methods.ts b/tests/conformance/exhaustive/strings/lie_string_methods.ts
 similarity index 100%
 rename from tests/conformance/exhaustive/strings/lie_methods.ts
 rename to tests/conformance/exhaustive/strings/lie_string_methods.ts
+diff --git a/tests/lying_types/README.md b/tests/lying_types/README.md
+index 742ba8b..269735c 100644
+--- a/tests/lying_types/README.md
++++ b/tests/lying_types/README.md
+@@ -5,7 +5,7 @@ does not have, a parameter without its argument, a value out of `any`. V8 reads
+ type can answer another value and say nothing.
+ 
+ `scripts/kpi.sh base` counts how many of them (with `tests/conformance/exhaustive/classes/sibling_*.ts`, where a sibling's object
+-stands behind a class type, and `tests/open_cases/shadowed_methods`) end in
++stands behind a class type) end in
+ 
+ - V8's output,
+ - a loud refusal (a compile-time error, a TypeError V8 does not throw),
+diff --git a/tests/open_cases/shadowed_methods/own_property_that_is_no_function.ts b/tests/open_cases/shadowed_methods/own_property_that_is_no_function.ts
+deleted file mode 100644
+index 2f811eb..0000000
+--- a/tests/open_cases/shadowed_methods/own_property_that_is_no_function.ts
++++ /dev/null
+@@ -1,6 +0,0 @@
+-// `hasOwnProperty` of an object whose data names a property so: V8 calls the property, a TypeError; garnet answers the question. What
+-// the program itself spells is seen (exporter.ts `definesHasOwn`), a name that comes with the data is not (here it is put together).
+-const says = (name: string, f: () => unknown): void => { try { f(); console.log(name, "answered"); } catch (e) { console.log(name, e instanceof TypeError); } };
+-const j: any = JSON.parse('{"hasOwnPrope' + 'rty":1,"isPrototypeOf":2}');
+-says("out of JSON", () => j.hasOwnProperty("isPrototypeOf"));
+-export {};
 diff --git a/tests/type_proofs/sibling_store_past_the_end.json b/tests/type_proofs/sibling_store_past_the_end.json
 index 4e1c1d6..95bdaab 100644
 --- a/tests/type_proofs/sibling_store_past_the_end.json
