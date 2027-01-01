@@ -29,9 +29,13 @@ echo "== $2"; cat build/kpi.tsv
 cp build/kpi/tsc-build.log build/kpi.tsv "$O/"
 grep -c "\[loose\]" build/kpi/tsc-build.log; grep "\[loose\] all\|\[unsure-numbers\]" build/kpi/tsc-build.log | cut -c1-300 | head -20
 grep "\[who\]" build/kpi/tsc-build.log | sort | uniq -c | sort -rn | head -40
-echo "bool tests: $(grep -c "\[bool-test\]" build/kpi/tsc-build.log)"
-grep "\[bool-test\]" build/kpi/tsc-build.log | sort | uniq -c | sort -rn | head -90
-grep "\[bool-test\]" build/kpi/tsc-build.log | sed "s/.*\] //; s/ .*//" | sort | uniq -c | sort -rn | head
-
-grep -h "\[bool-fields\]" build/kpi/tsc-build.log | head -3
-echo "shadowed: $(grep -c "\[shadowed\]" build/kpi/tsc-build.log)"; grep "\[shadowed\]" build/kpi/tsc-build.log | head -60
+L=build/kpi/tsc-build.log
+echo "bool tests: $(grep -c "\[bool-test\]" $L)"
+grep "\[bool-test\]" $L | sort | uniq -c | sort -rn | head -130
+grep "\[bool-test\]" $L | sed "s/.*\] //; s/ .*//" | sort | uniq -c | sort -rn | head
+echo "fields out: $(grep "\[bool-field-out\]" $L | sed 's/ in .*//' | sort -u | wc -l)"
+echo "WHY fields"; grep "\[bool-field-out\]" $L | sed 's/.*[^:]: //; s/ of .*//; s/result.*/result/; s/field .*/field/' | cut -c1-60 | sort | uniq -c | sort -rn | head -40
+for f in strictNullChecks isDeclarationFile fastMode noImplicitAny destroyed isTypeOnly exactOptionalPropertyTypes commentsDisabled isTypeOf readonly isReadonly isDistributive exited bounded beats hasParseErrors preserveSourceNewlines c6856_timeline isExportEquals shared; do grep "\[bool-field-out\] $f in" $L | cut -c1-230 | head -3; done
+grep "\[bool-field-out\]" $L | grep -v "parameter of" | cut -c1-200 | head -90
+echo "results out: $(grep -c "\[bool-result-out\]" $L)"; grep "\[bool-result-out\]" $L | cut -c1-200 | head -120
+grep -h "\[bool-fields\]" $L | head -3
