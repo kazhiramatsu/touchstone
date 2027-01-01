@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q cf8b6ce38f1b055d9e85f20b953a381dc83cd0ed
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 57fc887cfc1c9d3f1b6c22126b96574c8153e4b7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
