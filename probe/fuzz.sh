@@ -4,16 +4,16 @@
 set -u
 G=$1; P=$2; cd "$G"
 export PYTHONDONTWRITEBYTECODE=1
-for j in 0 1; do a=$((5000 + (P * 4 + j) * 70)); bash scripts/fuzz/run.sh lies $a $((a + 69)) > lies$j.log 2>&1 & done
-for k in absent numbers writes; do a=$((130000 + P * 20)); bash scripts/fuzz/run.sh $k $a $((a + 19)) > $k.log 2>&1 & done
+for j in 0 1; do a=$((9000 + (P * 4 + j) * 70)); bash scripts/fuzz/run.sh lies $a $((a + 69)) > lies$j.log 2>&1 & done
+for k in absent numbers writes; do a=$((150000 + P * 20)); bash scripts/fuzz/run.sh $k $a $((a + 19)) > $k.log 2>&1 & done
 wait
-for k in statements features objects; do a=$((130000 + P * 20)); bash scripts/fuzz/run.sh $k $a $((a + 19)) > $k.log 2>&1 & done
+for k in statements features objects; do a=$((150000 + P * 20)); bash scripts/fuzz/run.sh $k $a $((a + 19)) > $k.log 2>&1 & done
 wait
 bad=0
 for f in lies?.log absent.log numbers.log writes.log statements.log features.log objects.log; do echo "== $f"; grep -v "\] at " $f | head -40; grep -qE "^(DIFF|BUILD)" $f && bad=1; done
 for f in $(ls build/fuzz/found/*.ts 2>/dev/null | head -3); do echo "=== $f"; cat $f; diff ${f%.ts}.v8 ${f%.ts}.aot | head -8; done
 mkdir -p exact && mv build/fuzz/found/* exact/ 2>/dev/null
-for j in 2 3; do a=$((5000 + (P * 4 + j) * 70)); TSAOT_CHECKED_NUMBERS=1 bash scripts/fuzz/run.sh lies $a $((a + 69)) > checked$j.log 2>&1 & done
+for j in 2 3; do a=$((9000 + (P * 4 + j) * 70)); TSAOT_CHECKED_NUMBERS=1 bash scripts/fuzz/run.sh lies $a $((a + 69)) > checked$j.log 2>&1 & done
 wait
 python3 - <<'P' || bad=1
 import glob,sys
