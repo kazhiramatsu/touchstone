@@ -10,6 +10,7 @@ case "$2" in
   noref) sed -i '1i #define TSAOT_X_NO_REF 1' runtime/ts_rt.h;;
   nostr) sed -i '1i #define TSAOT_X_NO_STR 1' runtime/ts_rt.h;;
   nobool) sed -i '1i #define TSAOT_X_NO_BOOL 1' runtime/ts_rt.h;;
+  b_*) export TSAOT_X_BOOL=${2#b_},copy;;
   siblings) export TSAOT_SIBLING_FIELDS=0;;
   keyscomp) export TSAOT_X=keys,computed;;
   none) export TSAOT_X=keys,computed,any,arg TSAOT_LOOSE_CONTENTS=0 TSAOT_PARAM_CLASS_HINTS=0;;

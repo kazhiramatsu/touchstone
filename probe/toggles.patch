@@ -1,5 +1,5 @@
 diff --git a/analyzer/src/emit_c.rs b/analyzer/src/emit_c.rs
-index 56993de..77efbbb 100644
+index 56993de..16545f5 100644
 --- a/analyzer/src/emit_c.rs
 +++ b/analyzer/src/emit_c.rs
 @@ -2626,7 +2626,7 @@ struct Ctx<'a> {
@@ -46,7 +46,7 @@ index 56993de..77efbbb 100644
          } else {
              format!("ts_truthy_fast({})", self.vname(id))
          }
-@@ -3323,10 +3328,138 @@ struct TypedKeyLocals {
+@@ -3323,12 +3328,158 @@ struct TypedKeyLocals {
      decl_ref: BTreeSet<u32>,
      decl_str: BTreeSet<u32>,
      decl_bool: BTreeSet<u32>,
@@ -184,12 +184,32 @@ index 56993de..77efbbb 100644
 +    let sure = if program.version >= 2 && program.strict_type_optimizations.enabled { sure_booleans(program) } else { BTreeMap::new() };
      for f in &program.functions {
          let mut sets = TypedKeyLocals::default();
++        let assumed: BTreeSet<String> = std::env::var("TSAOT_X_BOOL").map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default();
++        let mut kinds: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
++        if !assumed.is_empty() {
++            let mut flat: Vec<&Inst> = Vec::new();
++            flatten_inst(&f.body, &mut flat);
++            for p in &f.params { kinds.entry(p.0).or_default().insert("param"); }
++            for inst in flat {
++                let Some(d) = inst_def(inst) else { continue };
++                kinds.entry(d).or_default().insert(match inst {
++                    Inst::LoadField { .. } => "field",
++                    Inst::Call { callee: CalleeRef::Direct { .. } | CalleeRef::Set { .. }, .. } => "call",
++                    Inst::Call { .. } => "method",
++                    Inst::Copy { .. } | Inst::Const { .. } => "copy",
++                    _ => "other",
++                });
++            }
++        }
++        let sure_x = |id: u32| kinds.get(&id).is_some_and(|k| k.iter().all(|k| assumed.contains(*k)));
          for l in &f.locals {
-@@ -3339,15 +3472,19 @@ fn typed_key_locals(program: &Program) -> BTreeMap<u32, TypedKeyLocals> {
+             match l.key_kind.as_deref().or(l.ty_kind.as_deref()) {
+                 Some("string") => { sets.str_keys.insert(l.id.0); }
+@@ -3339,15 +3490,19 @@ fn typed_key_locals(program: &Program) -> BTreeMap<u32, TypedKeyLocals> {
                  match l.ty_kind.as_deref() {
                      Some("reference") => { sets.decl_ref.insert(l.id.0); }
                      Some("string") => { sets.decl_str.insert(l.id.0); }
-+                    Some("boolean") if sure.get(&f.id.0).is_some_and(|s| s.contains(&l.id.0)) => { sets.sure_bool.insert(l.id.0); }
++                    Some("boolean") if sure.get(&f.id.0).is_some_and(|s| s.contains(&l.id.0)) || sure_x(l.id.0) => { sets.sure_bool.insert(l.id.0); }
                      Some("boolean") => { sets.decl_bool.insert(l.id.0); }
                      _ => {}
                  }
@@ -206,7 +226,7 @@ index 56993de..77efbbb 100644
      out
  }
  
-@@ -4839,7 +4976,7 @@ fn inst_never_freezes(inst: &Inst, env: &NfEnv<'_>) -> bool {
+@@ -4839,7 +4994,7 @@ fn inst_never_freezes(inst: &Inst, env: &NfEnv<'_>) -> bool {
                      && env.all_coercions_nf
                      && env.all_getters_nf;
              }
@@ -215,7 +235,7 @@ index 56993de..77efbbb 100644
                  return closed_receivers()
                      && env.no_numeric_accessors
                      && (args.first().is_some_and(|a| env.known_arrays.contains(&a.0)) || env.all_sync_iterators_nf);
-@@ -6085,7 +6222,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
+@@ -6085,7 +6240,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
                  _ => false,
              },
              Inst::CallBuiltinStatic { builtin, .. } => {
@@ -224,7 +244,7 @@ index 56993de..77efbbb 100644
                      || ta_ctor_elem(builtin).is_some()
                      || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
                      || builtin.starts_with("error.new:")
-@@ -6657,7 +6794,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
+@@ -6657,7 +6812,7 @@ fn non_nullish_narrowing_for(f: &Function, ctx: &Ctx, use_param_facts: bool) ->
                      }
                  }
                  Inst::CallBuiltinStatic { dst: Some(d), builtin, args } => {
@@ -233,7 +253,16 @@ index 56993de..77efbbb 100644
                          || ta_ctor_elem(builtin).is_some()
                          || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
                          || builtin.starts_with("error.new:")
-@@ -12004,7 +12141,7 @@ fn array_locals(
+@@ -10962,7 +11117,7 @@ fn non_heap_builtin(name: &str) -> bool {
+         "string.isWellFormed" | "map.has" | "map.delete" | "map.size" | "map.clear" |
+         "map.forEach" | "set.has" | "set.delete" | "set.size" | "set.clear" | "set.forEach" |
+         "weakmap.has" | "weakmap.delete" | "weakset.has" | "weakset.delete" |
+-        "object.hasOwn" | "object.is" | "arraybuffer.isView" | "instanceof" |
++        "object.hasOwn" | "object.hasOwnCalled" | "object.is" | "arraybuffer.isView" | "instanceof" |
+         "instanceof.hook" | "instanceof.dyn" | "tdz.hole" | "json.stringify.len" |
+         "json.stringify.indent.len" | "json.num.len" | "json.string.len" | "json.dom.stringify.len" |
+         "regexp.objectTest" | "regexp.quickTest" | "regexp.objectSearch" | "regexp.quickSearch" |
+@@ -12004,7 +12159,7 @@ fn array_locals(
          let Some(d) = inst_def_local(inst) else { continue };
          let def = match inst {
              Inst::AllocArray { .. } | Inst::ArraySlice { .. } => Def::Level(ARR_ALWAYS),
@@ -242,7 +271,7 @@ index 56993de..77efbbb 100644
              Inst::Const { value: ConstVal::Undef | ConstVal::Null, .. } => Def::Level(ARR_MAYBE),
              Inst::Copy { src, .. } => Def::Copy(src.0),
              Inst::LoadField { obj, field, cls, .. } => Def::Level(
-@@ -13004,6 +13141,11 @@ fn infer_typed_array_facts(
+@@ -13004,6 +13159,11 @@ fn infer_typed_array_facts(
      }
      facts
  }
@@ -254,7 +283,7 @@ index 56993de..77efbbb 100644
  /// TSAOT_KNOWN_ARRAYS=0 keeps the receiver test of every array read, store and push.
  fn known_arrays_enabled() -> bool {
      static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-@@ -13061,7 +13203,7 @@ fn known_array_locals(f: &Function) -> BTreeSet<u32> {
+@@ -13061,7 +13221,7 @@ fn known_array_locals(f: &Function) -> BTreeSet<u32> {
      }
      for inst in &flat {
          match inst {
@@ -263,7 +292,7 @@ index 56993de..77efbbb 100644
                  known.insert(d.0);
              }
              Inst::AllocArray { dst, .. } if known_array_literals_enabled() && once(dst.0) => {
-@@ -14717,7 +14859,7 @@ fn compute_const_string_sets(
+@@ -14717,7 +14877,7 @@ fn compute_const_string_sets(
                  str_top.insert(dst.0);
              }
              Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
@@ -272,7 +301,7 @@ index 56993de..77efbbb 100644
              {
                  arr_defs.insert(dst.0);
                  obj_bad.insert(dst.0);
-@@ -14756,7 +14898,7 @@ fn compute_const_string_sets(
+@@ -14756,7 +14916,7 @@ fn compute_const_string_sets(
              Inst::ArrayLen { dst, arr } => [Some(dst.0), Some(arr.0), None],
              Inst::Copy { dst, src } => [Some(dst.0), Some(src.0), None],
              Inst::CallBuiltinStatic { dst, builtin, args }
@@ -281,7 +310,7 @@ index 56993de..77efbbb 100644
              {
                  [dst.map(|d| d.0), Some(args[0].0), None]
              }
-@@ -14817,7 +14959,7 @@ fn compute_const_string_sets(
+@@ -14817,7 +14977,7 @@ fn compute_const_string_sets(
                      if obj_bad.contains(&src.0) { obj_bad.insert(dst.0); }
                  }
                  Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
@@ -290,7 +319,7 @@ index 56993de..77efbbb 100644
                  {
                      if arr_bad.contains(&dst.0) { arr_bad.insert(args[0].0); }
                      if arr_bad.contains(&args[0].0) { arr_bad.insert(dst.0); }
-@@ -15014,7 +15156,7 @@ fn compute_const_string_sets(
+@@ -15014,7 +15174,7 @@ fn compute_const_string_sets(
                      }
                  }
                  Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
@@ -299,7 +328,7 @@ index 56993de..77efbbb 100644
                  {
                      let src = args[0].0;
                      if !arr_bad.contains(&dst.0) && !arr_bad.contains(&src) {
-@@ -15150,7 +15292,7 @@ fn compute_const_string_sets(
+@@ -15150,7 +15310,7 @@ fn compute_const_string_sets(
                      }
                  }
                  Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
@@ -308,7 +337,7 @@ index 56993de..77efbbb 100644
                  {
                      if arr_bad.contains(&args[0].0) && arr_bad.insert(dst.0) {
                          bad_changed = true;
-@@ -20027,7 +20169,7 @@ fn infer_param_objects_and_frozen(
+@@ -20027,7 +20187,7 @@ fn infer_param_objects_and_frozen(
                                  }
                              }
                              Inst::CallBuiltinStatic { dst: Some(d), builtin, .. } => {
@@ -317,7 +346,37 @@ index 56993de..77efbbb 100644
                                      || ta_ctor_elem(builtin).is_some()
                                      || matches!(builtin.as_str(), "object.keys" | "object.create" | "array.newLength" | "array.from")
                                      || builtin.starts_with("error.new:")
-@@ -27548,6 +27690,7 @@ fn emit_i64_function(
+@@ -22423,6 +22583,8 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+             };
+             let text = &texts[i];
+             let nothing: BTreeSet<u32> = flat.iter().filter_map(|inst| match inst { Inst::Const { dst, value: ConstVal::Undef } => Some(dst.0), _ => None }).collect();
++            // (null is 0 in a sum, which no number's place has: by a literal behind another object's type)
++            let nulls: BTreeSet<u32> = flat.iter().filter(|_| loose_properties).filter_map(|inst| match inst { Inst::Const { dst, value: ConstVal::Null } => Some(dst.0), _ => None }).collect();
+             let mut stores: Vec<((u32, u32), u8, u32)> = Vec::new();
+             let reach_store = |obj: u32, name: Option<&str>, stored: u8, src: u32, stores: &mut Vec<((u32, u32), u8, u32)>| {
+                 if stored > 0 {
+@@ -22439,7 +22601,7 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+                     Inst::StoreGlobal { gref, src } if raise(&mut unsure_global, gref.0, level(src.0)) => {
+                         to!(level(src.0)).extend(globals.get(&gref.0).into_iter().flatten().copied());
+                     }
+-                    Inst::StoreField { obj, field, src, cls, .. } if level(src.0) > 0 => {
++                    Inst::StoreField { obj, field, src, cls, .. } if level(src.0) > 0 || nulls.contains(&src.0) => {
+                         for slot in slots(i, obj.0, *cls, field.0) {
+                             let slot = if slot.0 == ANY && literals[i].contains(&obj.0) { (LITERAL, slot.1) } else { slot };
+                             // (of a type parameter: what the function's callers give, where the function is not a specialization's)
+@@ -22448,7 +22610,10 @@ pub(crate) fn mark_unsure_numbers(program: &mut Program) {
+                                 l.id.0 == src.0 && !matches!(l.ref_kind, RefKind::Primitive) && !l.nullable_numeric
+                                     && (l.loose != ABSENT || (of_lent && (!matches!(l.ref_kind, RefKind::Unknown) || marked[i].contains(&src.0))))
+                             });
+-                            stores.push((slot, if no_number { ANYTHING } else { level(src.0) }, src.0));
++                            if nulls.contains(&src.0) && slot.0 < LITERAL && !of_lent {
++                                continue;
++                            }
++                            stores.push((slot, if no_number || nulls.contains(&src.0) { ANYTHING } else { level(src.0) }, src.0));
+                             // (a setter behind a receiver that is not resolved)
+                             to!(level(src.0)).extend(named.get(&field.0).into_iter().flatten().filter(|_| !builtin[i].contains(&obj.0)).flat_map(|&g| every(g)));
+                         }
+@@ -27548,6 +27713,7 @@ fn emit_i64_function(
          i64_mode: true,
          ret_kind: RetKind::Boxed,
          stack_cells: true,
@@ -325,7 +384,7 @@ index 56993de..77efbbb 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -27834,6 +27977,7 @@ fn emit_f64_function(
+@@ -27834,6 +28000,7 @@ fn emit_f64_function(
          i64_mode: false,
          ret_kind: RetKind::Boxed,
          stack_cells: true,
@@ -333,7 +392,7 @@ index 56993de..77efbbb 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28061,6 +28205,7 @@ fn emit_function(
+@@ -28061,6 +28228,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -341,7 +400,7 @@ index 56993de..77efbbb 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28175,6 +28320,7 @@ fn emit_function(
+@@ -28175,6 +28343,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -349,7 +408,7 @@ index 56993de..77efbbb 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28289,6 +28435,7 @@ fn emit_function(
+@@ -28289,6 +28458,7 @@ fn emit_function(
              i64_mode: false,
              ret_kind: RetKind::Boxed,
              stack_cells: false,
@@ -357,7 +416,7 @@ index 56993de..77efbbb 100644
              prim_kind: prim_kind_locals(f),
              receiver_tested: Default::default(),
              checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -28700,6 +28847,7 @@ fn emit_function(
+@@ -28700,6 +28870,7 @@ fn emit_function(
          i64_mode: false,
          ret_kind: ret_kind,
          stack_cells: true,
@@ -365,7 +424,7 @@ index 56993de..77efbbb 100644
          prim_kind: prim_kind_locals(f),
          receiver_tested: Default::default(),
          checked_numbers: f.locals.iter().filter(|l| l.loose == CHECKED && matches!(l.ref_kind, RefKind::Primitive)).map(|l| l.id.0).collect(),
-@@ -42337,15 +42485,15 @@ fn emit_load_field_cached(s: &mut String, ctx: &Ctx, dst: &LocalId, obj: &LocalI
+@@ -42337,15 +42508,15 @@ fn emit_load_field_cached(s: &mut String, ctx: &Ctx, dst: &LocalId, obj: &LocalI
          {
              let fast_body = |val_expr: &str, slow_val: &str| -> String {
                  if ctx.int_local.contains(&dst.0) {
@@ -385,7 +444,7 @@ index 56993de..77efbbb 100644
                  }
              };
              if let Some(top) = hoisted_len {
-@@ -42534,18 +42682,27 @@ const OUTSIDE_NUMBER: u32 = 64;
+@@ -42534,18 +42705,27 @@ const OUTSIDE_NUMBER: u32 = 64;
  const OUTSIDE_INTEGER: u32 = 65;
  
  /// The local typed number that an instruction gives what an object or an array holds, and the property's name (`u32::MAX`: an
@@ -418,7 +477,7 @@ index 56993de..77efbbb 100644
          _ => None,
      }
  }
-@@ -42559,7 +42716,7 @@ fn emit_inst_with_field_guard(s: &mut String, inst: &Inst, ctx: &Ctx, field_guar
+@@ -42559,7 +42739,7 @@ fn emit_inst_with_field_guard(s: &mut String, inst: &Inst, ctx: &Ctx, field_guar
          emit_with_loop_pics(ctx, || emit_inst_dispatch(s, inst, ctx, field_guard_proven));
      } else if let Some(load) = stray_number(inst, ctx) {
          if let Inst::Copy { src, .. } = inst {
@@ -427,7 +486,7 @@ index 56993de..77efbbb 100644
          }
          ctx.stray_load.set(Some(load));
          emit_inst_dispatch(s, inst, ctx, field_guard_proven);
-@@ -43479,9 +43636,15 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -43479,9 +43659,15 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                  return;
              }
              // the array a typed for..of walks: itself, or what a foreign receiver's protocol yields
@@ -445,7 +504,7 @@ index 56993de..77efbbb 100644
                  }
                  return;
              }
-@@ -44169,6 +44332,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+@@ -44169,6 +44355,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
                  "cast.number" => (format!("ts_cast_number({})", v(0)), false),
                  _ if builtin.starts_with("cast.anyNumber:") => (format!("ts_any_number({}, {})", v(0), c_string_lit(&builtin["cast.anyNumber:".len()..])), false),
                  "arguments.object" => (format!("ts_arguments_object({})", v(0)), false),
@@ -453,11 +512,89 @@ index 56993de..77efbbb 100644
                  "cast.numberArray" => (format!("ts_cast_number_array({})", v(0)), false),
                  _ if builtin.starts_with("cast.foreignNumber:") => (format!("ts_cast_foreign_number({}, {})", v(0), c_string_lit(&builtin["cast.foreignNumber:".len()..])), false),
                  _ if builtin.starts_with("method.receiver:") => (format!("ts_method_receiver({}, {})", v(0), c_string_lit(&builtin["method.receiver:".len()..])), false),
+@@ -44238,6 +44425,7 @@ fn emit_inst_dispatch(s: &mut String, inst: &Inst, ctx: &Ctx, field_guard_proven
+                 "promise.allSettled" => (format!("ts_promise_allsettled({})", v(0)), false),
+                 "promise.any" => (format!("ts_promise_any({})", v(0)), false),
+                 "promise.new" => (format!("ts_promise_new_executor({})", v(0)), false),
++                "object.hasOwnCalled" => (format!("ts_bool(ts_has_own_called({}, {}))", v(0), v(1)), false),
+                 "object.hasOwn" => (
+                     format!("ts_bool(ts_has_own_dyn({}, {}))", v(0), v(1)),
+                     false,
+diff --git a/analyzer/src/soundness/freeze.rs b/analyzer/src/soundness/freeze.rs
+index 5df80dc..5797a89 100644
+--- a/analyzer/src/soundness/freeze.rs
++++ b/analyzer/src/soundness/freeze.rs
+@@ -7599,6 +7599,7 @@ fn is_pure_primitive_builtin(b: &str) -> bool {
+                 | "weakset.has"
+                 | "weakset.delete"
+                 | "object.hasOwn"
++                | "object.hasOwnCalled"
+                 | "object.is"
+                 | "object.isExtensible"
+                 | "object.isFrozen"
+@@ -7768,7 +7769,6 @@ fn builtin_has_no_callback_arg(b: &str) -> bool {
+                 | "symbol.get"
+                 | "symbol.set"
+                 | "class.ownStatics"
+-                | "forof.arraySource"
+                 | "forof.open"
+                 | "forof.next"
+                 | "forof.skip"
+@@ -7778,6 +7778,7 @@ fn builtin_has_no_callback_arg(b: &str) -> bool {
+                 | "iter.checkResult"
+                 | "iter.invoke"
+         )
++        || crate::emit_c::is_array_source(b)
+         || b.starts_with("forof.open:")
+         || b.starts_with("forof.method:")
+         || b.starts_with("forof.close:")
+@@ -8932,7 +8933,7 @@ fn wire_builtin<F>(
+             }
+         }
+         "iter.acquiredSync" | "iter.checkResult" | "forof.skip" => {}
+-        "forof.arraySource" => {
++        b if crate::emit_c::is_array_source(b) => {
+             if let (Some(&it), Some(d)) = (arg_nodes.first().or(recv.as_ref()), dst) {
+                 g.val_edge(it, d);
+             }
+@@ -12312,7 +12313,7 @@ where
+                     let (dst_l, src_l) = match inst {
+                         Inst::Copy { dst, src } => (dst.0, src.0),
+                         Inst::CallBuiltinStatic { dst: Some(dst), builtin, args }
+-                            if builtin == "forof.arraySource" && args.len() == 1 =>
++                            if crate::emit_c::is_array_source(builtin) && args.len() == 1 =>
+                         {
+                             (dst.0, args[0].0)
+                         }
+@@ -12336,10 +12337,10 @@ where
+                     match inst {
+                         Inst::AllocArray { .. } => {}
+                         Inst::CallBuiltinStatic { builtin, args, .. }
+-                            if (builtin == "object.keys" || builtin == "forof.arraySource")
++                            if (builtin == "object.keys" || crate::emit_c::is_array_source(builtin))
+                                 && args.len() == 1 =>
+                         {
+-                            if builtin == "forof.arraySource" {
++                            if crate::emit_c::is_array_source(builtin) {
+                                 if let Some(&o) = arr_origin.get(&args[0].0) {
+                                     let dst_ok = crate::soundness::world::inst_def_local(inst)
+                                         .and_then(|d| arr_origin.get(&d))
 diff --git a/exporter/exporter.ts b/exporter/exporter.ts
-index efc4d9c..649e170 100644
+index efc4d9c..e4c8fac 100644
 --- a/exporter/exporter.ts
 +++ b/exporter/exporter.ts
-@@ -7244,6 +7244,14 @@ class Exporter {
+@@ -7163,6 +7163,10 @@ class Exporter {
+     }
+     if (!ctx.locals[id].builtin && this.isBuiltinReceiver(node) && !this.isMutableStorageLocal(ctx, id)) ctx.locals[id].builtin = true;
+     if (!this.untyped && ctx.locals[id].loose !== 2 && ctx.locals[id].refKind !== "primitive") this.markLoose(ctx, id, node);
++    if (this.siblingMembers.size > 0 && ts.isCallExpression(node) && this.mayHoldNumber(this.rawChecker.getTypeAtLocation(node))) {
++      const of = this.rawChecker.getSymbolAtLocation(ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression);
++      if (of !== undefined && this.siblingMembers.has(of)) ctx.locals[id].loose = 2;
++    }
+     return id;
+   }
+   /** What the value of `node` can be where its type does not say: `Local.loose`. A string that is stored by way of an `any` is as
+@@ -7244,6 +7248,14 @@ class Exporter {
      }
      return false;
    }
@@ -472,7 +609,96 @@ index efc4d9c..649e170 100644
    /** A file of garnet's own library: what it does by way of an `any` is checked where it is written, and is no reason to doubt the program. */
    private isGarnetFile(f: ts.SourceFile): boolean {
      let own = this.garnetFiles.get(f);
-@@ -9059,10 +9067,7 @@ class Exporter {
+@@ -7261,6 +7273,80 @@ class Exporter {
+   /** `looseContents`, and the parameters that say number of functions that are handed on as functions of an `any` (`data.map(twice)`). */
+   private contents = 0;
+   private givenParameters = new Set<ts.Node>();
++  /** The properties of a class that hold another kind of function in a class beside it, in a program whose casts can put one's object
++   *  behind the other's type. */
++  private siblingMembers = new Set<ts.Symbol>();
++  /** What the objects of a class hold by the name of a property of a class beside it (`class A extends P { items: number[] }`,
++   *  `class B extends P { items: string[] }`), where the program can put a B behind the type A: a cast down from P, an array of A's
++   *  given for one of P's, a parameter that an override narrows. `inside` says what numbers a type has in it. */
++  private siblingContents(inside: (t: ts.Type) => number): number {
++    const c = this.rawChecker, lines = new Map<ts.Type, ts.Type[]>();
++    const lineOf = (t: ts.Type): ts.Type[] => {
++      let line = lines.get(t);
++      if (line === undefined) {
++        lines.set(t, [t]);
++        const parent = (t as ts.InterfaceType).isClassOrInterface?.() ? c.getBaseTypes(t as ts.InterfaceType)[0] : undefined;
++        const up = parent === undefined ? undefined : (parent as ts.TypeReference).target ?? parent;
++        lines.set(t, line = up === undefined || !up.isClass() || this.isDefaultLibSymbol(up.symbol) ? [t] : [t, ...lineOf(up)]);
++      }
++      return line;
++    };
++    const families = new Map<ts.Type, ts.Type[]>();
++    const classes = (n: ts.Node): void => {
++      if (ts.isClassLike(n)) {
++        const symbol = c.getSymbolAtLocation(n.name ?? n) ?? (n as unknown as { symbol?: ts.Symbol }).symbol;
++        const t = symbol === undefined ? undefined : c.getDeclaredTypeOfSymbol(symbol);
++        if (t !== undefined) { const root = lineOf(t).at(-1)!; families.set(root, [...(families.get(root) ?? []), t]); }
++      }
++      ts.forEachChild(n, classes);
++    };
++    for (const m of this.modules) if (!this.isGarnetFile(m)) classes(m);
++    let found = 0;
++    const members = new Set<ts.Symbol>();
++    for (const family of families.values()) {
++      if (family.length < 2) continue;
++      for (const a of family) for (const p of c.getPropertiesOfType(a)) {
++        if ((p.flags & ts.SymbolFlags.Property) === 0) continue;
++        const of = c.getTypeOfSymbol(p), results = of.getCallSignatures().some((s) => this.mayHoldNumber(s.getReturnType()));
++        const holds = inside(of);
++        if ((holds & ~found) === 0 && !results) continue;
++        for (const b of family) {
++          if (b === a || lineOf(b).includes(a)) continue;
++          const other = c.getPropertyOfType(b, p.name);
++          if (other === undefined || other === p || (other.flags & ts.SymbolFlags.Property) === 0) continue;
++          const held = c.getTypeOfSymbol(other);
++          if (this.looseness(held) !== 2 && c.isTypeAssignableTo(held, of)) continue;
++          found |= holds;
++          if (results) members.add(p);
++        }
++      }
++    }
++    if (found === 0 && members.size === 0) return 0;
++    const below = (t: ts.Type, from: ts.Type): boolean => {
++      const own = (m: ts.Type): ts.Type => (m as ts.TypeReference).target ?? m;
++      const ups = (from.isUnion() ? from.types : [from]).map(own);
++      return (t.isUnion() ? t.types : [t]).map(own).some((m) => (m.flags & ts.TypeFlags.Object) !== 0 && m.symbol !== undefined && (m.symbol.flags & ts.SymbolFlags.Class) !== 0 && !ups.includes(m) && ups.some((u) => lineOf(m).includes(u)));
++    };
++    const element = (t: ts.Type): ts.Type | undefined => (c.isArrayType(t) ? c.getTypeArguments(t as ts.TypeReference)[0] : undefined);
++    const routed = (n: ts.Node): boolean => {
++      if ((ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) && !ts.isConstTypeReference(n.type)) {
++        const to = c.getTypeFromTypeNode(n.type), from = c.getTypeAtLocation(n.expression);
++        if (this.looseness(from) === 2 || below(to, from) || (element(to) !== undefined && element(from) !== undefined && below(element(to)!, element(from)!))) return true;
++      } else if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
++        const own = element(c.getTypeAtLocation(n)), asked = own === undefined || ((own.symbol?.flags ?? 0) & ts.SymbolFlags.Class) === 0 ? undefined : c.getContextualType(n);
++        const wide = asked === undefined ? undefined : element(asked);
++        if (own !== undefined && wide !== undefined && below(own, wide)) return true;
++      } else if (ts.isMethodDeclaration(n) && ts.isClassLike(n.parent) && n.parameters.length > 0) {
++        const type = c.getTypeAtLocation(n.parent), parent = lineOf(type)[1], m = parent === undefined ? undefined : c.getPropertyOfType(parent, n.name.getText());
++        const was = m === undefined ? undefined : c.getTypeOfSymbol(m).getCallSignatures()[0];
++        if (was !== undefined && n.parameters.some((p, i) => was.parameters[i] !== undefined && below(c.getTypeAtLocation(p), c.getTypeOfSymbol(was.parameters[i])))) return true;
++      }
++      return ts.forEachChild(n, (k) => routed(k) || undefined) === true;
++    };
++    if (!this.modules.some((m) => !this.isGarnetFile(m) && routed(m))) return 0;
++    this.siblingMembers = members;
++    return found;
++  }
+   /** Where the program says of the numbers inside an object what nothing backs (docs/absent_numbers_design.md, "What is inside"):
+    *  1, an array, a Map or a dictionary of numbers can hold anything; 2, an object's number property can. */
+   looseContents(): number {
+@@ -7406,6 +7492,7 @@ class Exporter {
+       ts.forEachChild(n, visit);
+     };
+     for (const m of this.modules) if (!this.isGarnetFile(m)) visit(m);
++    found |= this.siblingContents(inside);
+     return found | ((wideView && wideStore) || (lentView && lentStore) ? 1 : 0);
+   }
+   private mayHoldNumber(t: ts.Type): boolean {
+@@ -9059,10 +9146,7 @@ class Exporter {
            const rt = this.typeNameOf(fn.expression);
            if (rt === "Date") {
              if (fn.name.text === "getTime" || fn.name.text === "valueOf") {
@@ -484,7 +710,7 @@ index efc4d9c..649e170 100644
              }
              // Numeric component getters: read stored epoch-ms, then decompose via
              // ts_date_component(ms, selector). Local-time getters use the system TZ
-@@ -9075,9 +9080,7 @@ class Exporter {
+@@ -9075,9 +9159,7 @@ class Exporter {
                getUTCHours: 20, getUTCMinutes: 21, getUTCSeconds: 22, getUTCMilliseconds: 23,
              };
              if (Object.prototype.hasOwnProperty.call(dateComp, fn.name.text)) {
@@ -495,7 +721,7 @@ index efc4d9c..649e170 100644
                const selL = this.newLocal(ctx, "primitive");
                ctx.body.push({ kind: "Const", dst: selL, value: { kind: "Num", value: dateComp[fn.name.text] } });
                const dst = this.newLocal(ctx, "primitive");
-@@ -9086,25 +9089,19 @@ class Exporter {
+@@ -9086,25 +9168,19 @@ class Exporter {
              }
              if (fn.name.text === "toJSON") {
                // Date.prototype.toJSON: the ISO string, null for an invalid date (its key argument is ignored)
@@ -524,7 +750,16 @@ index efc4d9c..649e170 100644
                const args = this.lowerSequenced(ctx, node.arguments);
                const dst = this.newLocal(ctx, "reference");
                ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: "date.toLocaleTimeString", args: [ms, ...args] });
-@@ -9791,7 +9788,7 @@ class Exporter {
+@@ -9194,7 +9270,7 @@ class Exporter {
+           const recv = this.lowerExpr(ctx, fn.expression);
+           const key = this.lowerExpr(ctx, node.arguments[0]);
+           const dst = this.newLocal(ctx, "reference");
+-          ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: "object.hasOwn", args: [recv, key] });
++          ctx.body.push({ kind: "CallBuiltinStatic", dst, builtin: "object.hasOwnCalled", args: [recv, key] });
+           return dst;
+         }
+         // sym.toString() -> "Symbol(desc)" for a symbol-typed receiver.
+@@ -9791,7 +9867,7 @@ class Exporter {
            return drv.srcLocal;
          }
          const array = this.lowerExpr(ctx, node.right);
@@ -533,7 +768,7 @@ index efc4d9c..649e170 100644
          return array;
        }
        const rhs = this.lowerExpr(ctx, node.right);
-@@ -15330,7 +15327,15 @@ class Exporter {
+@@ -15330,7 +15406,15 @@ class Exporter {
      }
    }
  
@@ -550,7 +785,7 @@ index efc4d9c..649e170 100644
      if (ts.isIdentifier(pat)) {
        const sym = this.symbolOf(pat);
        if (this.isScriptGlobalVarSymbol(sym, pat.text)) {
-@@ -15347,6 +15352,7 @@ class Exporter {
+@@ -15347,6 +15431,7 @@ class Exporter {
      if (ts.isArrayBindingPattern(pat)) {
        const drv = this.dynamicPatternDriver(ctx, pat, src);
        if (drv !== undefined) { this.lowerArrayPatternByProtocol(ctx, drv, this.bindingPatternElements(ctx, pat)); return; }
@@ -558,7 +793,7 @@ index efc4d9c..649e170 100644
        pat.elements.forEach((el, i) => {
          if (ts.isOmittedExpression(el)) return; // hole: const [, b] = ...
          if (el.dotDotDotToken) {
-@@ -18467,7 +18473,7 @@ class Exporter {
+@@ -18467,7 +18552,7 @@ class Exporter {
              }
            }
            const src = this.lowerExpr(ctx, d.initializer);
@@ -568,7 +803,7 @@ index efc4d9c..649e170 100644
            this.unsupported(d, `variable binding form ${ts.SyntaxKind[(d.name as ts.Node).kind]}`);
          }
 diff --git a/runtime/ts_rt.c b/runtime/ts_rt.c
-index 7d49a21..2df0f1c 100644
+index 7d49a21..5575b23 100644
 --- a/runtime/ts_rt.c
 +++ b/runtime/ts_rt.c
 @@ -3680,12 +3680,15 @@ static struct ts_class_reg* class_reg_for_proto(tsv proto);
@@ -934,7 +1169,36 @@ index 7d49a21..2df0f1c 100644
      else ts_array_push(out, e);
    }
  }
-@@ -17910,6 +17956,17 @@ const char* ts_field_name(uint32_t id){
+@@ -17860,6 +17906,12 @@ static inline int ts_key_is_enumerable_field(ts_key k){
+   return !field_is_hidden(k);
+ }
+ 
++/* A property can be named `hasOwnProperty`: set where the name becomes a key, which a program does that puts one into an object by
++   its data (JSON.parse, `o[k] = v`). Until then `o.hasOwnProperty(k)` is Object.prototype's (`ts_has_own_called`). */
++static int g_has_own_named = 0;
++static inline void field_name_note(const char* name, uint32_t len){
++  if (TS_RT_UNLIKELY(len == 14 && !memcmp(name, "hasOwnProperty", 14))) g_has_own_named = 1;
++}
+ void ts_init_fields(const char* const* names, const uint32_t* lens, uint32_t count){
+ #if TS_ISO_MODE
+   if (g_field_names) return; /* initialized once on the main isolate */
+@@ -17878,6 +17930,7 @@ void ts_init_fields(const char* const* names, const uint32_t* lens, uint32_t cou
+     g_field_names[i] = names[i];
+     g_field_lens[i] = lens ? lens[i] : (uint32_t)strlen(names[i]);
+     g_field_hidden[i] = (uint8_t)field_name_is_internal(g_field_names[i], g_field_lens[i]);
++    field_name_note(g_field_names[i], g_field_lens[i]);
+   }
+   __atomic_store_n(&g_field_count, count, __ATOMIC_RELEASE);
+   field_index_reserve_locked(count + 1u);
+@@ -17893,6 +17946,7 @@ void ts_init_fields(const char* const* names, const uint32_t* lens, uint32_t cou
+     g_field_names[i] = names[i];
+     g_field_lens[i] = lens ? lens[i] : (uint32_t)strlen(names[i]);
+     g_field_hidden[i] = (uint8_t)field_name_is_internal(g_field_names[i], g_field_lens[i]);
++    field_name_note(g_field_names[i], g_field_lens[i]);
+   }
+   g_field_count = count;
+   /* build the hash index over the compile-time field table (fresh: this runs once
+@@ -17910,6 +17964,17 @@ const char* ts_field_name(uint32_t id){
  #endif
    return g_field_names[id];
  }
@@ -952,7 +1216,23 @@ index 7d49a21..2df0f1c 100644
  /* The canonical string cell of an ASCII field name (see g_field_strings); 0 when the name is not
     ASCII or the key is not a field (the caller makes a fresh string). */
  static tsv field_string_canonical(uint32_t id){
-@@ -20305,26 +20362,26 @@ static void fact_store_check(int level, tsv v, ts_key key){
+@@ -18000,6 +18065,7 @@ uint32_t ts_intern_field(const char* name, uint32_t len){
+   char* copy = (char*)malloc(len + 1u); memcpy(copy, name, len); copy[len] = 0;
+   g_field_names[id] = copy;
+   g_field_lens[id] = len;
++  field_name_note(name, len);
+   if (g_field_hidden) g_field_hidden[id] = (uint8_t)field_name_is_internal(name, len);
+   __atomic_store_n(&g_field_count, id + 1u, __ATOMIC_RELEASE);
+   field_index_put_locked(id);
+@@ -18030,6 +18096,7 @@ uint32_t ts_intern_field(const char* name, uint32_t len){
+   char* copy=malloc(len+1); memcpy(copy,name,len); copy[len]=0;
+   g_field_names[id]=copy;
+   g_field_lens[id]=len;
++  field_name_note(name, len);
+   if (g_field_hidden) g_field_hidden[id] = (uint8_t)field_name_is_internal(name, len);
+   g_field_count = id + 1;
+   field_index_put(id);
+@@ -20305,26 +20372,26 @@ static void fact_store_check(int level, tsv v, ts_key key){
      int elem = level - (nullable ? TS_FIELD_FACT_TA_NULLISH_BASE : TS_FIELD_FACT_TA_BASE);
      if (ts_ta_as(v, elem)) return;
      if (nullable && (ts_is_undef(v) || ts_is_null(v))) return;
@@ -985,7 +1265,7 @@ index 7d49a21..2df0f1c 100644
    ts_throw_type_error_msg(msg);
  }
  void ts_throw_int32_field(double d){
-@@ -20333,10 +20390,10 @@ void ts_throw_int32_field(double d){
+@@ -20333,10 +20400,10 @@ void ts_throw_int32_field(double d){
    ts_throw_type_error_msg(msg);
  }
  void ts_throw_cref_field(tsv v, uint32_t key){
@@ -998,7 +1278,7 @@ index 7d49a21..2df0f1c 100644
             ts_is_undef(v) ? "an object at every read" : "objects of the heap or undefined",
             ts_is_undef(v) ? "undefined" : ts_is_null(v) ? "null" : ts_is_func(v) ? "a function" : ts_is_str(v) ? "a string" : ts_is_obj(v) ? "an object outside the heap" : "a primitive");
    ts_throw_type_error_msg(msg);
-@@ -20379,6 +20436,11 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_loaded_number(tsv v, uint32_t key
+@@ -20379,6 +20446,11 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_loaded_number(tsv v, uint32_t key
    char msg[160]; snprintf(msg, sizeof msg, "an element typed number is %s", kind_in_words(v));
    ts_throw_type_error_msg(msg);
  }
@@ -1010,7 +1290,7 @@ index 7d49a21..2df0f1c 100644
  TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* place){
    if (ts_is_undef(v)) return;
    char msg[256]; snprintf(msg, sizeof msg, "%s is typed number, and an 'any' gives it %s", place, kind_in_words(v));
-@@ -20386,9 +20448,9 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* pla
+@@ -20386,9 +20458,9 @@ TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* pla
  }
  /* A field typed number holds a double: undefined is its NaN, and no other value has a place in it. */
  static TS_RT_NORETURN void throw_number_field(tsv v, ts_key key){
@@ -1022,7 +1302,7 @@ index 7d49a21..2df0f1c 100644
    ts_throw_type_error_msg(msg);
  }
  TS_RT_ALWAYS_INLINE tsv struct_field_get(ts_object* o, size_t off, int numeric){
-@@ -20443,7 +20505,7 @@ static ts_pref sized_field_attr_find(ts_object* o, ts_key key){
+@@ -20443,7 +20515,7 @@ static ts_pref sized_field_attr_find(ts_object* o, ts_key key){
     hash, and no reflection sees it (Object.keys, for..in, JSON.stringify, spread, the own names
     and descriptors), as V8's private names are not properties. */
  static inline int class_field_is_private(ts_key key){
@@ -1031,7 +1311,7 @@ index 7d49a21..2df0f1c 100644
    return nm != NULL && nm[0] == '#' && strchr(nm, 1) != NULL;   /* the mark of exporter/private_names.ts */
  }
  static int sized_field_enumerable(ts_object* o, ts_key key){
-@@ -22146,9 +22208,9 @@ int ts_delete_prop_strict(tsv obj, ts_key key){
+@@ -22146,9 +22218,9 @@ int ts_delete_prop_strict(tsv obj, ts_key key){
      if (pref_ok(p) && !pref_is_configurable(p)) nonconf = 1;
    }
    if (nonconf){
@@ -1043,7 +1323,7 @@ index 7d49a21..2df0f1c 100644
      ts_throw_type_error_msg(buf);
      return 0;
    }
-@@ -22298,9 +22360,9 @@ static int props_delete_own(ts_object* o, ts_key key){
+@@ -22298,9 +22370,9 @@ static int props_delete_own(ts_object* o, ts_key key){
    return 1;
  }
  static void fn_delete_refused(ts_key key){
@@ -1055,7 +1335,7 @@ index 7d49a21..2df0f1c 100644
    ts_throw_type_error_msg(buf);
  }
  /* `delete fn.key` (docs/function_own_properties_design.md): the prototype is
-@@ -22619,9 +22681,9 @@ tsv ts_get_own_property_descriptors(tsv obj){
+@@ -22619,9 +22691,9 @@ tsv ts_get_own_property_descriptors(tsv obj){
     attributes). */
  /* `fmt` takes the property name once (V8's texts). */
  static void define_property_error(const char* fmt, ts_key key){
@@ -1067,7 +1347,7 @@ index 7d49a21..2df0f1c 100644
    ts_throw_type_error(buf);
  }
  static tsv define_descriptor_object(unsigned present, tsv value, tsv getter, tsv setter, int e, int w, int c){
-@@ -22649,8 +22711,8 @@ static int ta_define_index(tsv obj, ts_key key, uint32_t idx, unsigned present,
+@@ -22649,8 +22721,8 @@ static int ta_define_index(tsv obj, ts_key key, uint32_t idx, unsigned present,
    if ((present & (DEF_GET | DEF_SET)) || ((present & DEF_WRITABLE) && !w) ||
        ((present & DEF_ENUMERABLE) && !e) || ((present & DEF_CONFIGURABLE) && !c)){
      if (throws){
@@ -1078,7 +1358,7 @@ index 7d49a21..2df0f1c 100644
        ts_throw_type_error_msg(buf);
      }
      return 0;
-@@ -22978,8 +23040,8 @@ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, ts
+@@ -22978,8 +23050,8 @@ static int module_ns_define(tsv obj, ts_key key, unsigned present, tsv value, ts
      ts_gc_unroot(2);
    }
    if (!ok && throws){
@@ -1089,7 +1369,31 @@ index 7d49a21..2df0f1c 100644
      ts_throw_type_error(buf);
    }
    return ok;
-@@ -23333,7 +23395,9 @@ static void arrproto_null_receiver(const char* name){
+@@ -23131,6 +23203,23 @@ int ts_has_own_dyn(tsv obj, tsv keyv){
+   return r;
+ }
+ 
++/* `o.hasOwnProperty(k)`. The program's own text gives no object another method so (exporter.ts `definesHasOwn`). Its data can
++   (`g_has_own_named`), and an object without Object.prototype behind it has none: V8 calls what is there, or throws. */
++int ts_has_own_called(tsv obj, tsv keyv){
++  if (ts_is_null(obj) || ts_is_undef(obj)) ts_throw_cannot_read(obj, "hasOwnProperty");
++  int plain = !g_has_own_named && !(TS_RT_UNLIKELY(g_has_proxies) && ts_is_proxy(obj));
++  if (plain && ts_is_obj(obj) && ((ts_gc_header*)ts_ptr(obj))->kind == TS_KIND_OBJECT){
++    tsv p = ts_obj_proto((ts_object*)ts_ptr(obj));
++    if (TS_RT_UNLIKELY(p != g_object_proto_v)){
++      p = ts_get_proto(obj);
++      while (ts_is_obj(p) && p != g_object_proto_v && !(g_has_proxies && ts_is_proxy(p))) p = ts_get_proto(p);
++      plain = !ts_is_null(p);
++    }
++  }
++  if (TS_RT_LIKELY(plain)) return ts_has_own_dyn(obj, keyv);
++  return ts_truthy(ts_method_dynamic(obj, "hasOwnProperty", &keyv, 1));
++}
++
+ /* ---- Object.prototype methods (this = args[0]) ---- */
+ tsv ts_objproto_tostring_call(tsv v);
+ tsv ts_objproto_toString(tsv* args, int n){ return ts_objproto_tostring_call(n > 0 ? args[0] : TS_UNDEFINED); }
+@@ -23333,7 +23422,9 @@ static void arrproto_null_receiver(const char* name){
    }
    ts_throw_type_error_msg("Cannot convert undefined or null to object");
  }
@@ -1100,7 +1404,7 @@ index 7d49a21..2df0f1c 100644
    if (ts_is_null(recv) || ts_is_undef(recv)) arrproto_null_receiver(name);
    ts_gc_root(&recv);
    tsv out = ts_new_array(0); ts_gc_root(&out);
-@@ -23343,16 +23407,112 @@ static tsv arrproto_elements(tsv recv, const char* name){
+@@ -23343,16 +23434,112 @@ static tsv arrproto_elements(tsv recv, const char* name){
      double d = ts_number_coerce(ts_get(recv, ts_intern_field("length", 6)));
      uint32_t len = !(d > 0) ? 0 : d > 4294967295.0 ? 4294967295u : (uint32_t)d;
      int str = ts_is_str(recv);
@@ -1215,7 +1519,7 @@ index 7d49a21..2df0f1c 100644
  /* sort / reverse / fill / copyWithin over an array-like receiver: the elements read through the
     receiver into an array, the array algorithm, the result written back index by index (a Proxy's
     set trap sees every store, as ECMA-262's algorithms store them). */
-@@ -23417,10 +23577,14 @@ static tsv arrlike_fill(tsv recv, tsv v, double start, double end, int has_start
+@@ -23417,10 +23604,14 @@ static tsv arrlike_fill(tsv recv, tsv v, double start, double end, int has_start
  }
  static tsv arrlike_copy_within(tsv recv, double target, double start, double end, int has_end){
    ts_gc_root(&recv);
@@ -1234,7 +1538,7 @@ index 7d49a21..2df0f1c 100644
    return recv;
  }
  /* A mutator's receiver that is an object but not an array (a Proxy around one, an array-like): the
-@@ -23451,7 +23615,7 @@ tsv ts_arrproto_toString(tsv* a, int n){
+@@ -23451,7 +23642,7 @@ tsv ts_arrproto_toString(tsv* a, int n){
        tsv recv = a[0]; ts_gc_root(&recv);
        tsv join = ts_get(recv, ts_intern_field("join", 4));
        ts_gc_unroot(1);
@@ -1243,7 +1547,7 @@ index 7d49a21..2df0f1c 100644
      }
      return ts_objproto_toString(a, n);
    }
-@@ -23459,17 +23623,20 @@ tsv ts_arrproto_toString(tsv* a, int n){
+@@ -23459,17 +23650,20 @@ tsv ts_arrproto_toString(tsv* a, int n){
  }
  /* the specification answers an empty array before it converts fromIndex */
  static int arrproto_empty(tsv recv){ ts_array* x = as_arr(recv); return x && x->len == 0; }
@@ -1271,7 +1575,7 @@ index 7d49a21..2df0f1c 100644
    for(int k=1;k<n;k++) out=ts_array_concat(out, a[k]);
    ts_gc_unroot(1);
    return out;
-@@ -23491,7 +23658,14 @@ tsv ts_arrproto_reverse(tsv* a, int n){
+@@ -23491,7 +23685,14 @@ tsv ts_arrproto_reverse(tsv* a, int n){
    if (arrproto_generic(a[0], "reverse")) return arrlike_reverse(a[0]);
    arrproto_mutating(a[0], "reverse"); return ts_array_reverse(a[0]);
  }
@@ -1287,7 +1591,7 @@ index 7d49a21..2df0f1c 100644
  tsv ts_arrproto_fill(tsv* a, int n){
    if (ts_is_typed_array(a[0])) return ta_m_fill(a, n);
    double start = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
-@@ -23500,7 +23674,10 @@ tsv ts_arrproto_fill(tsv* a, int n){
+@@ -23500,7 +23701,10 @@ tsv ts_arrproto_fill(tsv* a, int n){
    arrproto_mutating(a[0], "fill");
    return ts_array_fill(a[0], n>1?a[1]:TS_UNDEFINED, start, end, n>2, has_end);
  }
@@ -1299,7 +1603,7 @@ index 7d49a21..2df0f1c 100644
  tsv ts_arrproto_sort(tsv* a, int n){ if (arrproto_generic(a[0], "sort")) return arrlike_sort(a[0], n>1?a[1]:TS_UNDEFINED); arrproto_mutating(a[0], "sort"); return ts_array_sort(a[0], n>1?a[1]:TS_UNDEFINED); }
  /* callback-taking methods: the callback is args[1] (a ts_func/closure). */
  /* The callback of an iteration method bound to the call's thisArg
-@@ -23511,11 +23688,10 @@ tsv ts_callback_with_this(tsv cb, tsv thisArg){
+@@ -23511,11 +23715,10 @@ tsv ts_callback_with_this(tsv cb, tsv thisArg){
    tsv a[2] = { cb, thisArg };
    return ts_funcproto_bind(a, 2);
  }
@@ -1315,7 +1619,7 @@ index 7d49a21..2df0f1c 100644
  tsv ts_arrproto_splice(tsv* a, int n){
    if (arrproto_generic(a[0], "splice")) return arrlike_splice(a[0], a + 1, n - 1);
    arrproto_mutating(a[0], "splice");
-@@ -23529,7 +23705,7 @@ tsv ts_arrproto_splice(tsv* a, int n){
+@@ -23529,7 +23732,7 @@ tsv ts_arrproto_splice(tsv* a, int n){
    ts_gc_unroot(1);
    return r;
  }
@@ -1324,7 +1628,7 @@ index 7d49a21..2df0f1c 100644
  tsv ts_arrproto_copyWithin(tsv* a, int n){
    if (ts_is_typed_array(a[0])) return ta_m_copy_within(a, n);
    double to = n>1 ? ts_number_coerce(a[1]) : 0, from = n>2 ? ts_number_coerce(a[2]) : 0, end = n>3 ? ts_number_coerce(a[3]) : 0;
-@@ -23538,14 +23714,34 @@ tsv ts_arrproto_copyWithin(tsv* a, int n){
+@@ -23538,14 +23741,34 @@ tsv ts_arrproto_copyWithin(tsv* a, int n){
    arrproto_mutating(a[0], "copyWithin");
    return ts_array_copy_within(a[0], to, from, end, has_end);
  }
@@ -1364,7 +1668,7 @@ index 7d49a21..2df0f1c 100644
    tsv items=ts_new_array(0); ts_gc_root(&items);
    for(int k=3;k<n;k++) ts_array_push(items, a[k]);
    int has_dc = (n>=3) || (n<=1);   /* toSpliced() copies; toSpliced(start) deletes to the end */
-@@ -23553,10 +23749,10 @@ tsv ts_arrproto_toSpliced(tsv* a, int n){
+@@ -23553,10 +23776,10 @@ tsv ts_arrproto_toSpliced(tsv* a, int n){
    ts_gc_unroot(1);
    return r;
  }
@@ -1379,7 +1683,7 @@ index 7d49a21..2df0f1c 100644
  
  /* The runtime-owned Array.prototype. Created and populated by the emitted setup
     (ts_setup_array_proto, which knows the per-program method-name ids) via
-@@ -25777,9 +25973,9 @@ static void ta_set_key(tsv obj, ts_key key, tsv val){
+@@ -25777,9 +26000,9 @@ static void ta_set_key(tsv obj, ts_key key, tsv val){
    }
    if (key == g_ta_k_length || key == g_ta_k_byte_length || key == g_ta_k_byte_offset || key == g_ta_k_buffer){
      if (!find_slot((ts_object*)ta_ptr(obj), key, 0)){
@@ -1391,7 +1695,7 @@ index 7d49a21..2df0f1c 100644
        ts_throw_type_error_msg(buf);
      }
    }
-@@ -27165,7 +27361,11 @@ void ts_throw_receiver(tsv s){
+@@ -27165,7 +27388,11 @@ void ts_throw_receiver(tsv s){
    ts_throw_type_error_msg("a value typed as a string is not one");
    abort();
  }
@@ -1404,7 +1708,7 @@ index 7d49a21..2df0f1c 100644
  void ts_throw_method_receiver(tsv v, const char* name){ ts_throw_cannot_read(v, name); }
  static tsv ts_throw_cannot_read(tsv obj, const char* prop){
    const char* what = ts_is_null(obj) ? "null" : "undefined";
-@@ -27376,7 +27576,7 @@ double ts_str_charcodeat_dynamic(tsv recv, double idx){
+@@ -27376,7 +27603,7 @@ double ts_str_charcodeat_dynamic(tsv recv, double idx){
    return ts_number_coerce(r);
  }
  tsv ts_get_checked(tsv obj, ts_key key){
@@ -1413,7 +1717,7 @@ index 7d49a21..2df0f1c 100644
    return ts_get(obj, key);
  }
  tsv ts_get_checked_cold(tsv obj, ts_key key){ return ts_get_checked(obj, key); }
-@@ -27393,7 +27593,7 @@ void ts_set_cold(tsv obj, ts_key key, tsv val){ ts_set(obj, key, val); }
+@@ -27393,7 +27620,7 @@ void ts_set_cold(tsv obj, ts_key key, tsv val){ ts_set(obj, key, val); }
  /* (ts_rt.h) The read and the store of a property of a receiver that is no object, where only an instance,
     undefined or null can stand: both throw. */
  tsv ts_get_no_object(tsv obj, ts_key key){
@@ -1422,7 +1726,7 @@ index 7d49a21..2df0f1c 100644
    ts_throw_type_error("a value typed as an instance of a class is not an object");
  }
  void ts_method_of_no_object(tsv recv, const char* name, int setter){
-@@ -27847,7 +28047,7 @@ __attribute__((noinline)) static tsv ts_get_pic_checked_slow(tsv obj, ts_key key
+@@ -27847,7 +28074,7 @@ __attribute__((noinline)) static tsv ts_get_pic_checked_slow(tsv obj, ts_key key
    TS_RT_STAT_PIC_OOL();
    RT_STAT_KEY(g_key_ool_get, key);
    if (ts_is_null(obj) || ts_is_undef(obj))
@@ -1431,7 +1735,7 @@ index 7d49a21..2df0f1c 100644
    TS_RT_STAT_PIC_GET_CALL();
    if (TS_RT_UNLIKELY(g_has_wrappers) && TS_TOP16(obj) == TS_SEL_OBJECT){
      /* a String object's character: two of one shape can differ in length, so no site remembers it */
-@@ -28359,7 +28559,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
+@@ -28359,7 +28586,7 @@ void ts_set_pic(tsv obj, ts_key key, tsv val, ts_prop_ic* ic){
    /* a Proxy receiver: its [[Set]] at once (as ts_set performs it) */
    if (g_has_proxies && TS_TOP16(obj) == TS_SEL_OBJECT && ((ts_gc_header*)ts_obj_ptr(obj))->kind == TS_KIND_PROXY){
      if (key_is_private(key)) proxy_priv_set(obj, key, val);
@@ -1440,7 +1744,7 @@ index 7d49a21..2df0f1c 100644
      return;
    }
    /* a megamorphic site: a sized receiver's slot through the registry's cache
-@@ -28486,6 +28686,7 @@ tsv ts_get_dyn_checked(tsv obj, tsv keyv){
+@@ -28486,6 +28713,7 @@ tsv ts_get_dyn_checked(tsv obj, tsv keyv){
      char tmp[128]; const char* prop = NULL;
      if (ts_is_str(keyv)){ ts_strview kv = ts_str_view_typed(keyv); uint32_t n = kv.len < sizeof(tmp)-1 ? kv.len : (uint32_t)sizeof(tmp)-1; for(uint32_t i=0;i<n;i++) tmp[i]=(char)ts_str_cu_at_view(kv,i); tmp[n]=0; prop=tmp; }
      else if (ts_is_num(keyv)){ ts_fmt_num(ts_to_num(keyv), tmp, sizeof tmp); prop=tmp; }
@@ -1448,7 +1752,7 @@ index 7d49a21..2df0f1c 100644
      return ts_throw_cannot_read(obj, prop);
    }
    return ts_get_dyn(obj, keyv);
-@@ -28557,7 +28758,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
+@@ -28557,7 +28785,7 @@ tsv ts_get_dyn_pic_checked(tsv obj, tsv keyv, ts_prop_ic* ic){
  void ts_set_dyn(tsv obj, tsv keyv, tsv v){
    if (g_has_proxies && ts_is_proxy(obj)){
      if (ts_is_str(keyv)){ ts_key key; if (ts_key_from_value(keyv, &key) && key_is_private(key)){ proxy_priv_set(obj, key, v); return; } }
@@ -1457,7 +1761,7 @@ index 7d49a21..2df0f1c 100644
    }
    if (ts_is_str(keyv)){
      ts_gc_root(&obj); ts_gc_root(&v);
-@@ -28576,9 +28777,10 @@ void ts_set_dyn(tsv obj, tsv keyv, tsv v){
+@@ -28576,9 +28804,10 @@ void ts_set_dyn(tsv obj, tsv keyv, tsv v){
      /* any other number is a property key (ToString), below */
    }
    if (ts_is_num(keyv) && ts_is_typed_array(obj)){ ta_set_by_number(obj, keyv, v); return; }
@@ -1471,7 +1775,7 @@ index 7d49a21..2df0f1c 100644
      ts_gc_root(&obj); ts_gc_root(&v);
      ts_key key;
      int ok = ts_key_from_value(keyv, &key);
-@@ -28598,7 +28800,7 @@ void ts_set_dyn_pic(tsv obj, tsv keyv, tsv v, ts_prop_ic* ic){
+@@ -28598,7 +28827,7 @@ void ts_set_dyn_pic(tsv obj, tsv keyv, tsv v, ts_prop_ic* ic){
      int ok = ts_key_from_value(keyv, &key);
      if (ok) ts_set_pic(obj, key, v, ic);
      ts_gc_unroot(2);
@@ -1480,7 +1784,7 @@ index 7d49a21..2df0f1c 100644
  }
  
  /* ---------------- Reflect (static reflection namespace) ----------------------
-@@ -29209,6 +29411,28 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
+@@ -29209,6 +29438,28 @@ static int ts_proxy_set_v(tsv pv, tsv keyv, tsv value, tsv receiver){
    ts_frame_pop(&F.h);
    return ok;
  }
@@ -1509,7 +1813,7 @@ index 7d49a21..2df0f1c 100644
  /* === HAS === */
  static void proxy_inv_has(tsv target, tsv keyv, int trapResult){
    if (trapResult) return;
-@@ -29346,9 +29570,9 @@ static int chain_exotic_set(ts_object* p, ts_key key, tsv receiver, tsv val, ts_
+@@ -29346,9 +29597,9 @@ static int chain_exotic_set(ts_object* p, ts_key key, tsv receiver, tsv val, ts_
    tsv argv[4] = { target, keyv, val, receiver };
    int ok = ts_truthy(invoke_with_this(trap, handler, argv, 4));
    if (!ok){
@@ -1522,7 +1826,7 @@ index 7d49a21..2df0f1c 100644
    }
    proxy_inv_set(target, keyv, val);
 diff --git a/runtime/ts_rt.h b/runtime/ts_rt.h
-index b9b9f97..196356b 100644
+index b9b9f97..69da3f2 100644
 --- a/runtime/ts_rt.h
 +++ b/runtime/ts_rt.h
 @@ -2267,21 +2267,39 @@ TS_RT_ALWAYS_INLINE int ts_truthy_fast(tsv v){
@@ -1581,7 +1885,15 @@ index b9b9f97..196356b 100644
  tsv ts_mapset_cursor_source(tsv coll, int is_map);
  
  tsv  ts_make_fn(ts_code code, tsv* env, uint32_t envlen); /* boxed callable; env may be NULL */
-@@ -3337,6 +3360,14 @@ static inline double ts_loaded_double(tsv v, uint32_t key){
+@@ -3298,6 +3321,7 @@ tsv    ts_delete_dynamic_strict(tsv obj, tsv key, const uint32_t* method_pairs,
+ int    ts_has_prop_dyn(tsv obj, tsv keyv);
+ int    ts_has_own(tsv obj, ts_key key);
+ int    ts_has_own_dyn(tsv obj, tsv keyv);
++int    ts_has_own_called(tsv obj, tsv keyv);   /* `obj.hasOwnProperty(key)`, where the program's text defines no method so */
+ tsv    ts_object_rest(tsv src, const uint32_t* excl, int nexcl);
+ tsv    ts_object_rest_keys(tsv src, const tsv* keys, int n);
+ tsv    ts_get_dyn(tsv obj, tsv keyv);
+@@ -3337,6 +3361,14 @@ static inline double ts_loaded_double(tsv v, uint32_t key){
    if (TS_RT_UNLIKELY(d != d)) ts_check_loaded_number(v, key);
    return d;
  }
@@ -1596,7 +1908,7 @@ index b9b9f97..196356b 100644
  /* a value of type any in a place typed number, in a program too large to follow it there (docs/absent_numbers_design.md) */
  TS_RT_PATH_ATTR(TS_RT_SLOW_CALL) void ts_check_any_number(tsv v, const char* place);
  static inline tsv ts_any_number(tsv v, const char* place){
-@@ -3788,6 +3819,11 @@ __attribute__((cold)) tsv ts_outside_get(tsv recv, const char* name);
+@@ -3788,6 +3820,11 @@ __attribute__((cold)) tsv ts_outside_get(tsv recv, const char* name);
  __attribute__((cold)) tsv ts_outside_set(tsv recv, const char* name, tsv v);
  __attribute__((cold)) tsv ts_outside_result(tsv v, int level, const char* name);
  TS_RT_NORETURN void ts_throw_not_a_function(const char* name); /* throws TypeError: <name>/value is not a function */
