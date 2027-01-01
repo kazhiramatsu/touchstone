@@ -87,7 +87,7 @@ from AnTT is what a user sees: a goal with what stands against it, and an exit s
 | that every place is asked about, for what its type says (`lowerType` in `src/lower.ts` makes the type that is asked for) | written a second time (`tests/lies.ts`), and the two compared under Node |
 | what a name refers to | TypeScript's checker |
 | that Node runs what TypeScript translates | the two texts are compared (`src/translations.ts`) where Node blanks the types out; its own translation of enums and parameter properties is only run beside the other |
-| the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
+| the way from the kernel's answer to the report (`src/check.ts`, `src/report.ts`, `src/frame.ts`, `src/cli.ts`) | its tests: an open goal that is lost there is a wrong answer too |
 | the prover, the way shown for an open goal | nothing depends on them |
 
 **Three things are assumed, and nothing tests them.** The first: no program makes one of seven texts as it runs and takes it for

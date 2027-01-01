@@ -8,6 +8,7 @@ import { check, describe, load, position, singly, type LoadOptions, type Result 
 import { keep, undone, worse, type Kept, type Undone } from "./confirm.ts";
 import { observe, type Observation } from "./observe.ts";
 import { calls } from "./calls.ts";
+import type { Look } from "./frame.ts";
 import { premises } from "./premises.ts";
 import { asked, CALLS, callsOf, callsReport, checkOf, premisesOf, premisesReport, report, single, singles, type Single } from "./report.ts";
 import { show } from "./show.ts";
@@ -25,6 +26,8 @@ const USAGE = `touchstone check FILE...     what each typed place in the program
   --project=PATH             use a specific tsconfig.json (default: auto-discover when FILE is included)
   --observe                  also run the program under Node and compare
   --json                     the same as JSON: a list with an entry for each file
+  --pretty                   show the places in the text of the program, underlined: what is done by itself where the answer goes to a terminal
+  --plain                    a line for each place, as line and column: what is done by itself everywhere else
   --tested-casts             for a program that tests its casts: \`x as A\` throws what is no A, a generic function throws where it
                              gives one for its T, and \`x!\` throws undefined and null. It says which of them have to be tested
   --may-throw                \`x!.k\` throws where x is undefined or null, as JavaScript does by itself: says where that can be, and counts it
@@ -116,11 +119,16 @@ function tested(r: Result): string | { text: string; tests: number; how: Undone;
 
 /** Why there is no answer. */
 const stopped = (e: unknown): string => (e instanceof RangeError ? `the program is nested too deeply for it (${e.message})` : e instanceof Error ? e.message : String(e));
+/** How the places are shown: in the text of the program, or (undefined) as line and column. */
+function lookOf(flags: Set<string>): Look | undefined {
+  const { stdout, env } = process;
+  return flags.has("--plain") || !flags.has("--pretty") && !stdout.isTTY ? undefined : { colors: env["FORCE_COLOR"] ? env["FORCE_COLOR"] !== "0" : Boolean(stdout.isTTY) && !env["NO_COLOR"], columns: stdout.columns ?? 120 };
+}
 /** Prints the answer or adds it to `out`, with what the run under Node showed if that is asked for. Gives the exit status. */
 function shown(path: string, r: Result, flags: Set<string>, out: unknown[]): number {
   const o = flags.has("--observe") ? observe(r) : undefined;
   if (flags.has("--json")) out.push({ ...checkOf(path, r), ...(o && { underNode: { values: o.values, unexpected: o.misses.map(({ at, where, seen }) => ({ at, where, seen })), failed: o.failed, ended: o.ended, changed: o.changed, otherwise: o.otherwise, apart: apart(r, o) } }) });
-  else { console.log(report(relative(process.cwd(), path), r)); if (o) told(r, o); }
+  else { console.log(report(relative(process.cwd(), path), r, lookOf(flags))); if (o) told(r, o); }
   return r.status === "cannot tell" || o?.misses.length || (o && apart(r, o)) ? 3 : r.status === "open" || r.status === "in part" ? 1 : 0;
 }
 /** Prints the answers for the modules of the program, each asked by itself, or adds them to `out`. */
@@ -174,10 +182,11 @@ function usage(): number { console.error(USAGE); return 2; }
 function main(args: string[]): number {
   const [command, ...rest] = args;
   const flags = new Set(rest.filter((a) => a.startsWith("--"))), files = rest.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--may-throw", "--library", "--apart", "--classes", "--first"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
+  if (files.length === 0 || [...flags].some((f) => !COMMANDS[command!] || !(["--observe", "--json", "--tested-casts", "--may-throw", "--library", "--apart", "--classes", "--first", "--pretty", "--plain"].includes(f) || f.length > WRITE.length && f.startsWith(WRITE) || f.length > PROJECT.length && f.startsWith(PROJECT)))) return usage();
   const to = [...flags].filter((f) => f.startsWith(WRITE)).map((f) => resolve(f.slice(WRITE.length)));
   const projects = [...flags].filter((f) => f.startsWith(PROJECT));
   if (flags.has("--apart") && (command !== "check" || !flags.has("--library") || files.length > 1 || to.length || flags.has("--observe") || flags.has("--tested-casts"))) return usage();
+  if ((flags.has("--pretty") || flags.has("--plain")) && (command !== "check" || flags.has("--json") || flags.has("--pretty") && flags.has("--plain"))) return usage();
   if (flags.has("--first") && (flags.has("--tested-casts") || flags.has("--may-throw")) || to.length > 1 || projects.length > 1 || (to.length === 1 && (!flags.has("--tested-casts") || flags.has("--json") || files.length > 1))) return usage();
   if (command === "info") return files.length === 1 || (files.length === 3 && files[1] === "in") ? info(files[0]!, files[2]) : usage();
   const functions = command === "premises" || command === "calls";

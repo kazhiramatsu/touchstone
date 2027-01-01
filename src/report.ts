@@ -2,10 +2,11 @@
 import { says, unkept } from "./keeps.ts";
 import ts from "typescript";
 import { joinOf } from "./bundle.ts";
-import { position, type GoalResult, type Result } from "./check.ts";
+import { position, type GoalResult, type Result, type Stray } from "./check.ts";
 import { passed, SAYS, type Broken } from "./form.ts";
 import { formatTy, SYMBOLS } from "./ir.ts";
 import { Files, nameOf, type Calls, type Reached } from "./calls.ts";
+import { frame, heading, type Look, type Mark } from "./frame.ts";
 import { claimant } from "./lower.ts";
 import type { Breach, Premise } from "./premises.ts";
 
@@ -88,8 +89,30 @@ function broken(r: Result, { all, harm }: ReturnType<typeof formOf>): string[] {
   return ["", `  the module does not keep to the form in which types can be believed at ${places(bad.length)}:`, ...listed(bad), ...(fine ? [`    ${fine}`] : [])];
 }
 
-export function report(name: string, r: Result): string {
-  const none = [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []), ...r.gaps.slice(0, 20).map((g) => `  ${position(g.node)}  no rule for ${g.why}`), ...(r.gaps.length > 20 ? [`  and ${r.gaps.length - 20} more`] : [])];
+/** So many steps of a long way are shown where it begins, and where it ends. */
+const BEGINS = 4, ENDS = 3;
+/** A step of the way, as it is said below its place. */
+const stepped = (what: string): string => (what === "made" ? "made here" : what.startsWith("`") ? `goes into ${what}` : /^(an?) (element|accessor|key|value)$/.test(what) ? `goes on as ${what}` : what);
+/** An open goal in the text of the program: what has to stand there, what else can, and by which way it comes there. */
+function framed(r: Result, g: GoalResult, notes: readonly string[], look: Look): string[] {
+  // (what comes by one way is said at once)
+  const ways = new Map<string, Stray[]>();
+  for (const s of g.strays) { const way = s.route.map((x) => `${x.what} ${x.node.pos} ${x.node.end}`).join(); ways.set(way, [...(ways.get(way) ?? []), s]); }
+  const out: string[] = [], own = (text: string): string => named(r, text), listed = (ss: readonly Stray[]): string => ss.map((s) => s.name).join(", ").replace(/, ([^,]*)$/, " or $1");
+  for (const [i, ss] of [...ways.values()].entries()) {
+    const { route } = ss[0]!, left = route.length > BEGINS + ENDS + 1 ? route.length - BEGINS - ENDS : 0;
+    const steps = route.flatMap((x, n): Mark[] => (left && n >= BEGINS && n < BEGINS + left ? [] : [{ node: x.node, says: own(`${route.length > 1 ? `${n + 1}: ` : ""}${stepped(x.what)}`) }]));
+    const more = [...(left ? [`the steps ${BEGINS + 1} to ${BEGINS + left} of its way are left out`] : []), ...ss.flatMap((s) => (s.against ? [own(`${ss.length > 1 ? `of ${s.name}: ` : ""}its ${s.against}`)] : []))];
+    if (i === 0) out.push(heading("error", own(`${title(r, g)} has to be ${asked(r, g.place.goal!)}`), look), ...frame([{ node: g.place.node, says: own(`it can be ${listed(ss)}`), main: true, result: g.place.kind === "result" }, ...steps], [...more, ...notes], look));
+    else out.push(heading("note", own(`it can also be ${listed(ss)}`), look), ...frame(steps, more, look));
+  }
+  return ways.size ? out : [heading("error", own(`${title(r, g)} has to be ${asked(r, g.place.goal!)}`), look), ...frame([{ node: g.place.node, says: "", main: true, result: g.place.kind === "result" }], notes, look)];
+}
+
+/** The answer. (With a look the places are shown in the text of the program.) */
+export function report(name: string, r: Result, look?: Look): string {
+  const gaps = r.gaps.slice(0, 20), none = [`${name}: cannot tell`, ...(r.fault ? [`  a fault of touchstone: ${r.fault}`] : []),
+    ...gaps.flatMap((g) => (look ? ["", heading("error", named(r, `no rule for ${g.why}`), look), ...frame([{ node: g.node, says: "", main: true }], [], look)] : [`  ${position(g.node)}  no rule for ${g.why}`])), ...(r.gaps.length > 20 ? [...(look ? [""] : []), `  and ${r.gaps.length - 20} more`] : [])];
   if (r.status === "cannot tell" && !r.goals.length) return [...none, ...broken(r, formOf(r))].join("\n");
   const count = (v: GoalResult["verdict"]): number => r.goals.filter((g) => g.verdict === v).length, open = count("open"), unreached = count("unreached"), tests = r.goals.filter((g) => g.verdict === "tested"), throwing = r.goals.filter((g) => g.verdict === "throws"), part = r.goals.filter((g) => g.verdict === "in part"), groups = causes(r);
   const out = [`${r.status === "cannot tell" ? `${[...none, ""].join("\n")}\n  as long as none of that happens` : name}: ${r.goals.length} goals, ${count("proved")} proved${part.length ? `, ${part.length} in part` : ""}${unreached ? `, ${unreached} never reached` : ""}${open ? `, ${open} open from ${groups.length} ${groups.length === 1 ? "cause" : "causes"}` : ""}${tests.length ? `, if ${tests.length} ${tests.length === 1 ? "is" : "are"} tested as the program runs` : ""}${throwing.length ? `, and ${throwing.length} may throw` : ""}`];
@@ -100,16 +123,18 @@ export function report(name: string, r: Result): string {
   const by = alone(r), one = by.length === 1;
   if (by.length) out.push("", `  nobody calls ${one ? "this" : "these"}, as far as can be seen, so ${one ? "it was" : "they were"} asked for whoever does, with what the types say:`, `    ${by.slice(0, 20).map(({ name, at }) => `${name} ${position(at)}`).join(", ")}${by.length > 20 ? `, and ${by.length - 20} more` : ""}`);
   for (const { goal: g, rest } of groups) {
-    out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
-    for (const s of g.strays) {
+    const notes: string[] = [];
+    if (!look) out.push("", `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}`);
+    if (!look) for (const s of g.strays) {
       const steps = s.route.map((x) => `${x.what} ${position(x.node)}`);
       out.push(`      it can be ${s.name}`, ...(s.against ? [`        its ${s.against}`] : []), `        ${steps.length > 8 ? [...steps.slice(0, 4), "...", ...steps.slice(-3)].join(", ") : steps.join(", ")}`);
     }
-    if (g.others) out.push(`      and ${g.others} more`);
+    if (g.others) notes.push(`and ${g.others} more`);
     const by = r.lowered.promised ? form.behind.get(g)! : [];
-    if (by.length) out.push(`      for the form is not kept at ${by.slice(0, 4).map((b) => position(b.node)).join(", ")}${by.length > 4 ? `, and ${by.length - 4} more` : ""}`);
-    else if (r.lowered.promised) out.push("      though the form is kept on its way: TypeScript lets this through by itself, or it cannot be shown here");
-    if (rest.length) out.push(`      and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
+    if (by.length) notes.push(`for the form is not kept at ${by.slice(0, 4).map((b) => position(b.node)).join(", ")}${by.length > 4 ? `, and ${by.length - 4} more` : ""}`);
+    else if (r.lowered.promised) notes.push("though the form is kept on its way: TypeScript lets this through by itself, or it cannot be shown here");
+    if (rest.length) notes.push(`and so ${rest.length === 1 ? "is" : "are"} open: ${rest.slice(0, 6).map((h) => `${title(r, h)} ${position(h.place.node)}`).join("; ")}${rest.length > 6 ? `; and ${rest.length - 6} more` : ""}`);
+    out.push(...(look ? ["", ...framed(r, g, notes.map((n) => named(r, n)), look)] : notes.map((n) => `      ${n}`)));
   }
   const listed = (gs: readonly GoalResult[]): string[] => gs.map((g) => `  ${position(g.place.node)}  ${title(r, g)} has to be ${asked(r, g.place.goal!)}, and can be ${g.strays.slice(0, 4).map((s) => s.name).join(", ")}${g.strays.length > 4 ? ", ..." : ""}`);
   if (tests.length) out.push("", "  to be tested:", ...listed(tests));

@@ -1,0 +1,88 @@
+commands/shown/entry.ts: 17 goals, 9 proved, 4 never reached, 4 open from 2 causes
+
+error: the cast `s as Circle` has to be Circle
+ --> commands/shown/shapes.ts:4:13
+  |
+3 | export function radius(s: Shape): number {
+  |                        - 5: goes into `s`
+4 |   const c = s as Circle;
+  |             ^^^^^^^^^^^ it can be Shape
+ ::: commands/shown/entry.ts:3:10
+  |
+3 | all.push(new Shape());
+  |          ----------- 1: made here; 2: goes into `items`
+4 | for (const s of all) console.log(radius(s));
+  |            - 4: goes into `s`
+  |                 --- 3: goes on as an element
+  |
+  = and so are open: the variable `c` shapes.ts:4:9; the object of `.radius` shapes.ts:5:10
+
+error: the result of `radius` has to be number
+ --> commands/shown/shapes.ts:3:35
+  |
+3 | export function radius(s: Shape): number {
+  |                                   ^^^^^^ it can be undefined
+4 |   const c = s as Circle;
+5 |   return c.radius;
+  |          -------- made here
+  |
+commands/shown/places.ts: 15 goals, 4 proved, 2 never reached, 9 open from 5 causes
+
+error: the cast `new A() as B` has to be B
+ --> commands/shown/places.ts:3:22
+  |
+3 | /* 全角 */    const one = new A() as B;
+  |                           ------- made here
+  |                           ^^^^^^^^^^^^ it can be A
+  |
+  = and so is open: the variable `one` 3:16
+
+error: the cast `new A() as B` has to be B
+ --> commands/shown/places.ts:4:180
+  |
+4 | …xxxxxxxxxxxxxxxxxxxx"; const two = new A() as B; const right = "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…
+  |                                     ------- made here
+  |                                     ^^^^^^^^^^^^ it can be A
+  |
+  = and so is open: the variable `two` 4:174
+
+error: the cast `[ 1, ] as unknown as B` has to be B
+ --> commands/shown/places.ts:5:15
+  |
+5 | const three = [
+  |               ^ it can be the array made at 5:15; made here
+  |
+  = and so is open: the variable `three` 5:7
+
+error: the cast `new A(/* �[31m� */) as B` has to be B
+ --> commands/shown/places.ts:8:14
+  |
+8 | const four = new A(/* �[31m� */) as B;
+  |              ------------------- made here
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^ it can be A
+  |
+  = and so is open: the variable `four` 8:7
+
+error: the variable `five` has to be string
+ --> commands/shown/places.ts:9:7
+  |
+9 | const five: string = one === two ? (1 as any) : (two as any);
+  |       ^^^^ it can be 1
+  |                                     - made here
+  |
+note: it can also be A
+ --> commands/shown/places.ts:4:180
+  |
+4 | …xxxxxxxxxxxxxxxxxxxxxxxxxxxx"; const two = new A() as B; const right = "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…
+  |                                       --- 3: goes into `two`
+  |                                             ------- 1: made here
+  |                                             ------------ 2: claimed by `new A() as B`
+  |
+commands/elements/kept.tsx: cannot tell
+
+error: no rule for JSX that is no call of a function that the program names
+ --> commands/elements/kept.tsx:3:21
+  |
+3 | export const kept = <a/>;
+  |                     ^^^^
+  |

@@ -39,6 +39,29 @@ node src/cli.ts ir FILE                  # the program as the checker sees it
 | 2 | called wrongly |
 | 3 | cannot tell, or `--observe` saw a value that the answer does not have |
 
+In a terminal `check` shows each place that is open, or has no rule, in the text of the program, as compilers do. What is asked for stands at
+`^^^`; `---` are the steps by which the value comes there, in their order, in whichever file they are:
+
+```
+error: the cast `s as Circle` has to be Circle
+ --> shapes.ts:4:13
+  |
+3 | export function radius(s: Shape): number {
+  |                        - 2: goes into `s`
+4 |   const c = s as Circle;
+  |             ^^^^^^^^^^^ it can be Shape
+ ::: entry.ts:2:20
+  |
+2 | console.log(radius(new Shape()));
+  |                    ----------- 1: made here
+  |
+  = and so are open: the variable `c` shapes.ts:4:9; the object of `.radius` shapes.ts:5:10
+```
+
+Where the answer goes to a file or to another program it is a line for each place, with its line and column, and without colours.
+`--pretty` and `--plain` ask for the one or the other (`NO_COLOR` and `FORCE_COLOR` are heeded). What is listed beside the open places (what
+has to be tested, what may throw, where a library breaks the form) is one line each in both. A program reads `--json`.
+
 A `tsconfig.json` that has the file among its own is read for how modules are found and for `noUncheckedIndexedAccess` and
 `exactOptionalPropertyTypes` (`--project=PATH` names another). `strict` is always on, and `target` and `lib` are touchstone's:
 without them null would be in every type, or a name of the library's an `any`, and nobody would be asked. A class's fields are the

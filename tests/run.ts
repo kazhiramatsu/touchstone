@@ -242,6 +242,9 @@ piece("tables of whole numbers", () => {
     [["check", "commands/form/broken.ts"], 0, /^\S+: \d+ goals, \d+ proved, \d+ never reached\n$/],
     // (what goes wrong first, and under Node what was seen until then. It is another question than what holds if the casts are tests)
     [["check", "--first", "rules/first_a_function_for_a_list.ts"], 1, /1 open from 1 cause\n[^]*the rest is so until something/], [["check", "--first", "--observe", "rules/first_a_function_for_a_list.ts"], 1, /all of them expected\n +until something stood at \d+:\d+ /], [["check", "--first", "--json", "rules/first_a_function_for_a_list.ts"], 1, /"first": true/], [["check", "--first", "--tested-casts", closed], 2, /Exit status/],
+    // (with colours where they are asked for, and as one line for each place wherever the answer goes to another program)
+    [["check", "--pretty", open], 1, /\u001b\[1;31merror\u001b\[0m\u001b\[1m: the cast `p as A` has to be A\u001b\[0m\n[^]*\u001b\[1;31m\^{6} it can be [^\n]*\u001b\[0m\n/, { FORCE_COLOR: "1" }], [["check", "--plain", open], 1, /\n +\d+:\d+ +the cast `p as A` has to be A\n/],
+    [["check", "--pretty", "--plain", open], 2, /^touchstone check FILE/], [["check", "--pretty", "--json", open], 2, /^touchstone check FILE/], [["premises", "--pretty", open], 2, /^touchstone check FILE/],
     [["check", deep], 3, /nested too deeply/], [["ir", deep], 3, /no answer.*nested too deeply/], [["info", `${deep}:2:7`], 3, /no answer.*nested too deeply/], [["check", closed], 3, /the kernel does not run/, { TOUCHSTONE_KERNEL: "/nowhere" }],
     [["info", `${open}:10:36`], 0, /claim `p as A`, which has to be A\n[^]*  B, by/], [["info", `${refused}:6:7`], 3, /there may be more[^]*cannot tell/],
     // (what a proof about a function takes for granted: which calls keep to its types, and what the others hand over)
@@ -323,6 +326,14 @@ piece("tables of whole numbers", () => {
     const p = spawnSync(process.execPath, [here("../src/cli.ts"), ...args], { encoding: "utf8", cwd: here("."), env: { ...process.env, ...env } });
     return { status: p.status, text: p.stdout + p.stderr, out: p.stdout };
   };
+  // (the places in the text of the program, as tests/commands/shown/expected.txt has them: with --write that is written anew)
+  piece("touchstone check --pretty", () => {
+    const p = spawnSync(process.execPath, [here("../src/cli.ts"), "check", "--pretty", "commands/shown/entry.ts", "commands/shown/places.ts", "commands/elements/kept.tsx"], { encoding: "utf8", cwd: here("."), env: { ...process.env, [WORKER]: undefined, FORCE_COLOR: undefined } });
+    const is = p.stdout, file = here("commands/shown/expected.txt");
+    if (write) writeFileSync(file, is);
+    const should = readFileSync(file, "utf8").split("\n"), at = is.split("\n").findIndex((line, i) => line !== should[i]);
+    if (p.status !== 3 || is !== should.join("\n")) fail("touchstone check --pretty", `${p.status}, and ${at < 0 ? "less than is expected" : `line ${at + 1} is ${is.split("\n")[at]}, not ${should[at]}`}${p.stderr}`);
+  });
   for (const [args, status, prints, env] of commands) piece(`touchstone ${args.join(" ")}`, () => {
     const p = run(args, env);
     if (p.status !== status || !prints.test(p.text)) fail(`touchstone ${args.join(" ")}`, `exit status ${p.status}, expected ${status}; it prints ${JSON.stringify(p.text.slice(0, 200))}`);

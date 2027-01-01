@@ -12,9 +12,19 @@ it asks: can something that is not of the type stand there at run time? The answ
 $ node src/cli.ts check area.ts
 area.ts: 19 goals, 16 proved, 3 open from 1 cause
 
-  7:18  the cast `shape as Circle` has to be Circle
-      it can be Square
-        made 10:28, an element 10:13, `shape` 6:15
+error: the cast `shape as Circle` has to be Circle
+  --> area.ts:7:18
+   |
+ 6 | function area(shape: Shape): number {
+   |               ----- 3: goes into `shape`
+ 7 |   const circle = shape as Circle;
+   |                  ^^^^^^^^^^^^^^^ it can be Square
+...
+10 | console.log([new Circle(), new Square()].map(area));
+   |             -------------------------------------- 2: goes on as an element
+   |                            ------------ 1: made here
+   |
+   = and so are open: the variable `circle` 7:9; the object of `.radius` 8:20
 ```
 
 (A touchstone tells gold from what only looks like it.) It is an experiment: it runs from this repository, and says "cannot tell" of
@@ -147,8 +157,12 @@ export function initials(names: string[]): string {
 
 ```
 $ node src/cli.ts check --library initials.ts
-  3:30  the object of `.toUpperCase()` has to be string
-      it can be undefined
+error: the object of `.toUpperCase()` has to be string
+ --> initials.ts:3:30
+  |
+3 |   return names.map((name) => name[0]!.toUpperCase()).join("");
+  |                              ------- made here
+  |                              ^^^^^^^^ it can be undefined
 ```
 
 An empty name does it. The report also says what the answer takes for granted of the callers.
