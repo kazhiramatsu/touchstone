@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# Random programs of garnet
+# garnet: every way a number comes to be none, every way it is carried, every way it is looked at, against Node
 name: probe
 on:
   push:
@@ -10,17 +10,25 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  fuzz:
+  nan:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] }
+      matrix:
+        mode: [plain, checked]
+        part: [0, 1, 2, 3, 4, 5]
+        include:
+          - { mode: blind, part: 0 }
+          - { mode: blind, part: 3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 57fc887cfc1c9d3f1b6c22126b96574c8153e4b7
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet checkout -q 96ca49395450531d7f6cf5ab605f7e5784741c6d
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet && (cd exporter && npm ci --no-audit --no-fund && npm run build) && (cd analyzer && cargo build --release 2>&1 | tail -1) && bash scripts/ci_linux_setup.sh kpi
-      - run: bash here/probe/fuzz.sh "$PWD/garnet" ${{ matrix.part }}
+      - run: bash here/probe/routes.sh "$PWD/garnet" ${{ matrix.mode }} ${{ matrix.part }} 6
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "nan-${{ matrix.mode }}-${{ matrix.part }}", path: garnet/out, retention-days: 2 }
