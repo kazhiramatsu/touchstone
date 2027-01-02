@@ -1,5 +1,5 @@
 # Looking into something, and no check: git push -f origin HEAD:probe
-# garnet: the KPIs of a build and of the real projects, tried out
+# garnet: where the time of a build goes
 name: probe
 on:
   push:
@@ -10,22 +10,19 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  kpi:
+  time:
     strategy:
       fail-fast: false
       matrix:
-        what: [base, real, tsc]
+        what: [tsc]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 70
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: here }
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 6eaffb9b723e74a36d27718136f9082ded7beb09 && git -C garnet checkout -q 6eaffb9b723e74a36d27718136f9082ded7beb09
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 65cb608845ca5fbe6f3b42611305957906dc858a && git -C garnet checkout -q 65cb608845ca5fbe6f3b42611305957906dc858a
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
-      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi && (cd analyzer && cargo build --release 2>&1 | tail -1)
-      - run: cd garnet && bash ../here/probe/kp.sh ${{ matrix.what }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: "kpi-${{ matrix.what }}", path: garnet/build/kpi*.tsv, if-no-files-found: ignore }
+      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi && (cd analyzer && CARGO_PROFILE_RELEASE_DEBUG=1 RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release 2>&1 | tail -1)
+      - run: cd garnet && bash ../here/probe/bt3.sh ${{ matrix.what }}
