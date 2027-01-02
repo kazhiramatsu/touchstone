@@ -1,3 +1,5 @@
+# Looking into something, and no check: git push -f origin HEAD:probe
+# garnet: the KPIs of a build and of the real projects, tried out
 name: probe
 on:
   push:
@@ -8,28 +10,22 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  tsc_exp:
+  kpi:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2]
+        what: [base, real, tsc]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 70
     steps:
-      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin c5ba68711e259270029391ca9fcaab322e9f74ed && git -C garnet checkout -q c5ba68711e259270029391ca9fcaab322e9f74ed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: here }
+      - run: git clone -q https://github.com/kazhiramatsu/garnet garnet && git -C garnet fetch -q origin 6eaffb9b723e74a36d27718136f9082ded7beb09 && git -C garnet checkout -q 6eaffb9b723e74a36d27718136f9082ded7beb09
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version-file: garnet/.node-version }
       - run: cd garnet/exporter && npm ci --no-audit --no-fund && npm run build
-      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi
-      - run: |
-          cd garnet
-          up=benchmarks/tsc_ts_native/upstream
-          mkdir -p w/source
-          git clone -q "$(sed -n 's/^repository=//p' $up/fork.pin)" w/t && git -C w/t checkout -q "$(sed -n 's/^commit=//p' $up/fork.pin)"
-          cp -R w/t/packages/tsc-ts/src w/t/packages/tsc-ts/package.json $up/garnet $up/tsconfig.json w/source/
-          cd w/source
-          for flags in "--single-threaded --predictable-gc-schedule --hash-seed=1 --random-seed=1" "--predictable --predictable-gc-schedule --hash-seed=1 --random-seed=1"; do
-            echo "=== run ${{ matrix.run }}: $flags ==="
-            TSAOT_PHASE_TIMINGS=1 perf stat -x, -e instructions:u -o /tmp/s /usr/bin/time -f "wall=%e rss=%M" node $flags --max-old-space-size=8192 "$PWD/../../exporter/exporter.js" --project tsconfig.json garnet/main.ts /tmp/p.json /tmp/l.json 2>&1 | grep -E "phase=|wall="
-            awk -F, '/instructions/{print "insn="$1}' /tmp/s
-          done
+      - run: cd garnet && bash scripts/ci_linux_setup.sh kpi && (cd analyzer && cargo build --release 2>&1 | tail -1)
+      - run: cd garnet && bash ../here/probe/kp.sh ${{ matrix.what }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "kpi-${{ matrix.what }}", path: garnet/build/kpi*.tsv, if-no-files-found: ignore }
