@@ -86,9 +86,12 @@ area2.ts: 21 goals, 21 proved
 
 | Command | What it does |
 |---|---|
-| `check FILE...` | asks of every place with a type; give the file that Node is started with, and its modules are read too |
+| `check FILE...` | asks of every place with a type; give the file that Node is started with, and its modules are read too (`--sarif` outputs SARIF 2.1.0 with dataflow `codeFlows`) |
 | `check --library FILE...` | takes what the file exports to be called from outside |
-| `check --tested-casts --write=OUT.ts FILE` | writes a test where a cast cannot be proved |
+| `check --tested-casts --write=OUT.ts FILE` | writes a test where a class/enum cast or `!` cannot be proved |
+| `guard [--write=OUT.ts] FILE` | synthesizes minimal zero-dependency runtime boundary validators for open casts (structural objects/JSON, primitives, literals, arrays, tuples, unions, classes, `!`) and re-verifies through the Lean kernel |
+| `eslint REPORT ENTRY` | filters ESLint JSON (`npx eslint -f json`, file or `-` for stdin): suppresses proved-safe `@typescript-eslint` warnings, attaches counterexamples to unsafe ones, and reports soundness bugs ESLint missed |
+| `dead FILE...` | Lean-verified dead-code audit: unreachable functions/methods (across callbacks and dynamic calls) and unreachable typed places in live code (`--library`, `--json`, `--sarif`) |
 | `check --observe FILE` | runs the program as well, and holds every value against the answer |
 | `info FILE:LINE:COL` | what can stand there |
 | `premises FILE`, `calls FILE` | for tools that prove functions: which calls keep to the types, and where every function is called |
@@ -142,6 +145,29 @@ console.log(load("config.json").port + 1);
 
 ```
 config.ts: 9 goals, 9 proved
+```
+
+### Automatic boundary validators (`guard`)
+
+Instead of hand-writing Zod or Valibot schemas that duplicate your TypeScript interfaces, `touchstone guard` synthesizes minimal runtime validators **only** for casts and `!` assertions that are open (leaving already-proved casts untouched), and re-verifies the result through the unmodified Lean kernel:
+
+```bash
+node src/cli.ts guard --write=config.guarded.ts config.ts
+# config.ts: 1 boundary guard generated (6 validators) — open goals 8 -> 0 (proved, Lean-verified)
+```
+
+### Proof-guided ESLint filtering & GitHub Code Scanning (`eslint`, `--sarif`)
+
+```bash
+# Suppress proved-safe @typescript-eslint warnings (e.g. safe arr[i]!), enrich unsafe ones with
+# counterexamples, and surface hidden soundness bugs ESLint missed (fail-closed on "cannot tell"):
+npx eslint -f json src/app.ts | node src/cli.ts eslint - src/app.ts
+
+# Upload Lean-verified findings + interactive dataflow traces to GitHub Code Scanning / VS Code:
+node src/cli.ts check --sarif src/app.ts > results.sarif
+
+# Lean-verified dead-code audit across callbacks, methods, getters, and dynamic calls:
+node src/cli.ts dead --library src/index.ts
 ```
 
 ### A library

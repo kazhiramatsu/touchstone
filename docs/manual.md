@@ -9,6 +9,8 @@ What each command and option asks and answers, the lists that `--json` gives, an
 - [Only classes](#only-classes)
 - [Libraries](#libraries)
 - [Casts that are tests](#casts-that-are-tests)
+- [Automatic boundary validators](#automatic-boundary-validators)
+- [ESLint filtering, SARIF, and dead-code audit](#eslint-filtering-sarif-and-dead-code-audit)
 - [For a proof about a function](#for-a-proof-about-a-function)
 - [For a compiler](#for-a-compiler)
 - [What a proof rests on](#what-a-proof-rests-on)
@@ -228,6 +230,31 @@ the type of a place allows (a function where a list is said to be, an instance o
 So a wrong value is one open goal, and not one at each place that it could get to, which in a large program soon are all of them.
 What is said then holds of the program as it is, until something of another kind than its type says stands at one of the places
 that are told; what comes of that is not told. Undefined and null go through everywhere.
+
+## Automatic boundary validators
+
+`touchstone guard [--write=OUT.ts] [--library] [--project=PATH] [--json] FILE` extends `--tested-casts` to structural
+TypeScript types at untrusted boundaries (such as `JSON.parse(raw) as Config`): primitives, literal unions, arrays, tuples,
+structural objects (including optional and recursive fields), classes, and open `!` non-null assertions.
+
+Already-proved casts and `!` assertions are left untouched. Each synthesized validator checks the incoming `unknown` value
+without adding `as` casts and returns a validated value, and `guard` re-checks the rewritten file through the unmodified Lean
+kernel before writing it (`format: "touchstone guard 1"` for `--json`).
+
+## ESLint filtering, SARIF, and dead-code audit
+
+- **SARIF 2.1.0 (`check --sarif`, `dead --sarif`, `eslint --sarif`)**: emits SARIF 2.1.0 for GitHub Code Scanning and VS Code
+  SARIF Viewer, encoding counterexample value-flow routes as `codeFlows`/`threadFlows` and downstream open goals as
+  `relatedLocations`.
+- **Proof-guided ESLint filter (`eslint [OPTIONS] <eslint.json|-> <entry.ts>`)**: reads ESLint JSON (`npx eslint -f json`),
+  suppresses `@typescript-eslint` type-unsafety warnings (`no-non-null-assertion`, `no-unsafe-*`, `no-explicit-any`,
+  `consistent-type-assertions`, `no-unnecessary-type-assertion`) when the Lean-verified proof guarantees the site is safe,
+  attaches counterexamples to confirmed warnings, keeps non-type rules untouched, and adds root-cause soundness bugs ESLint
+  missed. Fail-closed: if touchstone reports `cannot tell`, no warning is suppressed. Supports `--json` (`touchstone eslint 1`),
+  `--eslint-json` (drop-in ESLint JSON), and `--sarif`.
+- **Dead-code audit (`dead [--library] [--project=PATH] [--json] [--sarif] FILE...`)**: uses the kernel-certified call graph
+  (`calls`) and reachability verdicts (`unreached`) to report functions, methods, constructors, getters, setters, and typed
+  places inside live code that can never execute (`format: "touchstone dead 1"` for `--json`).
 
 ## For a proof about a function
 

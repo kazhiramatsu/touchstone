@@ -35,6 +35,7 @@ import { record } from "../src/observe.ts";
 import { ASYNC_GENERATOR, EACH, FLAGS, GENERATOR, ERRORS, HELPER, OF_AN_ERROR, PRINTED, SHOWN, STACKS, UNCAUGHT, libraryCalls, libraryClasses } from "../src/library.ts";
 import * as tables from "../src/tables.ts";
 import { confirms } from "./confirm.ts";
+import { practicalTests } from "./practical.ts";
 import { expected, found, held, judge, namesIn, shown, told } from "./held.ts";
 import { checkKept as checkSource, forget } from "./kept.ts";
 import { parts } from "./parts.ts";
@@ -353,6 +354,7 @@ piece("tables of whole numbers", () => {
     } catch (e) { fail("touchstone check --json", `not JSON: ${(e as Error).message}`); }
   });
   piece("tests/confirm.ts", () => { for (const w of confirms()) fail("tests/confirm.ts", w); });
+  piece("tests/practical.ts", () => { for (const w of practicalTests()) fail("tests/practical.ts", w); });
   piece("touchstone check --write", () => {
     const dir = mkdtempSync(join(tmpdir(), "touchstone-written-")), to = join(dir, "out.ts"), at = "touchstone check --write";
     const write = (f: string, status: number, prints: RegExp, there: boolean): void => {
