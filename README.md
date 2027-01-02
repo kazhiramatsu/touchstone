@@ -78,7 +78,7 @@ console.log([new Circle(), new Square()].map(area));
 Once you guard the cast on `shape.kind`, every goal is proved:
 
 ```ts
-// area2.ts (same classes)
+// area2.ts (same classes and console.log call as area.ts)
 function area(shape: Shape): number {
   if (shape.kind === "circle") return Math.PI * (shape as Circle).radius ** 2;
   return (shape as Square).side ** 2;
@@ -86,6 +86,7 @@ function area(shape: Shape): number {
 ```
 
 ```
+$ node src/cli.ts check area2.ts
 area2.ts: 21 goals, 21 proved
 ```
 
@@ -138,17 +139,63 @@ for (const dog of dogs) console.log(dog.bark());   // TypeError: dog.bark is not
 ```
 
 ```
-  12:12  the variable `dog` has to be Dog
-      it can be Cat
-        made 7:16, `items` 7:16, an element 12:1
+$ node src/cli.ts check dogs.ts
+dogs.ts: 19 goals, 11 proved, 4 never reached, 4 open from 2 causes
+
+error: the variable `dogs` has to be Dog[]
+  --> dogs.ts:10:7
+   |
+10 | const dogs: Dog[] = [new Dog()];
+   |       ^^^^ it can be the array made at 10:21
+   |                     ----------- made here
+   |
+   = its [...] can be Cat
+   = and so is open: the object of `[Symbol.iterator]()` 12:19
+
+error: the variable `dog` has to be Dog
+  --> dogs.ts:12:12
+   |
+ 7 |   animals.push(new Cat());
+   |                --------- 1: made here; 2: goes into `items`
+...
+12 | for (const dog of dogs) console.log(dog.bark());   // TypeError: dog.bark…
+   |            ^^^ it can be Cat
+   |                   ---- 3: goes on as an element
+   |
+   = and so is open: the object of `.bark()` 12:37
 ```
 
 ### Untrusted JSON and automatic boundary validators (`guard`)
 
-`JSON.parse(text) as Config` leaves every downstream use open. You can narrow it manually:
+An unchecked `JSON.parse` cast leaves every downstream use open:
 
 ```ts
 // config.ts
+import { readFileSync } from "node:fs";
+
+interface Config { port: number; host: string; }
+
+function load(file: string): Config {
+  return JSON.parse(readFileSync(file, "utf8")) as Config;
+}
+console.log(load("config.json").port + 1);
+```
+
+`touchstone guard` synthesizes minimal, zero-dependency validators **only** for casts and `!` assertions that are actually
+open (leaving already-proved casts untouched), and re-verifies the output through the unmodified Lean kernel:
+
+```
+$ node src/cli.ts guard --write=config.guarded.ts config.ts
+config.ts: 1 boundary guard generated (3 validators) — open goals 3 -> 0 (proved, Lean-verified)
+  7:10  claim (Config) -> $guard_Config(...)
+
+  written: config.guarded.ts
+```
+
+You can also validate the boundary by hand, and touchstone proves every goal without extra wrappers:
+
+```ts
+// config_checked.ts
 import { readFileSync } from "node:fs";
 
 interface Config { port: number; host: string; }
@@ -163,19 +210,22 @@ console.log(load("config.json").port + 1);
 ```
 
 ```
-config.ts: 9 goals, 9 proved
-```
-
-Or let `touchstone guard` synthesize minimal, zero-dependency validators **only** for casts and `!` assertions that are actually
-open (leaving already-proved casts untouched), then re-verify the output through the unmodified Lean kernel:
-
-```bash
-node src/cli.ts guard --write=config.guarded.ts config.ts
-# config.ts: 1 boundary guard generated (6 validators) — open goals 8 -> 0 (proved, Lean-verified)
+$ node src/cli.ts check config_checked.ts
+config_checked.ts: 9 goals, 9 proved
 ```
 
 For programs that only need lightweight `instanceof` / numeric-enum / `!` guards on class casts, `check --tested-casts --write=OUT.ts`
-rewrites just the unproved casts (e.g., `$isCircle(shape) as Circle`) and re-checks the rewritten file before writing it out.
+rewrites just the unproved casts (e.g., `$isCircle(shape) as Circle`) and re-checks the rewritten file before writing it out:
+
+```
+$ node src/cli.ts check --tested-casts --write=area.tested.ts area.ts
+area.ts: 19 goals, 18 proved, if 1 is tested as the program runs
+
+  to be tested:
+  7:18  the cast `shape as Circle` has to be Circle, and can be Square
+  written with 1 test: area.tested.ts
+    checked again as it stands (--may-throw): without them it is the program, and with them nothing is open that was not
+```
 
 ### Checking libraries (`--library`)
 
@@ -190,15 +240,23 @@ export function initials(names: string[]): string {
 
 ```
 $ node src/cli.ts check --library initials.ts
+initials.ts: 13 goals, 12 proved, 1 open from 1 cause
+
+  the module does not keep to the form in which types can be believed at 1 place:
+    3:30  `name[0]!` is taken to be there
+
 error: the object of `.toUpperCase()` has to be string
  --> initials.ts:3:30
   |
 3 |   return names.map((name) => name[0]!.toUpperCase()).join("");
   |                              ------- made here
   |                              ^^^^^^^^ it can be undefined
+  |
+  = for the form is not kept at 3:30
 ```
 
-An empty string in `names` produces `undefined` at `name[0]`. The report also states the exact caller assumptions the library proof relies on.
+An empty string in `names` produces `undefined` at `name[0]`. Below the error, the report also prints the exact caller assumptions
+the library proof relies on.
 
 ### CI workflows: ESLint filtering, SARIF, and dead-code audits
 
@@ -232,6 +290,8 @@ console.log(ratio(1, 2), ratio(3, asked.by));
 
 ```
 $ node src/cli.ts premises ratio.ts
+ratio.ts: 1 function, 0 called only with what the types say, 1 also with something else
+
   `ratio` 2:17: its types are kept by 1 of 2 calls, and not by
       4:26
         `b` has to be number, and can be undefined: made 4:35
