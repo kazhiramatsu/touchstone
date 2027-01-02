@@ -9,25 +9,6 @@ For every typed location—parameters, variables, fields, casts, receivers, and 
 the declared type can reach it during execution. Every proof is verified by a small, standalone kernel written in
 [Lean 4](https://lean-lang.org), whose soundness theorem is machine-checked by Lean itself.
 
-```
-$ node src/cli.ts check area.ts
-area.ts: 19 goals, 16 proved, 3 open from 1 cause
-
-error: the cast `shape as Circle` has to be Circle
-  --> area.ts:7:18
-   |
- 6 | function area(shape: Shape): number {
-   |               ----- 3: goes into `shape`
- 7 |   const circle = shape as Circle;
-   |                  ^^^^^^^^^^^^^^^ it can be Square
-...
-10 | console.log([new Circle(), new Square()].map(area));
-   |             -------------------------------------- 2: goes on as an element
-   |                            ------------ 1: made here
-   |
-   = and so are open: the variable `circle` 7:9; the object of `.radius` 8:20
-```
-
 Named after the stone used to distinguish real gold from lookalikes, touchstone runs directly from this repository on standard
 TypeScript source files and fails closed (`cannot tell`) whenever it encounters a construct without a verified rule.
 
@@ -74,7 +55,27 @@ function area(shape: Shape): number {
 console.log([new Circle(), new Square()].map(area));
 ```
 
-`node src/cli.ts check area.ts` pinpoints the root cause, the value that violates the cast, and the exact flow path (shown above).
+Running touchstone pinpoints the root cause, the value that violates the cast, and the exact flow path:
+
+```
+$ node src/cli.ts check area.ts
+area.ts: 19 goals, 16 proved, 3 open from 1 cause
+
+error: the cast `shape as Circle` has to be Circle
+  --> area.ts:7:18
+   |
+ 6 | function area(shape: Shape): number {
+   |               ----- 3: goes into `shape`
+ 7 |   const circle = shape as Circle;
+   |                  ^^^^^^^^^^^^^^^ it can be Square
+...
+10 | console.log([new Circle(), new Square()].map(area));
+   |             -------------------------------------- 2: goes on as an element
+   |                            ------------ 1: made here
+   |
+   = and so are open: the variable `circle` 7:9; the object of `.radius` 8:20
+```
+
 Once you guard the cast on `shape.kind`, every goal is proved:
 
 ```ts
